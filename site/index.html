@@ -25,6 +25,7 @@
     pre { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 0.8rem 1rem; overflow-x: auto; }
     ul { padding-left: 1.2rem; }
     footer { color: var(--muted); font-size: 0.85rem; margin-top: 3rem; }
+    footer .studio { display: block; width: max-content; margin-top: 0.8rem; line-height: 0; }
   </style>
 </head>
 <body>
@@ -68,6 +69,10 @@ geometry graph relief(geometry: Geometry, height: Float = 0.4 in 0.0..2.0) -> Ge
   <footer>
     <a href="https://github.com/marcgardent/base-node-language">github.com/marcgardent/base-node-language</a>,
     MIT OR Apache-2.0. Hosted and sponsored by <a href="https://ludopant.com/">Ludopant Creative Studio</a>.
+    <a class="studio" href="https://ludopant.com/"><picture>
+      <source media="(prefers-color-scheme: dark)" srcset="brand/ludopant-white.svg">
+      <img src="brand/ludopant.svg" alt="Ludopant Creative Studio" width="62" height="64">
+    </picture></a>
   </footer>
 </main>
 </body>

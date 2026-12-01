@@ -134,4 +134,13 @@ files: both implementations agree on every case.
 
 [MIT](LICENSE-MIT) OR [Apache-2.0](LICENSE-APACHE).
 
-Hosted and sponsored by [Ludopant Creative Studio](https://ludopant.com/).
+<p align="center">
+  <a href="https://ludopant.com/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="site/brand/ludopant-white.svg">
+      <img src="site/brand/ludopant.svg" alt="Ludopant Creative Studio" width="120">
+    </picture>
+  </a>
+  <br>
+  Hosted and sponsored by <a href="https://ludopant.com/">Ludopant Creative Studio</a>.
+</p>
