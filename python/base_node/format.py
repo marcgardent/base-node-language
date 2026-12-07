@@ -21,9 +21,13 @@ def _format(source, filename, edit=None):
     file = parse(source, filename)
     if edit is not None:
         edit(file)
-    rows = source.split("\n")
-
     comments = [c for c in tokenize(source, filename, strict=False) if c.kind == "COMMENT"]
+    return layout(file, comments, source.split("\n"))
+
+
+def layout(file, comments, rows):
+    """The canonical text of `file`, with `comments` (each with its line, col and `//` text) put
+    back where they stood among `rows`, the lines of the text the tree was read from."""
     alone = {c.line for c in comments if not rows[c.line - 1][:c.col - 1].strip()}
 
     # (origin, text, starts): `starts` marks a line that may follow a kept blank line

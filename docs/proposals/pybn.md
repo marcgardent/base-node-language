@@ -1,7 +1,9 @@
 # `.pybn`: Base Node in Python's syntax, read and never run — proposal
 
-**State:** proposal, first version, 2026-12-07, for Marc to decide. Nothing in the language, the
-parsers or the conformance suite changes with this document.
+**State:** proposal, second version, 2026-12-07. Marc accepted the principle (one syntax tree,
+several syntaxes, as .NET has C# and VB). The Python reader and printer are written:
+`python/base_node/pybn.py`, tested by `python/tests/test_pybn.py`. The `.bn` language, its parser
+and the conformance suite do not change.
 
 **Question.** Python is what Blender users and language models already write. Can Base Node take
 Python's *syntax* without taking Python's *execution*: a text that every Python editor, highlighter
@@ -13,8 +15,13 @@ grammar parses (checked with CPython 3.14's `ast.parse` on the examples below), 
 white list of forms. Each form maps one to one onto a node of the core's syntax tree
 (`python/base_node/ast.py`). Python's semantics play no part. A name is a name, as it is in `.bn`,
 and the host gives it its meaning, so `.pybn` needs nothing from nodebpy or any other Python library.
-Three things need a decision: the reserved helper names (§4), how to write a named setting (§3.3),
-and how to call a template with explicit types (§6).
+The forms that `.bn` writes with punctuation go through one reserved name, `bn` (`bn.frame`,
+`bn.look`…), so a node name never collides with a helper.
+
+**Measured.** On the 1,083 `.bn` files at hand (the corpus, examples and standard library of
+base-node-for-blender, and this repository's conformance suite), `.bn → .pybn → tree` gives the
+same tree for all 1,083, comments and local names included. Brought back to `.bn`, 1,070 of them
+are the very same text; the 13 others differ only in where a long line breaks.
 
 ## 1. Ground rules
 
@@ -74,8 +81,6 @@ geometry graph "tuple tiles"(count: Int = 14 in 2.., phase: Float = 0.0 in 0.0..
 # @showcase camera=0.0,-4.9,5.3 rotation=43.0,0.0,0.0 lens=40
 # Tuples choose the type: no input_type and no data_type is written for the switches below.
 # A 3-tuple makes a Vector Switch, a 4-tuple a Color IndexSwitch and a Color Mix.
-
-
 @geometry("tuple tiles")
 def tuple_tiles(count: Int[2:] = 14, phase: Float[0.0:1.0] = 0.0) -> Geometry:
     """A board of tiles: their colours and sizes are tuples"""
@@ -106,8 +111,7 @@ def tuple_tiles(count: Int[2:] = 14, phase: Float[0.0:1.0] = 0.0) -> Geometry:
     )
 ```
 
-The `.bn` text is 28 lines and the `.pybn` text 33. `ruff format --line-length 100` leaves the
-`.pybn` unchanged.
+This is what `bn_to_pybn` prints. The `.bn` text is 28 lines and the `.pybn` text 31.
 
 ## 3. The mapping
 
@@ -118,16 +122,19 @@ The `.bn` text is 28 lines and the `.pybn` text 33. `ruff format --line-length 1
 | `// comment`, `// @module waves` | `# comment`, `# @module waves` | Comments and the file head, kept where they are |
 | `use curves2d as c2` | `import curves2d as c2` | `Use` |
 | `use math (bump)` | `from math import bump` | `Use` with symbols |
-| `use math from "lib/math.bn"` | `import math  # from "lib/math.bn"`? | open question, §6 |
+| `use math from "lib/math.bn"` | not yet | open question, §6 |
 | `geometry graph relief(…) -> Geometry {` | `@geometry` + `def relief(…) -> Geometry:` | `Graph`: the decorator is the kind |
 | `geometry(is_tool: true) graph …` | `@geometry(is_tool=True)` | Graph options: named arguments of the decorator |
 | `graph "tuple tiles"(…)` | `@geometry("tuple tiles")` + `def tuple_tiles(…)` | A quoted name: the decorator's one positional argument; the function's name is its key |
 | `"Docstring"` (first statement) | `"""Docstring"""` | Docstring |
 | `count: Int = 14 in 2..` | `count: Int[2:] = 14` | `Param`: the range is a slice on the type |
 | `d: Float(subtype: DISTANCE) = 1.0 in 0.0..` | `d: Float(subtype=DISTANCE)[0.0:] = 1.0` | Type options, then the range |
-| `"Scale" as random_scale: Float` | `random_scale: Float(name="Scale")`? | open question, §6 |
-| `-> (mesh: Geometry, centers: Geometry)` | `-> Out[mesh: Geometry, centers: Geometry]` | Named outputs, as slices |
-| Panels `"Size"(…) { … }` | none yet | open question, §6 |
+| `"Group ID": Int` | `group_id: Int("Group ID")` | A name that is no Python name: the type's first argument; the parameter is its key |
+| `"Scale" as random_scale: Float` | `random_scale: Float("Scale")` | The same, the alias being the parameter |
+| A parameter without a default after one with | a lone `*` first: `def f(*, a: Int = 1, b: Geometry)` | Python's rule lifted, the order kept |
+| `-> (mesh: Geometry, "Is Valid": Bool)` | `-> {"mesh": Geometry, "Is Valid": Bool}` | Named outputs, a dict |
+| `-> Geometry` | `-> Geometry` | One unnamed output |
+| `"Size"(default_closed: true) { w: Float, … }` | `@kind(panels=[bn.panel("Size", default_closed=True)])` and `w: Float(panel="Size")` | Panels: declared on the decorator, parents first; each input names its panel. A panel in a panel is a path, `panel=("Size", "Random")`. Outputs: `output_panels=[…]` |
 | `<T: Float \| Vector>` | `def f[T: (Float, Vector)](…)` (PEP 695) | `TypeParam` |
 
 ### 3.2 Statements
@@ -136,10 +143,11 @@ The `.bn` text is 28 lines and the `.pybn` text 33. `ruff format --line-length 1
 |---|---|---|
 | `x = expr` | `x = expr` | `Assign` |
 | `return expr` | `return expr` | `Return` |
-| `return (a: e1, b: e2)` | `return outputs(a=e1, b=e2)` | `Return` of a `Record` |
-| `"Title" #teal { … }` | `with frame("Title", color=teal):` | `Frame` |
-| `"Title" .. { … }` | `with frame("Title", more=True):` | Continued `Frame` |
-| `"Note" #teal {}` | `with frame("Note", color=teal): pass` | Empty `Frame` |
+| `return (a: e1, "B": e2)` | `return {"a": e1, "B": e2}` | `Return` of a `Record` |
+| `x = e @ "Label" #e07030 hide mute` | `x: bn.look("Label", "#e07030", hide=True, mute=True) = e` | `Assign` with a `Look`: the annotation |
+| `"Title" #teal { … }` | `with bn.frame("Title", "#teal"):` | `Frame` |
+| `"Title" .. { … }` | `with bn.frame("Title", ...):` | Continued `Frame` |
+| `"Note" #teal {}` | `with bn.frame("Note", "#teal"): pass` | Empty `Frame` |
 | `r = repeat(n, ground: g) -> { … }` | `@repeat(n, ground=g)` + `def r():` | `BodyCall`: the decorated function's name is the bound name |
 | `r = foreach[FACE](g, item: f) -> { … }` | `@foreach[FACE](g, item=f)` + `def r():` | `BodyCall` with settings (PEP 614 decorator) |
 | `f = graph(t: Float) -> Float { … }` | `def f(t: Float) -> Float:` (nested, no decorator) | `NamelessGraph` |
@@ -154,9 +162,17 @@ only repeat what the call already says.
 |---|---|---|
 | `F(a, socket: v)` | `F(a, socket=v)` | `Call`, `Arg` |
 | `F[ADD](…)`, `F[INT, CURVE](…)` | `F[ADD](…)`, `F[INT, CURVE](…)` | Settings by position |
-| `F[ADD, use_clamp: true](…)` | `F[ADD, use_clamp: True](…)` | Named settings, written as slices; open question, §6 |
+| `F[ADD, use_clamp: true](…)` | `F[ADD, use_clamp: True](…)` | Named settings, written as slices |
+| `F[(LEFT, RIGHT)](…)` | `F[(LEFT, RIGHT),](…)` | One setting that is a tuple keeps a comma |
+| `F("Is Valid": v)` | `F(**{"Is Valid": v})` | A socket name that is no Python name |
+| `F(x(description: "d"): v)` | `F(x=bn.item(v, description="d"))` | An argument with options |
+| `SeparateBundle(b) -> (m: Int)` | `bn.declare(SeparateBundle(b), {"m": Int})` | A call that declares its outputs |
+| `attribute_or<Vector>[POINT](…)` | `bn.typed(attribute_or, Vector)[POINT](…)` | A template called with its types |
 | `F[object: "Thing"]()` | `F[object: "Thing"]()` | The same |
 | `node.output`, `v.x` | `node.output`, `v.x` | `Member` |
+| `n."from"`, `n."Is Valid"` | `getattr(n, "from")` | A member that is no Python name |
+| `from`, `in`, `bn` as a name | `from_`, `in_`, `bn_` | Python's keywords and `bn` take a trailing `_` (PEP 8); a name already ending so takes one more (`from_` is `from__`) |
+| `inf`, `nan` as names | `bn.ref("inf")` | A name Python would read as the number |
 | `c2::relief(…)` | `c2.relief(…)` | Qualified call: `c2` is bound by an `import` |
 | `a \|> f(b)` | `a >> f(b)` | `Pipe` (the right-hand side must be a call) |
 | `c ? a : b` | `a if c else b` | `Cond` |
@@ -169,7 +185,6 @@ only repeat what the call already says.
 | `(1.0, 2.0)`, `(LEFT,)`, `()` | the same | `Tuple` |
 | `true`, `false`, `inf`, `nan` | `True`, `False`, `inf`, `nan` | Literals (`inf` and `nan` stay names in Python's tree, numbers in Base Node's) |
 | `"text"` | `"text"` | `String`; Python's escapes are read, the printer writes the subset both share |
-| `expr @ "Label" #e07030 hide mute` | `look(expr, "Label", color="#e07030", hide=True, mute=True)` | `Look` |
 
 The printer parenthesises by Python's precedence, not `.bn`'s. For example, `|>` binds more
 loosely than `or` in `.bn`, but `>>` binds more tightly than comparisons in Python, so the printer
@@ -180,7 +195,8 @@ adds whatever parentheses the tree needs.
 The reader refuses every form below, at its place, with a message saying what to write instead:
 `for`, `while`, `if` statements, comprehensions, `lambda`, `class`, `try`, `global`, `nonlocal`,
 `del`, `assert`, `yield`, `await`, the walrus operator, augmented assignment (`+=`), assignment
-to an attribute or a subscript, `*args`, `**kwargs`, f-strings, dict and set literals, chained
+to an attribute or a subscript, `*args`, `**kwargs`, f-strings, set literals, dicts outside the
+places above (outputs, a record, `bn.declare`, `**{…}`), chained
 comparisons (`a < b < c`), `is`, `in`, `%`, `//`, `**`, `<<`, `|`, `&`, `~`, an `import` after the
 first graph, a subscript anywhere but right after a call's name or in an annotation, and a
 decorator that is not a kind or a call with a body.
@@ -190,11 +206,9 @@ built. `.bn` has none of these either; its templates and nameless graphs remain.
 
 ## 4. Costs
 
-- **Reserved names.** `.pybn` needs a few helper names that `.bn` writes with punctuation:
-  `outputs`, `frame`, `look`, `Out` and the `.cross` method. A node, a graph or a module with one
-  of these names cannot be called by it in `.pybn`. `.bn` reserves only its keywords. Today's
-  targets have no node with these names (to be checked on the 1,161 local `.bn` files, as the
-  games proposal did).
+- **One reserved name.** `bn` and the `.cross` method. A graph, a local or an input called `bn`
+  is written `bn_`, as Python's keywords are (`from_`); in the corpus, `stdlib/sdf2d.bn` has a
+  local `bn`, and `stdlib/merge.bn` a graph and an input named `from`.
 - **Quoted names are written by their key.** `c2::"parallel contour 2d"(…)` becomes
   `c2.parallel_contour_2d(…)`. The reader gives the host the key and the host resolves it. Two
   graphs of a module whose names share one key cannot both be called from `.pybn`.
@@ -216,29 +230,30 @@ built. `.bn` has none of these either; its templates and nameless graphs remain.
   errors and limits as `.bn`, and compiles to wasm with nothing more. Ruff's parser
   (`ruff_python_parser`) would read full Python, but it is not published on crates.io (it would
   be a git dependency), and every form it accepts would still need checking against the list.
-- **Conformance.** Every case in `conformance/` gets a `.pybn` twin. Two checks run on every twin:
-  CPython's `ast.parse` must accept it, so it stays valid Python, and `ruff format` must leave it
-  unchanged.
+- **Conformance.** The Python tests check, for every `.bn` of `conformance/` and the test
+  fixtures, that `.bn → .pybn → tree` and `.bn → .pybn → .bn → tree` give the same tree. A `.pybn`
+  twin of each conformance case, checked by the Rust reader too, comes with the Rust parser.
+- **Layout.** The printer breaks a line over 100 characters at its outermost call, tuple or pipe,
+  one item per line with a trailing comma, as ruff does. `.pybn → .bn` keeps the comments, and the
+  blank lines where they were.
 
 ## 6. Open questions, each with a recommendation
 
-1. **Named settings.** `F[ADD, use_clamp: True]` is valid Python, but `ruff format` prints the
-   slice as `use_clamp:True`, with no space. *Recommendation:* keep it and print what ruff prints,
-   so formatting stays a no-op. The other spellings (a dict in the brackets, a second call) read
-   worse.
-2. **Reserved helper names.** *Recommendation:* `outputs`, `frame`, `look`, `Out`, all lowercase
-   but `Out`, and list them in the reference. Count first how often they occur in today's corpus.
-3. **`use … from "path"`.** Python cannot import from a path. *Recommendation:* a directive in the
-   file head, `# @use math from "lib/math.bn"`, which the reader turns into the same `Use`.
-4. **Input keys (`"Scale" as random_scale`) and panels.** *Recommendation:* a `name="Scale"`
-   option on the type, and panels as `with panel("Size", …):` blocks in the docstring's place, at
-   the top of the body. Both need a trial on `erosion.bn`, which has panels.
-5. **A template called with explicit types** (`attribute_or<Vector>(…)`). Python's brackets
-   already hold the settings. *Recommendation:* refuse it in the first version. The host infers the
-   type when the call writes none.
-6. **Where it lives.** *Recommendation:* in the core, beside the `.bn` parser and printer, as a
-   minor version of the specification. It adds a reader and a printer, and no `.bn` text changes
-   meaning. The host libraries (Blender, Blade) get it for free.
+1. **`use … from "path"`.** Python cannot import from a path, and the printer refuses it today.
+   *Recommendation:* a directive in the file head, `# @use math from "lib/math.bn"`, which the
+   reader turns into the same `Use`. No file of the corpus needs it yet.
+2. **A look on a `return`.** `.bn` can label the output node of a `return`; Python has no
+   annotation there. The printer refuses it today, and no file of the corpus has one.
+   *Recommendation:* `return bn.look(…)(expr)` only if a host needs it.
+3. **An empty panel.** A panel with no input (it holds only outputs, for example) has no input
+   to say where it stands; the reader puts it just before the next panel. The corpus round trips,
+   but a tree where that rule does not hold would not. *Recommendation:* the printer checks its
+   own output and refuses such a tree, until a real case shows up.
+4. **The Rust parser.** *Recommendation:* hand-written, for the white list only (§5), in the next
+   step, with the conformance twins.
+5. **Where it lives.** *Recommendation:* in the core, beside the `.bn` parser and printer, as a
+   minor version of the specification. The host libraries (Blender, Blade) get it for free: a
+   `.pybn` file opens where a `.bn` does.
 
 ## 7. Relation to nodebpy
 
