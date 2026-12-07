@@ -182,6 +182,8 @@ def heights(file):
 
 
 def pos(n):
+    if not hasattr(n, "lineno"):  # a node of the syntax tree, when the printer checks its own panels
+        return n.line, n.col
     return n.lineno, n.col_offset + 1
 
 
@@ -204,26 +206,81 @@ class Reader:
     def file(self, module):
         f = ast.File()
         graphs_started = False
+        line_uses = []  # the uses of the line read last, and that line: those of one line may merge
         for s in module.body:
-            if isinstance(s, (py.Import, py.ImportFrom)):
+            if isinstance(s, (py.Import, py.ImportFrom)) or self.is_use_assign(s):
                 if graphs_started:
                     raise Refused(s, "an import goes before the first graph")
-                f.uses += self.use(s)
+                if line_uses and line_uses[0] != s.lineno:
+                    line_uses = []
+                for u in self.use(s):
+                    merged = self.merge(line_uses[1:], u, s)
+                    if merged is None:
+                        f.uses.append(u)
+                        line_uses = line_uses or [s.lineno]
+                        line_uses.append(u)
             elif isinstance(s, py.FunctionDef):
                 graphs_started = True
                 f.graphs.append(self.graph(s))
             else:
                 raise Refused(s, "a .pybn file holds imports, then graphs: decorated functions")
+        for u in f.uses:
+            for k in ("_whole", "_from", "_merged"):
+                u.__dict__.pop(k, None)
         return f
+
+    @staticmethod
+    def is_use_assign(s):
+        return (isinstance(s, py.Assign) and isinstance(s.value, py.Call)
+                and is_helper(s.value.func, "use"))
+
+    def merge(self, earlier, u, s):
+        """`import m as a; from m import x, y` on one line are one use, `use m as a (x, y)`; so are
+        `m = bn.use("path"); from m import x` (`use m (x) from "path"`). The use of `u` merged into
+        one of `earlier`, or None when it stands alone."""
+        for e in earlier:
+            if e.name != u.name or getattr(e, "_merged", False):
+                continue
+            if e.names is None and u.names is not None and u.alias is None and u.source is None and getattr(e, "_whole", False):
+                e.names = u.names
+            elif u.names is None and e.names is not None and getattr(u, "_whole", False) and getattr(e, "_from", False):
+                e.alias, e.source = u.alias, u.source
+                self.modules.add(u.alias or u.name)
+            else:
+                raise Refused(s, f"one use of {u.name!r} per line: `import {u.name} as a; from {u.name} import x` is one")
+            e._merged = True
+            return e
+        return None
 
     def use(self, s):
         line, col = pos(s)
+        if isinstance(s, py.Assign):
+            # `math = bn.use("lib/math.bn")`, `m = bn.use("lib/math.bn", name="math")`
+            call = s.value
+            if len(s.targets) != 1 or not isinstance(s.targets[0], py.Name):
+                raise Refused(s, "a module from a file is one name: math = bn.use(\"lib/math.bn\")")
+            if len(call.args) != 1 or not self.is_str(call.args[0]):
+                raise Refused(call, "bn.use takes the module's file, a string: bn.use(\"lib/math.bn\")")
+            target = s.targets[0].id
+            name, alias = target, None
+            for k in call.keywords:
+                if k.arg != "name" or not (self.is_str(k.value) and k.value.value.isidentifier()):
+                    raise Refused(k, "bn.use takes the module's name as name=\"math\", when the name it is bound to differs")
+                name, alias = k.value.value, target
+            self.module_name(s, name)
+            self.module_name(s, target)
+            self.modules.add(target)
+            u = ast.Use(name, None, call.args[0].value, line, col, alias=alias)
+            u._whole = True
+            return [u]
         if isinstance(s, py.Import):
             out = []
             for a in s.names:
                 self.module_name(s, a.name)
                 self.modules.add(a.asname or a.name)
-                out.append(ast.Use(a.name, None, None, line, col, alias=a.asname))
+                u = ast.Use(a.name, None, None, line, col, alias=a.asname)
+                u._whole = len(s.names) == 1
+                out.append(u)
             return out
         if s.level or not s.module:
             raise Refused(s, "a relative import: write the module's name")
@@ -235,7 +292,9 @@ class Reader:
             if a.name == "*":
                 raise Refused(s, "`import *`: write `import m`, which imports every graph")
             names.append(a.name)
-        return [ast.Use(s.module, names, None, line, col)]
+        u = ast.Use(s.module, names, None, line, col)
+        u._from = True
+        return [u]
 
     def module_name(self, s, name):
         if name == HELPERS:
@@ -284,7 +343,16 @@ class Reader:
         for c in n.elts:
             if not (isinstance(c, py.Call) and is_helper(c.func, "panel") and len(c.args) == 1):
                 raise Refused(c, "a panel is bn.panel(\"Title\", options…), or bn.panel((\"Outer\", \"Inner\"), …)")
-            out.append((self.panel_path(c.args[0]), [self.named(k) for k in c.keywords], c))
+            at = None
+            options = []
+            for k in c.keywords:
+                if k.arg == "at":
+                    if not (isinstance(k.value, py.Constant) and type(k.value.value) is int and k.value.value >= 0):
+                        raise Refused(k, "a panel's place is at=0, 1, …: its rank among what holds it")
+                    at = k.value.value
+                else:
+                    options.append(self.named(k))
+            out.append((self.panel_path(c.args[0]), options, c, at))
         return out
 
     def panel_path(self, n):
@@ -303,14 +371,28 @@ class Reader:
             if any(paths):
                 raise Refused(params[paths.index(next(x for x in paths if x))], "an input in a panel the decorator does not declare: panels=[bn.panel(…)]")
             return None
+        return self.place(params, paths, decls)
+
+    def place(self, params, paths, decls):
+        """The tree of `params`, each in the panel its path names, the panels `decls` declares. A
+        panel stands at its `at=` among the items of what holds it when the panels give one, else
+        at its first input, and a panel with no input just before the next panel declared."""
         panels, order = {}, {}
         top = []
-        for k, (path, options, node) in enumerate(decls):
+        given = [d[3] is not None for d in decls]
+        if any(given) and not all(given):
+            raise Refused(decls[given.index(False)][2], "at= on every panel of the list, or on none")
+        for k, (path, options, node, _at) in enumerate(decls):
             panel = ast.Panel(path[-1], [], *pos(node), options=options)
             if path in panels or (len(path) > 1 and path[:-1] not in panels):
                 raise Refused(node, "each panel once, after the panel that holds it")
             panels[path] = panel
             order[path] = k
+        for i, path in enumerate(paths):
+            if path and path not in panels:
+                raise Refused(params[i], f"the panel {path[-1]!r} is not declared: panels=[bn.panel(…)]")
+        if decls and all(given):
+            return self.place_at(params, paths, decls, panels, top)
         # Where each panel stands among the items of what holds it: at its first input, else after the one before
         first = {}
         for i, path in enumerate(paths):
@@ -321,7 +403,7 @@ class Reader:
                 path = path[:-1]
         # A panel with no input stands just before the next declared panel, else at the end
         at, nxt = {}, float(len(params))
-        for k, (path, _o, _n) in enumerate(reversed(decls)):
+        for k, (path, _o, _n, _a) in enumerate(reversed(decls)):
             nxt = first.get(path, nxt - 1e-6 * (k + 1))
             at[path] = nxt
         holders = {(): top}
@@ -339,6 +421,25 @@ class Reader:
             else:
                 items.sort(key=lambda t: t[0])
             holders[holder].extend(i for _a, _k, i in items)
+        return top
+
+    @staticmethod
+    def place_at(params, paths, decls, panels, top):
+        holders = {(): top}
+        for path, panel in panels.items():
+            holders[path] = panel.items
+        slots = {h: [None] * (sum(1 for q in paths if (q or ()) == h) + sum(1 for q in panels if q[:-1] == h))
+                 for h in holders}
+        for path, _o, node, at in decls:
+            row = slots[path[:-1]]
+            if at >= len(row) or row[at] is not None:
+                raise Refused(node, f"at={at}: no such free place among the {len(row)} items of what holds the panel")
+            row[at] = panels[path]
+        for p, path in zip(params, paths):
+            row = slots[path or ()]
+            row[row.index(None)] = p
+        for h, row in slots.items():
+            holders[h].extend(row)
         return top
 
     def word(self, n, what):
@@ -461,23 +562,31 @@ class Reader:
         if isinstance(s, py.Return):
             if s.value is None:
                 raise Refused(s, "return gives a value")
-            if isinstance(s.value, py.Dict):
-                return ast.Return(self.record(s.value), line, col)
-            return ast.Return(self.expr(s.value), line, col)
+            value, look = s.value, None
+            if isinstance(value, py.Call) and is_helper(value.func, "look"):
+                # `return bn.look(value, "Label", "#e73", hide=True)`: the look of the group output
+                if not value.args:
+                    raise Refused(value, "bn.look on a return takes the value first: return bn.look(x, \"Label\")")
+                look = self.look(value, value.args[1:])
+                value = value.args[0]
+            if isinstance(value, py.Dict):
+                return ast.Return(self.record(value), line, col, look=look)
+            return ast.Return(self.expr(value), line, col, look=look)
         if isinstance(s, py.With):
             return self.frame(s)
         if isinstance(s, py.FunctionDef):
             return self.inner(s)
         raise Refused(s, f"{type(s).__name__.lower()}: not a statement of Base Node")
 
-    def look(self, n):
+    def look(self, n, args=None):
         if not (isinstance(n, py.Call) and is_helper(n.func, "look")):
             raise Refused(n, "an annotation is a look: bn.look(\"Label\", \"#e73\", hide=True)")
         label = color = None
-        for a in n.args:
+        args = n.args if args is None else args
+        for a in args:
             if not self.is_str(a):
                 raise Refused(a, "a look takes its label and its color as strings")
-            if a.value.startswith("#") and color is None and (label is not None or len(n.args) == 1 and colors_ok(a.value)):
+            if a.value.startswith("#") and color is None and (label is not None or len(args) == 1 and colors_ok(a.value)):
                 color = a.value
             elif label is None:
                 label = a.value
@@ -601,8 +710,13 @@ class Reader:
         if isinstance(f, py.Name):
             return unescape(f.id), settings, type_args
         if isinstance(f, py.Attribute) and isinstance(f.value, py.Name) and f.value.id in self.modules:
-            return f"{f.value.id}::{f.attr}", settings, type_args
-        raise Refused(f, "a call's name is a name, or a name of an imported module: m.f(…)")
+            return f"{f.value.id}::{unescape(f.attr)}", settings, type_args
+        if (isinstance(f, py.Call) and isinstance(f.func, py.Name) and f.func.id == "getattr" and len(f.args) == 2
+                and not f.keywords and isinstance(f.args[0], py.Name) and f.args[0].id in self.modules
+                and self.is_str(f.args[1])):
+            # `getattr(c2, "parallel contour 2d")(…)`: a graph of a module whose name is no Python name
+            return f"{f.args[0].id}::{f.args[1].value}", settings, type_args
+        raise Refused(f, "a call's name is a name, or a name of an imported module: m.f(…), getattr(m, \"a b\")(…)")
 
     def settings(self, s):
         items = s.elts if isinstance(s, py.Tuple) else [s]
@@ -855,9 +969,10 @@ class Writer:
     def callee(self, e):
         module, sep, rest = e.name.partition("::")
         if sep:
-            if "::" in rest:
-                raise Refused(e, f"{e.name}: .pybn calls a module's graph by one name")
-            head = f"{ident(module, e)}.{ident(rest, e)}"
+            if rest.isidentifier():
+                head = f"{ident(module, e)}.{ident(rest, e)}"
+            else:
+                head = f"getattr({ident(module, e)}, {pystr(rest)})"
         else:
             head = ident(e.name, e)
         if e.type_args:
@@ -1006,7 +1121,11 @@ class Writer:
             return self.first_at(s.line, self.lines(lead, s.value, "", pad, statement=True))
         if isinstance(s, ast.Return):
             if s.look is not None:
-                raise Refused(s, "a look on a return: .pybn cannot write it yet")
+                inner = self.look(s.look)[len(HELPERS) + len(".look("):-1]
+                lead, tail = f"return {HELPERS}.look(", (f", {inner}" if inner else "") + ")"
+                if isinstance(s.value, ast.Record):
+                    return [(s.line, pad + lead + self.record_flat(s.value) + tail)]
+                return self.first_at(s.line, self.lines(lead, s.value, tail, pad, statement=True))
             if isinstance(s.value, ast.Record):
                 parts = [f"{pystr(f.name)}: {self.item_value(f)}" for f in s.value.fields]
                 flat = pad + "return {" + ", ".join(parts) + "}"
@@ -1024,6 +1143,9 @@ class Writer:
             head = (s.line, f"{pad}with {HELPERS}.frame({', '.join(args)}):")
             return [head] + (self.statements(s.body, pad + INDENT) or [(0, pad + INDENT + "pass")])
         raise Refused(s, f"{type(s).__name__}: .pybn cannot write it")
+
+    def record_flat(self, r):
+        return "{" + ", ".join(f"{pystr(f.name)}: {self.item_value(f)}" for f in r.fields) + "}"
 
     @staticmethod
     def first_at(line, lines):
@@ -1075,28 +1197,40 @@ class Writer:
             text += f" = {self.expr(p.default)}"
         return text
 
-    def panels(self, tree, word):
-        """`panels=[…]`, and the panel of each input or output in its `panel=` option."""
+    def panels(self, tree, params, word):
+        """`panels=[…]`, and the panel of each input or output in its `panel=` option. Each panel
+        takes `at=`, its rank among the items of what holds it, when the reader would not find its
+        place from the inputs alone."""
         decls = []
 
         def walk(items, path):
-            for i in items:
+            for k, i in enumerate(items):
                 if isinstance(i, ast.Panel):
                     here = path + (i.name,)
-                    name = pystr(here[0]) if len(here) == 1 else "(" + ", ".join(pystr(x) for x in here) + ")"
-                    decls.append(f"{HELPERS}.panel({', '.join([name] + [f'{ident(o.name, o)}={self.expr(o.value)}' for o in i.options])})")
+                    decls.append((here, i, k))
                     walk(i.items, here)
                 else:
                     self.panel_of[id(i)] = path
 
         walk(tree, ())
-        return [f"{word}=[{', '.join(decls)}]"] if decls else []
+        if not decls:
+            return []
+        paths = [self.panel_of.get(id(p)) or None for p in params]
+        inferred = Reader("").place(params, paths, [(h, i.options, i, None) for h, i, _k in decls])
+        texts = []
+        for here, i, k in decls:
+            name = pystr(here[0]) if len(here) == 1 else "(" + ", ".join(pystr(x) for x in here) + ")"
+            args = [name] + [f"{ident(o.name, o)}={self.expr(o.value)}" for o in i.options]
+            if not same_tree(inferred, tree):
+                args.append(f"at={k}")
+            texts.append(f"{HELPERS}.panel({', '.join(args)})")
+        return [f"{word}=[{', '.join(texts)}]"]
 
     def graph(self, g):
         k = key(g.name)
         self.panel_of = {}
-        panels = (self.panels(g.param_tree, "panels") if g.param_tree is not None else []) + (
-            self.panels(g.output_tree, "output_panels") if g.output_tree is not None else [])
+        panels = (self.panels(g.param_tree, g.params, "panels") if g.param_tree is not None else []) + (
+            self.panels(g.output_tree, g.outputs, "output_panels") if g.output_tree is not None else [])
         dec_args = ([pystr(g.name)] if k != g.name else []) + [f"{ident(a.name, a)}={self.expr(a.value)}" for a in g.settings] + panels
         dec = f"@{g.kind}" + (f"({', '.join(dec_args)})" if dec_args else "")
         out = [(g.line, dec)] + [(g.line, t) for t in self.def_lines(k, g.params, g.outputs, g.single_output, "", g, graph=g)]
@@ -1106,17 +1240,38 @@ class Writer:
         return out + (body or ([] if g.description is not None else [(0, INDENT + "pass")]))
 
     def uses(self):
+        """One line per use: `import m as a`, `from m import x, y`, `m = bn.use("path")`, and for a use
+        that is two of them, both on its line, which the reader merges back:
+        `import m as a; from m import x, y`."""
         out = []
         for u in self.file.uses:
+            parts = []
             if u.source is not None:
-                raise Refused(u, "use … from a file: .pybn cannot write it yet")
+                bound = u.alias or u.name
+                parts.append(f"{ident(bound, u)} = {HELPERS}.use({pystr(u.source)}"
+                             + (f", name={pystr(u.name)}" if u.alias else "") + ")")
+                ident(u.name, u)
+            elif u.alias or not u.names:
+                parts.append(f"import {ident(u.name, u)}" + (f" as {ident(u.alias, u)}" if u.alias else ""))
             if u.names:
-                if u.alias:
-                    raise Refused(u, "use m as a (x, y): .pybn writes either the alias or the names")
-                out.append((u.line, f"from {ident(u.name, u)} import {', '.join(ident(n, u) for n in u.names)}"))
-            else:
-                out.append((u.line, f"import {ident(u.name, u)}" + (f" as {ident(u.alias, u)}" if u.alias else "")))
+                parts.append(f"from {ident(u.name, u)} import {', '.join(ident(n, u) for n in u.names)}")
+            out.append((u.line, "; ".join(parts)))
         return out
+
+
+def same_tree(a, b):
+    """Two panel trees hold the same inputs (the same objects) and panels, in the same order."""
+    if len(a) != len(b):
+        return False
+    for x, y in zip(a, b):
+        if isinstance(x, ast.Panel) != isinstance(y, ast.Panel):
+            return False
+        if isinstance(x, ast.Panel):
+            if x.name != y.name or not same_tree(x.items, y.items):
+                return False
+        elif x is not y:
+            return False
+    return True
 
 
 def to_pybn(file):
