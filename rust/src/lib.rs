@@ -20,5 +20,5 @@ pub use header::{header, read_head, read_head_by, Header, EDITIONS};
 pub use identifiers::UNICODE_VERSION;
 pub use lexer::tokenize;
 pub use parser::{parse, MAX_HEIGHT, MAX_NESTING, MAX_SOURCE_BYTES, ZONE_NAMES};
-pub use pybn::{bn_to_pybn, looks_like_pybn, parse_pybn, pybn_to_bn, to_pybn};
+pub use pybn::{bn_to_pybn, looks_like_pybn, parse_pybn, pybn_to_bn, to_pybn, tokenize_pybn};
 pub use tokens::{Token, TokenKind};

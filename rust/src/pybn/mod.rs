@@ -144,6 +144,35 @@ pub fn pybn_to_bn(source: &str, filename: &str) -> Result<String, BnError> {
     Ok(layout_file(&file, &comments, &rows))
 }
 
+/// The tokens of a `.pybn` text, as `tokenize` gives those of `.bn`, comments among them: Python's
+/// keywords are keywords, its literals numbers and strings, its operators punctuation. Line breaks
+/// and indentation are left out.
+pub fn tokenize_pybn(source: &str, filename: &str) -> Result<Vec<Token>, BnError> {
+    let lexed = lex::lex(source, filename)?;
+    let mut out: Vec<Token> = Vec::with_capacity(lexed.tokens.len() + lexed.comments.len());
+    for t in lexed.tokens {
+        let (kind, text) = match t.tok {
+            lex::Tok::Name(n) if syntax::is_keyword(&n) => (TokenKind::Keyword, n),
+            lex::Tok::Name(n) => (TokenKind::Ident, n),
+            lex::Tok::Int(s) => (TokenKind::Number, s),
+            lex::Tok::Float(v) => (TokenKind::Number, v.to_string()),
+            lex::Tok::Imaginary => (TokenKind::Number, String::new()),
+            lex::Tok::Str(s, _) => (TokenKind::String, s),
+            lex::Tok::Op(o) => (TokenKind::Punct(o.to_string()), o.to_string()),
+            lex::Tok::End => (TokenKind::Eof, String::new()),
+            lex::Tok::Newline | lex::Tok::Indent | lex::Tok::Dedent => continue,
+        };
+        out.push(Token::new(kind, text, t.line, t.col, t.width));
+    }
+    for c in lexed.comments {
+        // `#` in the source, `//` in the token's text
+        let width = c.text.chars().count() - 1;
+        out.push(Token::new(TokenKind::Comment, c.text, c.line, c.col, width));
+    }
+    out.sort_by_key(|t| (t.kind == TokenKind::Eof, t.line, t.col));
+    Ok(out)
+}
+
 /// Whether a text is `.pybn` rather than `.bn`, by the first line of code: `@kind`, `def`,
 /// `import` or `from` begin one; `.bn` has none of these at the start of a line.
 pub fn looks_like_pybn(source: &str) -> bool {

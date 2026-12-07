@@ -251,3 +251,37 @@ fn which_syntax_a_text_is_in() {
         "// head\nuse curves\ngeometry graph g() -> Geometry {\n}\n"
     ));
 }
+
+#[test]
+fn its_tokens_cover_the_source() {
+    use base_node::{tokenize_pybn, TokenKind};
+    let src = "# head\n@geometry\ndef g(s: Float = 1.5) -> Geometry:\n    \"\"\"Doc\"\"\"\n    return Points(count=r'x') >> F()\n";
+    let toks = tokenize_pybn(src, "<text>").unwrap();
+    let rows: Vec<Vec<char>> = src.lines().map(|l| l.chars().collect()).collect();
+    let text = |t: &base_node::Token| -> String {
+        rows[t.line - 1][t.col - 1..t.col - 1 + t.width]
+            .iter()
+            .collect()
+    };
+    let seen: Vec<(TokenKind, String)> = toks
+        .iter()
+        .filter(|t| t.kind != TokenKind::Eof)
+        .map(|t| (t.kind.clone(), text(t)))
+        .collect();
+    for want in [
+        (TokenKind::Comment, "# head"),
+        (TokenKind::Keyword, "def"),
+        (TokenKind::Ident, "geometry"),
+        (TokenKind::Number, "1.5"),
+        (TokenKind::String, "\"\"\"Doc\"\"\""),
+        (TokenKind::String, "r'x'"),
+        (TokenKind::Punct(">>".into()), ">>"),
+        (TokenKind::Punct("->".into()), "->"),
+    ] {
+        assert!(
+            seen.iter().any(|(k, t)| *k == want.0 && t == want.1),
+            "{want:?} in {seen:?}"
+        );
+    }
+    assert_eq!(toks.last().unwrap().kind, TokenKind::Eof);
+}

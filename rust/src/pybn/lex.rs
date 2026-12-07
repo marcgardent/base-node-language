@@ -32,6 +32,8 @@ pub struct T {
     pub col: usize,
     /// The line the token ends on: a triple-quoted string may span several
     pub end_line: usize,
+    /// The characters of the source it takes: a string's prefix, quotes and escapes too
+    pub width: usize,
 }
 
 /// A comment, as the `.bn` lexer gives one: `//` and what follows the `#`.
@@ -120,6 +122,7 @@ impl Lexer<'_> {
             line,
             col,
             end_line,
+            width: 0,
         });
     }
 
@@ -182,6 +185,26 @@ impl Lexer<'_> {
             }
             let Some(c) = self.peek(0) else { break };
             let (line, col) = (self.line, self.col);
+            let (start, count) = (self.i, self.out.len());
+            self.token(c, line, col, &mut at_line_start)?;
+            if self.out.len() > count {
+                if let Some(t) = self.out.last_mut() {
+                    t.width = self.i - start;
+                }
+            }
+        }
+        self.finish()
+    }
+
+    /// The token that starts with `c`, if any: a blank or a line continuation gives none
+    fn token(
+        &mut self,
+        c: char,
+        line: usize,
+        col: usize,
+        at_line_start: &mut bool,
+    ) -> Result<(), BnError> {
+        {
             match c {
                 ' ' | '\t' | '\x0c' | '\r' => {
                     self.bump();
@@ -191,7 +214,7 @@ impl Lexer<'_> {
                     self.bump();
                     if self.depth == 0 {
                         self.push(Tok::Newline, line, col);
-                        at_line_start = true;
+                        *at_line_start = true;
                     }
                 }
                 '\\' => {
@@ -262,6 +285,10 @@ impl Lexer<'_> {
                 }
             }
         }
+        Ok(())
+    }
+
+    fn finish(&mut self) -> Result<(), BnError> {
         if let Some((c, line, col)) = self.open.last() {
             return Err(self.fail(*line, *col, &format!("'{}' was never closed", c)));
         }
@@ -517,6 +544,7 @@ impl Lexer<'_> {
             line,
             col,
             end_line,
+            width: 0,
         });
         Ok(())
     }
