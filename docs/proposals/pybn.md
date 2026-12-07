@@ -1,9 +1,10 @@
 # `.pybn`: Base Node in Python's syntax, read and never run — proposal
 
-**State:** proposal, second version, 2026-12-07. Marc accepted the principle (one syntax tree,
-several syntaxes, as .NET has C# and VB). The Python reader and printer are written:
-`python/base_node/pybn.py`, tested by `python/tests/test_pybn.py`. The `.bn` language, its parser
-and the conformance suite do not change.
+**State:** third version, 2026-12-07. Marc accepted the principle (one syntax tree, several
+syntaxes, as .NET has C# and VB). The reader and the printer are written in Python
+(`python/base_node/pybn.py`) and in Rust (`rust/src/pybn/`), and `base-node convert` converts a
+file. The `.bn` language and its parser do not change; `conformance/` gains a `.pybn` twin of each
+`.bn`.
 
 **Question.** Python is what Blender users and language models already write. Can Base Node take
 Python's *syntax* without taking Python's *execution*: a text that every Python editor, highlighter
@@ -225,14 +226,21 @@ built. `.bn` has none of these either; its templates and nameless graphs remain.
   Python running it, so the reader pins the grammar it accepts to the white list, which is the same
   on 3.11 to 3.14 (PEP 614 decorators, PEP 695 type parameters from 3.12; to be checked for
   Blender 4.5's Python 3.11).
-- **Rust (and wasm).** My recommendation is a hand-written parser for the white list, like the
-  `.bn` one: an indentation lexer and a recursive descent over about 25 forms. It gives the same
-  errors and limits as `.bn`, and compiles to wasm with nothing more. Ruff's parser
-  (`ruff_python_parser`) would read full Python, but it is not published on crates.io (it would
-  be a git dependency), and every form it accepts would still need checking against the list.
-- **Conformance.** The Python tests check, for every `.bn` of `conformance/` and the test
-  fixtures, that `.bn → .pybn → tree` and `.bn → .pybn → .bn → tree` give the same tree. A `.pybn`
-  twin of each conformance case, checked by the Rust reader too, comes with the Rust parser.
+- **Rust (and wasm).** A hand-written reader, with no dependency: an indentation lexer
+  (`lex.rs`), a recursive descent over Python's grammar that gives the parse tree Python's `ast`
+  would give (`syntax.rs`), the same white list as the Python reader (`read.rs`) and the same
+  printer (`write.rs`). It compiles to `wasm32`. Ruff's parser (`ruff_python_parser`) was not
+  taken: it is not on crates.io, and every form it reads would still need checking.
+- **The same answers.** On the 1,087 `.bn` files at hand, both printers write the very same
+  `.pybn`, and both bring it back to the very same `.bn`. On 87 texts that the readers refuse, both
+  give the same message at the same place, but for texts that are not Python at all, where Python's
+  own wording of a syntax error may differ.
+- **Limits.** The limits of the reference (§7) hold for `.pybn` too, with the messages of `.bn`:
+  4 MiB of source, 32 brackets, blocks and prefix operators open at once, an expression 256 high,
+  integers up to 2⁶³ − 1 and finite floats.
+- **Conformance.** Every `.bn` of `conformance/` has its `.pybn` twin. Both test suites check that
+  their printer writes the twin and their reader reads it into the `.bn`'s tree, and that
+  `.bn → .pybn → .bn` keeps the tree of every conformance text and fixture.
 - **Layout.** The printer breaks a line over 100 characters at its outermost call, tuple or pipe,
   one item per line with a trailing comma, as ruff does. `.pybn → .bn` keeps the comments, and the
   blank lines where they were.
@@ -249,9 +257,7 @@ built. `.bn` has none of these either; its templates and nameless graphs remain.
    to say where it stands; the reader puts it just before the next panel. The corpus round trips,
    but a tree where that rule does not hold would not. *Recommendation:* the printer checks its
    own output and refuses such a tree, until a real case shows up.
-4. **The Rust parser.** *Recommendation:* hand-written, for the white list only (§5), in the next
-   step, with the conformance twins.
-5. **Where it lives.** *Recommendation:* in the core, beside the `.bn` parser and printer, as a
+4. **Where it lives.** *Recommendation:* in the core, beside the `.bn` parser and printer, as a
    minor version of the specification. The host libraries (Blender, Blade) get it for free: a
    `.pybn` file opens where a `.bn` does.
 

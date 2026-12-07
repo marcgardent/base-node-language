@@ -128,3 +128,34 @@ def test_the_text_is_never_run(tmp_path):
     except BnError:
         pass
     assert not marker.exists()
+
+
+@pytest.mark.parametrize("path", sorted(ROOT.glob("conformance/*.bn")), ids=lambda p: p.name)
+def test_the_twins_of_the_conformance_texts(path):
+    """Each conformance text has its .pybn twin, which the Rust printer writes too."""
+    twin = path.with_suffix(".pybn").read_text(encoding="utf-8")
+    source = path.read_text(encoding="utf-8")
+    assert bn_to_pybn(source, str(path)) == twin
+    assert shape(parse_pybn(twin, str(path))) == shape(parse(source, str(path)))
+
+
+@pytest.mark.parametrize("code", [
+    "@geometry\ndef g() -> Float:\n    return " + "f(" * 40 + "1" + ")" * 40 + "\n",
+    "@geometry\ndef g() -> Float:\n    return 1" + " + 1" * 300 + "\n",
+    "@geometry\ndef g() -> Float:\n    return 99999999999999999999\n",
+    "@geometry\ndef g() -> Float:\n    return 1e999\n",
+])
+def test_the_limits_of_bn(code):
+    with pytest.raises(BnError, match="nested too deeply|number too large"):
+        parse_pybn(code)
+
+
+def test_the_command_line_converts_both_ways(tmp_path, capsys):
+    from base_node_cli.cli import main
+
+    source = (ROOT / "conformance" / "tools.bn").read_text(encoding="utf-8")
+    bn, py = tmp_path / "t.bn", tmp_path / "t.pybn"
+    bn.write_text(source, encoding="utf-8")
+    assert main(["convert", str(bn), "-o", str(py)], plugins=[]) == 0
+    assert main(["convert", str(py)], plugins=[]) == 0
+    assert capsys.readouterr().out == format_source(source)

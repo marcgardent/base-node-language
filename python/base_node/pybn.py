@@ -44,7 +44,7 @@ import tokenize as pytokenize
 from . import ast, colors
 from .errors import BnError, Diagnostic
 from .names import is_bare, key
-from .parser import MAX_SOURCE_BYTES
+from .parser import MAX_HEIGHT, MAX_INT, MAX_NESTING, MAX_SOURCE_BYTES
 
 WIDTH = 100
 INDENT = "    "
@@ -66,7 +66,7 @@ class Refused(Exception):
 def parse_pybn(source, filename="<text>"):
     """The syntax tree of a `.pybn` text. Raises BnError when it is not one."""
     if len(source.encode("utf-8")) > MAX_SOURCE_BYTES:
-        raise BnError([Diagnostic(filename, 1, 1, f"the text is larger than {MAX_SOURCE_BYTES} bytes")])
+        raise BnError([Diagnostic(filename, 1, 1, f"source too large: at most {MAX_SOURCE_BYTES // 2 ** 20} MiB")])
     try:
         module = py.parse(source, filename)
     except SyntaxError as e:
@@ -74,11 +74,111 @@ def parse_pybn(source, filename="<text>"):
     except RecursionError:
         raise BnError([Diagnostic(filename, 1, 1, "the text nests too deeply")]) from None
     try:
-        return Reader(filename).file(module)
+        nesting(module)
+        file = Reader(filename).file(module)
+        heights(file)
+        return file
     except Refused as e:
         raise BnError([Diagnostic(filename, e.line, e.col, str(e))]) from None
     except RecursionError:
         raise BnError([Diagnostic(filename, 1, 1, "the text nests too deeply")]) from None
+
+
+def nesting(module):
+    """Brackets, blocks and prefix operators open at once: at most MAX_NESTING, as in `.bn`. A
+    block, a call's or a subscript's brackets, a tuple's, list's or dict's, a prefix `-`, `+`, `~`
+    or `not`, and the condition and else branch of `a if c else b` each open one."""
+    def walk(n, depth, at):
+        if depth > MAX_NESTING:
+            raise Refused(at, f"nested too deeply: at most {MAX_NESTING} levels")
+        if isinstance(n, (py.FunctionDef, py.With)):
+            if isinstance(n, py.FunctionDef):
+                for d in n.decorator_list:
+                    walk(d, depth, d)
+                walk(n.args, depth + 1, n)
+                if n.returns is not None:
+                    walk(n.returns, depth, n.returns)
+            else:
+                for i in n.items:
+                    walk(i, depth, n)
+            for s in n.body:
+                walk(s, depth + 1, s)
+            return
+        if isinstance(n, py.IfExp):
+            walk(n.body, depth, n.body)
+            walk(n.test, depth + 1, n.test)
+            walk(n.orelse, depth + 1, n.orelse)
+            return
+        if isinstance(n, py.Call):
+            walk(n.func, depth, n.func)
+            for c in n.args + n.keywords:
+                walk(c, depth + 1, c)
+            return
+        if isinstance(n, py.Subscript):
+            walk(n.value, depth, n.value)
+            walk(n.slice, depth + 1, n.slice)
+            return
+        inner = depth + 1 if isinstance(n, (py.List, py.Dict, py.Set, py.UnaryOp)) else depth
+        for c in py.iter_child_nodes(n):
+            walk(c, inner, c if hasattr(c, "lineno") else at)
+
+    for s in module.body:
+        walk(s, 0, s)
+
+
+def heights(file):
+    """The height of each expression, as `.bn` counts it: at most MAX_HEIGHT."""
+    def expr(e):
+        if isinstance(e, ast.Tuple):
+            h = 1 + max((expr(i) for i in e.items), default=0)
+        elif isinstance(e, ast.Member):
+            h = 1 + expr(e.target)
+        elif isinstance(e, ast.Call):
+            h = 1 + max([expr(a.value) for a in e.args] + [expr(s.value) for s in e.settings], default=0)
+        elif isinstance(e, ast.Pipe):
+            h = 1 + max(expr(e.left), expr(e.call))
+        elif isinstance(e, ast.BinOp):
+            h = 1 + max(expr(e.left), expr(e.right))
+        elif isinstance(e, (ast.Neg, ast.Not)):
+            h = 1 + expr(e.value)
+        elif isinstance(e, ast.Cond):
+            h = 1 + max(expr(e.cond), expr(e.then), expr(e.orelse))
+        else:
+            h = 1
+        if h > MAX_HEIGHT:
+            raise Refused(e, f"nested too deeply: at most {MAX_HEIGHT} levels")
+        return h
+
+    def tree(items):
+        for i in items or []:
+            if isinstance(i, ast.Panel):
+                tree(i.items)
+            elif i.default is not None:
+                expr(i.default)
+
+    def body(stmts):
+        for s in stmts:
+            v = getattr(s, "value", None)
+            if isinstance(s, ast.Frame):
+                body(s.body)
+            elif isinstance(v, ast.BodyCall):
+                for a in v.args:
+                    expr(a.value)
+                body(v.body)
+            elif isinstance(v, ast.NamelessGraph):
+                body(v.body)
+            elif isinstance(v, ast.Record):
+                for f in v.fields:
+                    expr(f.value)
+            else:
+                expr(v)
+
+    for g in file.graphs:
+        for p in g.params:
+            if p.default is not None:
+                expr(p.default)
+        tree(g.param_tree)
+        body(g.body)
 
 
 def pos(n):
@@ -529,8 +629,12 @@ class Reader:
             if isinstance(v, bool):
                 return ast.Bool(v, line, col)
             if isinstance(v, int):
+                if v > MAX_INT:
+                    raise Refused(n, "number too large")
                 return ast.Number(v, True, line, col)
             if isinstance(v, float):
+                if v in (float("inf"), float("-inf")):
+                    raise Refused(n, "number too large")
                 return ast.Number(v, False, line, col)
             if isinstance(v, str):
                 return ast.String(v, line, col)
