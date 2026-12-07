@@ -5,12 +5,12 @@ PYTEST ?= pytest
 VERSION ?= $(shell sed -n 's/^version = "\(.*\)"/\1/p' rust/Cargo.toml)
 
 .DEFAULT_GOAL := help
-.PHONY: help test python-min test-python test-rust wasm identifiers bump bump-check release ci
+.PHONY: help test python-min test-python test-rust wasm identifiers textmate textmate-check bump bump-check release ci
 
 help: ## List the targets
 	@grep -hE '^[a-z-]+:.*## ' Makefile | awk -F':.*## ' '{printf "  make %-16s %s\n", $$1, $$2}'
 
-test: python-min test-python test-rust wasm bump-check ## Every test of the core
+test: python-min test-python test-rust wasm textmate-check bump-check ## Every test of the core
 
 # The oldest Python pyproject.toml accepts: a newer one reads syntax it refuses (a backslash in an
 # f-string expression before 3.12), and the CI runs an older one
@@ -30,6 +30,12 @@ wasm: ## The crate builds for wasm32-unknown-unknown
 
 identifiers: ## Write the characters of an identifier (python/base_node/identifiers.py, rust/src/identifiers.rs) from the Unicode of this Python
 	python3 tools/identifiers.py
+
+textmate: ## Write the TextMate grammar (editors/textmate/base-node.tmLanguage.json) from the core's words
+	python3 tools/textmate.py
+
+textmate-check: ## The TextMate grammar holds what tools/textmate.py writes
+	python3 tools/textmate.py --check
 
 bump: ## Write VERSION (x.y.z or x.y.z-rc.n) everywhere the version is written
 	python3 tools/bump.py $(if $(filter command environment,$(firstword $(origin VERSION))),$(VERSION),$(error Say the version: make bump VERSION=x.y.z))

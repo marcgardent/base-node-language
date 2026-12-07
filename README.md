@@ -29,7 +29,8 @@ node trees, gives them Blender's nodes (site: https://blender.basenode.ludopant.
 | [`rust/`](rust/) | The crate `base-node`, `wasm32`-compatible: the same parser, printer and formatter |
 | [`conformance/`](conformance/) | `.bn` cases and their expected syntax trees, read by the Python and the Rust tests |
 | [`spec/`](spec/) | The language: [`reference.md`](spec/reference.md), [`versioning.md`](spec/versioning.md) |
-| [`tools/`](tools/) | `bump.py` (writes the version everywhere it is written), `identifiers.py` (the characters of an identifier, from Unicode) |
+| [`editors/`](editors/) | [`textmate/`](editors/textmate/): the TextMate grammar of `.bn`, for GitHub, VS Code and other highlighters |
+| [`tools/`](tools/) | `bump.py` (writes the version everywhere it is written), `identifiers.py` (the characters of an identifier, from Unicode), `textmate.py` (the TextMate grammar) |
 | [`site/`](site/) | The site, https://basenode.ludopant.com/: one page, served as it is |
 
 ## Make
@@ -38,12 +39,14 @@ node trees, gives them Blender's nodes (site: https://blender.basenode.ludopant.
 
 | Target | Does |
 |---|---|
-| `make test` | `python-min`, `test-python`, `test-rust`, `wasm`, `bump-check` |
+| `make test` | `python-min`, `test-python`, `test-rust`, `wasm`, `textmate-check`, `bump-check` |
 | `make python-min` | Every tracked `.py` parses with the oldest Python `pyproject.toml` accepts (3.10, fetched by `uv`) |
 | `make test-python` | The Python package (pytest) |
 | `make test-rust` | The crate: `cargo fmt --check`, clippy, tests |
 | `make wasm` | The crate builds for `wasm32-unknown-unknown` |
 | `make identifiers` | Writes `python/base_node/identifiers.py` and `rust/src/identifiers.rs` from the Unicode of this Python |
+| `make textmate` | Writes `editors/textmate/base-node.tmLanguage.json` from the words of the core |
+| `make textmate-check` | The grammar holds what `tools/textmate.py` writes |
 | `make bump VERSION=x.y.z` | Writes the version everywhere it is written |
 | `make bump-check` | Every place holds the version of `rust/Cargo.toml` |
 | `make release` | Tags the head of `main` `vVERSION` and pushes the tag: the CI runs on it |
