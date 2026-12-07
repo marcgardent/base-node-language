@@ -35,9 +35,15 @@ pub fn format_source(source: &str, filename: &str) -> Result<String, BnError> {
         .into_iter()
         .filter(|t| t.kind == TokenKind::Comment)
         .collect();
+    Ok(layout_file(&file, &comments, &rows))
+}
 
+/// The canonical text of `file`, with `comments` (each with its line, col and `//` text) put back
+/// where they stood among `rows`, the lines of the text the tree was read from: that of a `.bn`
+/// text, or of the same tree written in another syntax.
+pub fn layout_file(file: &File, comments: &[crate::tokens::Token], rows: &[&str]) -> String {
     let mut alone = HashSet::new();
-    for c in &comments {
+    for c in comments {
         if c.line <= rows.len() {
             let row = rows[c.line - 1];
             let prefix: String = row.chars().take(c.col - 1).collect();
@@ -172,7 +178,7 @@ pub fn format_source(source: &str, filename: &str) -> Result<String, BnError> {
     let mut trailing: HashMap<usize, Vec<String>> = HashMap::new();
 
     let uses_end = file.graphs.first().map_or(rows.len() + 1, |g| g.line);
-    for c in &comments {
+    for c in comments {
         let text = c.text.trim_end().to_string();
         if moved.contains(&c.line) {
             continue;
@@ -255,7 +261,7 @@ pub fn format_source(source: &str, filename: &str) -> Result<String, BnError> {
 
     let mut result = out.join("\n");
     result.push('\n');
-    Ok(result)
+    result
 }
 
 fn indent(text: &str) -> String {

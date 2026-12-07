@@ -1,0 +1,13 @@
+# Alternative syntactic forms accepted in 1.0: Formatter and Tree → Text rewrite them
+@geometry
+def shapes(
+    u: Vector,
+    v: Vector,
+    a: Bool,
+    b: Bool,
+    geometry: Geometry,
+) -> {"Geometry": Geometry, "d": Float, "x": Bool}:
+    with bn.frame("Short", "#e73"):
+        d = u @ v + length(u.cross(v)) + u @ v + dot(u, v)
+    x = xor(a, b)
+    return {"Geometry": geometry >> SetShadeSmooth(), "d": d, "x": x}
