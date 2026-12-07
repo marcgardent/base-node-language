@@ -285,3 +285,127 @@ fn its_tokens_cover_the_source() {
     }
     assert_eq!(toks.last().unwrap().kind, TokenKind::Eof);
 }
+
+#[test]
+fn a_use_from_a_file_binds_its_name() {
+    let py = roundtrip(
+        "use math from \"lib/math.bn\"\nuse noise as nz from \"lib/noise.bn\"\nuse waves as w (swell) from \"lib/waves.bn\"\n\n\
+         geometry graph g() -> Float {\n  return math::bump(nz::fbm(swell()))\n}\n",
+    );
+    assert!(py.contains(r#"math = bn.use("lib/math.bn")"#), "{py}");
+    assert!(
+        py.contains(r#"nz = bn.use("lib/noise.bn", name="noise")"#),
+        "{py}"
+    );
+    assert!(
+        py.contains(r#"w = bn.use("lib/waves.bn", name="waves"); from waves import swell"#),
+        "{py}"
+    );
+}
+
+#[test]
+fn an_alias_and_names_are_one_line() {
+    let py = roundtrip(
+        "use curves2d as c2 (relief)\n\ngeometry graph g(c: Geometry) -> Geometry {\n  return c2::smooth(relief(c))\n}\n",
+    );
+    assert!(
+        py.contains("import curves2d as c2; from curves2d import relief"),
+        "{py}"
+    );
+    // Either order, on one line
+    let tree = parse_pybn(
+        "from curves2d import relief; import curves2d as c2\n",
+        "<text>",
+    )
+    .unwrap();
+    let uses: Vec<_> = tree
+        .uses
+        .iter()
+        .map(|u| (u.name.as_str(), u.alias.as_deref(), u.names.clone()))
+        .collect();
+    assert_eq!(
+        uses,
+        [("curves2d", Some("c2"), Some(vec!["relief".to_string()]))]
+    );
+}
+
+#[test]
+fn a_look_on_a_return_wraps_the_value() {
+    let py = roundtrip(
+        "geometry graph g() -> Geometry {\n  return Grid() @ \"Tile\" #e07030 hide\n}\n\n\
+         geometry graph h() -> (mesh: Geometry) {\n  return (mesh: Grid()) @ \"Result\"\n}\n",
+    );
+    assert!(
+        py.contains(r##"return bn.look(Grid(), "Tile", "#e07030", hide=True)"##),
+        "{py}"
+    );
+    assert!(
+        py.contains(r#"return bn.look({"mesh": Grid()}, "Result")"#),
+        "{py}"
+    );
+}
+
+#[test]
+fn a_graph_of_a_module_by_a_name_that_is_no_python_name() {
+    let py = roundtrip(
+        "use curves2d as c2\n\ngeometry graph g(c: Geometry) -> Geometry {\n  return c2::\"parallel contour 2d\"(c) |> c2::from()\n}\n",
+    );
+    assert!(
+        py.contains(r#"getattr(c2, "parallel contour 2d")(c) >> c2.from_()"#),
+        "{py}"
+    );
+}
+
+#[test]
+fn a_panel_takes_its_rank_only_when_its_inputs_do_not_give_it() {
+    let py = roundtrip(
+        "geometry graph g(\n  \"Empty\" {},\n  a: Float,\n  \"Size\" {\n    width: Float = 1.0\n  }\n) -> Geometry {\n  return Points(radius: a * width)\n}\n",
+    );
+    assert!(
+        py.contains(r#"panels=[bn.panel("Empty", at=0), bn.panel("Size", at=2)]"#),
+        "{py}"
+    );
+    let plain = parse(
+        "geometry graph g(a: Float, \"Size\" { width: Float }) -> Geometry {\n  return Points(radius: a * width)\n}\n",
+        "<text>",
+    )
+    .unwrap();
+    assert!(!to_pybn(&plain).unwrap().contains("at="));
+}
+
+#[test]
+fn the_forms_refuse_what_they_cannot_say() {
+    for (code, message) in [
+        (
+            "math, x = bn.use(\"lib/math.bn\")\n",
+            "a module from a file is one name",
+        ),
+        (
+            "math = bn.use(3)\n",
+            "bn.use takes the module's file, a string",
+        ),
+        (
+            "m = bn.use(\"lib/math.bn\", name=\"a b\")\n",
+            "bn.use takes the module's name as name=",
+        ),
+        (
+            "from m import x; from m import y\n",
+            "one use of 'm' per line",
+        ),
+        (
+            "@geometry\ndef g() -> Geometry:\n    return bn.look()\n",
+            "bn.look on a return takes the value first",
+        ),
+        (
+            "@geometry(panels=[bn.panel(\"A\", at=0), bn.panel(\"B\")])\ndef g(a: Float(panel=\"A\"), b: Float(panel=\"B\")) -> Geometry:\n    return Points()\n",
+            "at= on every panel of the list, or on none",
+        ),
+        (
+            "@geometry(panels=[bn.panel(\"A\", at=5)])\ndef g(a: Float(panel=\"A\")) -> Geometry:\n    return Points()\n",
+            "at=5: no such free place among the 1 items",
+        ),
+    ] {
+        let err = parse_pybn(code, "<text>").expect_err(code).to_string();
+        assert!(err.contains(message), "{code}: {err}");
+    }
+}

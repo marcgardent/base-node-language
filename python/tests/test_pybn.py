@@ -107,6 +107,90 @@ def test_a_template_called_with_its_types():
     assert shape(parse_pybn(py)) == shape(tree)
 
 
+def test_a_use_from_a_file_binds_its_name():
+    py = roundtrip("""use math from "lib/math.bn"
+use noise as nz from "lib/noise.bn"
+use waves as w (swell) from "lib/waves.bn"
+
+geometry graph g() -> Float {
+  return math::bump(nz::fbm(swell()))
+}
+""")
+    assert 'math = bn.use("lib/math.bn")' in py
+    assert 'nz = bn.use("lib/noise.bn", name="noise")' in py
+    assert 'w = bn.use("lib/waves.bn", name="waves"); from waves import swell' in py
+
+
+def test_an_alias_and_names_are_one_line():
+    py = roundtrip("""use curves2d as c2 (relief)
+
+geometry graph g(c: Geometry) -> Geometry {
+  return c2::smooth(relief(c))
+}
+""")
+    assert "import curves2d as c2; from curves2d import relief" in py
+    # Either order, on one line
+    tree = parse_pybn("from curves2d import relief; import curves2d as c2\n")
+    assert [(u.name, u.alias, u.names) for u in tree.uses] == [("curves2d", "c2", ["relief"])]
+
+
+def test_a_look_on_a_return_wraps_the_value():
+    py = roundtrip("""geometry graph g() -> Geometry {
+  return Grid() @ "Tile" #e07030 hide
+}
+
+geometry graph h() -> (mesh: Geometry) {
+  return (mesh: Grid()) @ "Result"
+}
+""")
+    assert 'return bn.look(Grid(), "Tile", "#e07030", hide=True)' in py
+    assert 'return bn.look({"mesh": Grid()}, "Result")' in py
+
+
+def test_a_graph_of_a_module_by_a_name_that_is_no_python_name():
+    py = roundtrip("""use curves2d as c2
+
+geometry graph g(c: Geometry) -> Geometry {
+  return c2::"parallel contour 2d"(c) |> c2::from()
+}
+""")
+    assert 'getattr(c2, "parallel contour 2d")(c) >> c2.from_()' in py
+
+
+def test_a_panel_takes_its_rank_only_when_its_inputs_do_not_give_it():
+    py = roundtrip("""geometry graph g(
+  "Empty" {},
+  a: Float,
+  "Size" {
+    width: Float = 1.0
+  }
+) -> Geometry {
+  return Points(radius: a * width)
+}
+""")
+    assert 'panels=[bn.panel("Empty", at=0), bn.panel("Size", at=2)]' in py
+    assert "at=" not in to_pybn(parse("""geometry graph g(a: Float, "Size" { width: Float }) -> Geometry {
+  return Points(radius: a * width)
+}
+"""))
+
+
+@pytest.mark.parametrize("code, message", [
+    ('math, x = bn.use("lib/math.bn")\n', "a module from a file is one name"),
+    ('math = bn.use(3)\n', "bn.use takes the module's file, a string"),
+    ('m = bn.use("lib/math.bn", name="a b")\n', "bn.use takes the module's name as name="),
+    ("from m import x; from m import y\n", "one use of 'm' per line"),
+    ("@geometry\ndef g() -> Geometry:\n    return bn.look()\n", "bn.look on a return takes the value first"),
+    ('@geometry(panels=[bn.panel("A", at=0), bn.panel("B")])\ndef g(a: Float(panel="A"), b: Float(panel="B")) -> Geometry:\n    return Points()\n',
+     "at= on every panel of the list, or on none"),
+    ('@geometry(panels=[bn.panel("A", at=5)])\ndef g(a: Float(panel="A")) -> Geometry:\n    return Points()\n',
+     "at=5: no such free place among the 1 items"),
+])
+def test_the_forms_refuse_what_they_cannot_say(code, message):
+    with pytest.raises(BnError, match=message):
+        parse_pybn(code)
+
+
 @pytest.mark.parametrize("code", [
     "for i in range(3):\n    pass\n",
     "import os\nos.system('x')\n",

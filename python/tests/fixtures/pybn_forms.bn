@@ -1,0 +1,32 @@
+// The forms .pybn writes with a helper or with two Python statements on one line: each once
+use curves2d as c2 (relief)
+use math from "lib/math.bn"
+use noise as nz from "lib/noise.bn"
+use waves as w (swell, chop) from "lib/waves.bn"
+
+// A look on a return
+geometry graph tile(size: Float = 1.0) -> Geometry {
+  return Grid(size_x: size, size_y: size) @ "Tile" #e07030 hide
+}
+
+// A look on a returned record, and graphs of a module by names that are no Python names
+geometry graph contour(curve: Geometry) -> (mesh: Geometry, "Is Valid": Bool) {
+  c = c2::"parallel contour 2d"(curve, offset: 0.05)
+    |> c2::from(nz::fbm(Position()))
+  return (mesh: c, "Is Valid": true) @ "Result"
+}
+
+// A panel before the inputs it does not hold: its place is not that of its first input
+geometry graph panels(
+    "Empty" {},
+    a: Float,
+    "Size" {
+        width: Float = 1.0
+    },
+    b: Int
+) -> (
+    "Out" {},
+    geometry: Geometry
+) {
+  return (geometry: Points(count: b, radius: a * width))
+}

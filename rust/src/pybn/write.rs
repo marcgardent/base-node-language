@@ -220,18 +220,17 @@ impl<'a> Writer<'a> {
 
     fn callee(&self, c: &Call) -> R<String> {
         let mut head = match c.name.split_once("::") {
+            Some((module, rest)) if is_identifier(rest) => format!(
+                "{}.{}",
+                ident(module, c.line, c.col)?,
+                ident(rest, c.line, c.col)?
+            ),
+            // a graph whose name is no Python name: `getattr(c2, "parallel contour 2d")`
             Some((module, rest)) => {
-                if rest.contains("::") {
-                    return refuse(
-                        c.line,
-                        c.col,
-                        format!("{}: .pybn calls a module's graph by one name", c.name),
-                    );
-                }
                 format!(
-                    "{}.{}",
+                    "getattr({}, {})",
                     ident(module, c.line, c.col)?,
-                    ident(rest, c.line, c.col)?
+                    pystr(rest)
                 )
             }
             None => ident(&c.name, c.line, c.col)?,
@@ -537,12 +536,25 @@ impl<'a> Writer<'a> {
                 }
             },
             Stmt::Return(r) => {
-                if r.look.is_some() {
-                    return refuse(
-                        r.line,
-                        r.col,
-                        "a look on a return: .pybn cannot write it yet",
-                    );
+                if let Some(look) = &r.look {
+                    // `return bn.look(value, "Label", "#e73", hide=True)`
+                    let text = self.look(look);
+                    let inner = &text[HELPERS.len() + ".look(".len()..text.len() - 1];
+                    let lead = format!("return {}.look(", HELPERS);
+                    let tail = if inner.is_empty() {
+                        ")".to_string()
+                    } else {
+                        format!(", {})", inner)
+                    };
+                    return match &r.value {
+                        ReturnValue::Record(rec) => Ok(vec![(
+                            r.line,
+                            format!("{}{}{}{}", pad, lead, self.record_flat(rec)?, tail),
+                        )]),
+                        ReturnValue::Expr(e) => {
+                            Ok(first_at(r.line, self.lines(&lead, e, &tail, pad, true)?))
+                        }
+                    };
                 }
                 match &r.value {
                     ReturnValue::Record(rec) => {
@@ -591,6 +603,21 @@ impl<'a> Writer<'a> {
                 Ok(out)
             }
         }
+    }
+
+    fn record_flat(&self, rec: &Record) -> R<String> {
+        let parts = rec
+            .fields
+            .iter()
+            .map(|f| {
+                Ok(format!(
+                    "{}: {}",
+                    pystr(f.name.as_deref().unwrap_or("")),
+                    self.item_value(f)?
+                ))
+            })
+            .collect::<R<Vec<_>>>()?;
+        Ok(format!("{{{}}}", parts.join(", ")))
     }
 
     fn look(&self, look: &Look) -> String {
@@ -691,22 +718,25 @@ impl<'a> Writer<'a> {
         Ok(text)
     }
 
-    /// `panels=[…]`, and the panel of each input or output, kept for its `panel=` option
+    /// `panels=[…]`, and the panel of each input or output, kept for its `panel=` option. Each panel
+    /// takes `at=`, its rank among the items of what holds it, when the reader would not find its
+    /// place from the inputs alone.
     fn panels(&mut self, tree: &[ParamTreeItem], flat: &[Param], word: &str) -> R<Vec<String>> {
-        let mut decls = Vec::new();
+        // (path, panel, rank among the items of what holds it)
+        let mut decls: Vec<(Vec<String>, &Panel, usize)> = Vec::new();
         let mut paths: Vec<Vec<String>> = Vec::new();
-        fn walk(
-            items: &[ParamTreeItem],
+        fn walk<'t>(
+            items: &'t [ParamTreeItem],
             path: &[String],
-            decls: &mut Vec<(Vec<String>, Vec<Arg>)>,
+            decls: &mut Vec<(Vec<String>, &'t Panel, usize)>,
             paths: &mut Vec<Vec<String>>,
         ) {
-            for i in items {
+            for (k, i) in items.iter().enumerate() {
                 match i {
                     ParamTreeItem::Panel(p) => {
                         let mut here = path.to_vec();
                         here.push(p.name.clone());
-                        decls.push((here.clone(), p.options.clone()));
+                        decls.push((here.clone(), p, k));
                         walk(&p.items, &here, decls, paths);
                     }
                     ParamTreeItem::Param(_) => paths.push(path.to_vec()),
@@ -730,15 +760,36 @@ impl<'a> Writer<'a> {
         if decls.is_empty() {
             return Ok(Vec::new());
         }
+        let placed: Vec<Option<Vec<String>>> = flat
+            .iter()
+            .map(|p| {
+                self.panel_of
+                    .get(&(p as *const Param))
+                    .filter(|path| !path.is_empty())
+                    .cloned()
+            })
+            .collect();
+        let inferred = super::read::place(
+            flat,
+            &placed,
+            &decls
+                .iter()
+                .map(|(path, p, _)| (path.clone(), p.options.clone(), p.line, p.col, None))
+                .collect::<Vec<_>>(),
+        )?;
+        let ranked = !same_tree(&inferred, tree);
         let mut parts = Vec::new();
-        for (path, options) in decls {
+        for (path, panel, k) in decls {
             let mut args = vec![panel_name(&path)];
-            for o in &options {
+            for o in &panel.options {
                 args.push(format!(
                     "{}={}",
                     ident(o.name.as_deref().unwrap_or(""), o.line, o.col)?,
                     self.expr(&o.value, 0)?
                 ));
+            }
+            if ranked {
+                args.push(format!("at={}", k));
             }
             parts.push(format!("{}.panel({})", HELPERS, args.join(", ")));
         }
@@ -807,46 +858,48 @@ impl<'a> Writer<'a> {
         Ok(out)
     }
 
+    /// One line per use: `import m as a`, `from m import x, y`, `m = bn.use("path")`, and for a use
+    /// that is two of them, both on its line, which the reader merges back:
+    /// `import m as a; from m import x, y`.
     fn uses(&self) -> R<Lines> {
         let mut out = Vec::new();
         for u in &self.file.uses {
-            if u.source.is_some() {
-                return refuse(
-                    u.line,
-                    u.col,
-                    "use … from a file: .pybn cannot write it yet",
+            let (line, col) = (u.line, u.col);
+            let names = u.names.as_ref().filter(|n| !n.is_empty());
+            let mut parts = Vec::new();
+            if let Some(source) = &u.source {
+                let bound = u.alias.as_deref().unwrap_or(&u.name);
+                let mut text = format!(
+                    "{} = {}.use({}",
+                    ident(bound, line, col)?,
+                    HELPERS,
+                    pystr(source)
                 );
-            }
-            match &u.names {
-                Some(names) if !names.is_empty() => {
-                    if u.alias.is_some() {
-                        return refuse(
-                            u.line,
-                            u.col,
-                            "use m as a (x, y): .pybn writes either the alias or the names",
-                        );
-                    }
-                    let names = names
-                        .iter()
-                        .map(|n| ident(n, u.line, u.col))
-                        .collect::<R<Vec<_>>>()?;
-                    out.push((
-                        u.line,
-                        format!(
-                            "from {} import {}",
-                            ident(&u.name, u.line, u.col)?,
-                            names.join(", ")
-                        ),
-                    ));
+                if u.alias.is_some() {
+                    text = format!("{}, name={}", text, pystr(&u.name));
                 }
-                _ => {
-                    let mut text = format!("import {}", ident(&u.name, u.line, u.col)?);
-                    if let Some(a) = &u.alias {
-                        text = format!("{} as {}", text, ident(a, u.line, u.col)?);
-                    }
-                    out.push((u.line, text));
+                text.push(')');
+                parts.push(text);
+                ident(&u.name, line, col)?;
+            } else if u.alias.is_some() || names.is_none() {
+                let mut text = format!("import {}", ident(&u.name, line, col)?);
+                if let Some(a) = &u.alias {
+                    text = format!("{} as {}", text, ident(a, line, col)?);
                 }
+                parts.push(text);
             }
+            if let Some(names) = names {
+                let names = names
+                    .iter()
+                    .map(|n| ident(n, line, col))
+                    .collect::<R<Vec<_>>>()?;
+                parts.push(format!(
+                    "from {} import {}",
+                    ident(&u.name, line, col)?,
+                    names.join(", ")
+                ));
+            }
+            out.push((line, parts.join("; ")));
         }
         Ok(out)
     }
@@ -864,6 +917,18 @@ impl<'a> Writer<'a> {
         }
         Ok(out)
     }
+}
+
+/// Two panel trees hold the same inputs and panels, in the same order
+fn same_tree(a: &[ParamTreeItem], b: &[ParamTreeItem]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(x, y)| match (x, y) {
+            (ParamTreeItem::Panel(x), ParamTreeItem::Panel(y)) => {
+                x.name == y.name && same_tree(&x.items, &y.items)
+            }
+            (ParamTreeItem::Param(x), ParamTreeItem::Param(y)) => x == y,
+            _ => false,
+        })
 }
 
 fn panel_name(path: &[String]) -> String {

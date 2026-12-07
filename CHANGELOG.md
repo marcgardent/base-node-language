@@ -12,6 +12,11 @@ Versions below 1.0.0 are pre-releases: the text format can change between them.
 - Added: `.pybn`, a second syntax of the same syntax tree: Python's, read and never run
   ([`docs/proposals/pybn.md`](docs/proposals/pybn.md)). A `.bn` text and its `.pybn` convert both
   ways, comments kept; the limits of the reference apply to both. `.bn` does not change.
+- Added: `.pybn` writes every `.bn` tree, in Python and in Rust. A use from a file is
+  `m = bn.use("lib/m.bn")`; a use with an alias and names is `import m as a; from m import x` on
+  one line; a look on a return is `return bn.look(value, "Label")`; a graph of a module by a name
+  that is no Python name is `getattr(m, "a b")(…)`; panels take `at=`, their rank, when their
+  inputs do not place them.
 
 ### Core
 

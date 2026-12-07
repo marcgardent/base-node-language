@@ -6,7 +6,11 @@ text gives: Python's semantics play no part, a name is a name and the host says 
 is imported, compiled or run.
 
     .bn                                         .pybn
-    use m as a (x, y)                           import m as a / from m import x, y
+    use m as a                                  import m as a
+    use m (x, y)                                from m import x, y
+    use m as a (x, y)                           import m as a; from m import x, y  (one line)
+    use m from "lib/m.bn"                       m = bn.use("lib/m.bn")
+    use m as a from "lib/m.bn"                  a = bn.use("lib/m.bn", name="m")
     kind(option: true) graph "a b"(…)            @kind("a b", option=True) + def a_b(…):
     count: Int = 14 in 2..                      count: Int[2:] = 14
     "Group ID" as gid: Int(subtype: X)          gid: Int("Group ID", subtype=X)
@@ -18,16 +22,18 @@ is imported, compiled or run.
     c ? a : b                                   a if c else b
     a xor b, u ⋅ v, u × v                       a ^ b, u @ v, u.cross(v)
     n.socket, n."from"                          n.socket, getattr(n, "from")
-    m::g(…)                                     m.g(…), where m is imported
+    m::g(…), m::"a b"(…)                        m.g(…), getattr(m, "a b")(…), where m is imported
     F(a) -> (m: Int)                            bn.declare(F(a), {"m": Int})
     x = e @ "Label" #e73 hide                   x: bn.look("Label", "#e73", hide=True) = e
     return (a: x, "B": y)                       return {"a": x, "B": y}
+    return e @ "Label" #e73                     return bn.look(e, "Label", "#e73")
     "Title" #teal { … }                         with bn.frame("Title", "#teal"):
     "Title" .. { … }                            with bn.frame("Title", ...):
     r = repeat(n, g: x) -> { … }                @repeat(n, g=x) + def r():
     f = graph(t: Float) -> Float { … }          def f(t: Float) -> Float:  (nested, undecorated)
     "Size"(default_closed: true) { w: Float }   @kind(panels=[bn.panel("Size", default_closed=True)])
                                                 + w: Float(panel="Size")
+    a panel its inputs do not place             bn.panel("Size", at=0): its rank, on every panel
     attribute_or<Vector>[POINT](…)              bn.typed(attribute_or, Vector)[POINT](…)
     from, in, bn (as names)                     from_, in_, bn_ (and from_ is from__)
     inf (a name, not the number)                bn.ref("inf")

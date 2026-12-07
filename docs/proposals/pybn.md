@@ -123,7 +123,9 @@ This is what `bn_to_pybn` prints. The `.bn` text is 28 lines and the `.pybn` tex
 | `// comment`, `// @module waves` | `# comment`, `# @module waves` | Comments and the file head, kept where they are |
 | `use curves2d as c2` | `import curves2d as c2` | `Use` |
 | `use math (bump)` | `from math import bump` | `Use` with symbols |
-| `use math from "lib/math.bn"` | not yet | open question, §6 |
+| `use curves2d as c2 (relief)` | `import curves2d as c2; from curves2d import relief` | One `Use`: the two statements of one line merge, in either order |
+| `use math from "lib/math.bn"` | `math = bn.use("lib/math.bn")` | `Use` with a source: the name it binds is the module's |
+| `use math as m from "lib/math.bn"` | `m = bn.use("lib/math.bn", name="math")` | The same with an alias: `name=` gives the module's name. With symbols, `from math import bump` follows on the same line |
 | `geometry graph relief(…) -> Geometry {` | `@geometry` + `def relief(…) -> Geometry:` | `Graph`: the decorator is the kind |
 | `geometry(is_tool: true) graph …` | `@geometry(is_tool=True)` | Graph options: named arguments of the decorator |
 | `graph "tuple tiles"(…)` | `@geometry("tuple tiles")` + `def tuple_tiles(…)` | A quoted name: the decorator's one positional argument; the function's name is its key |
@@ -136,6 +138,7 @@ This is what `bn_to_pybn` prints. The `.bn` text is 28 lines and the `.pybn` tex
 | `-> (mesh: Geometry, "Is Valid": Bool)` | `-> {"mesh": Geometry, "Is Valid": Bool}` | Named outputs, a dict |
 | `-> Geometry` | `-> Geometry` | One unnamed output |
 | `"Size"(default_closed: true) { w: Float, … }` | `@kind(panels=[bn.panel("Size", default_closed=True)])` and `w: Float(panel="Size")` | Panels: declared on the decorator, parents first; each input names its panel. A panel in a panel is a path, `panel=("Size", "Random")`. Outputs: `output_panels=[…]` |
+| `"Empty" {}, a: Float, "Size" { w: Float }` | `panels=[bn.panel("Empty", at=0), bn.panel("Size", at=2)]` | Where the inputs do not place a panel, every panel of the list gives its rank among the items of what holds it; the printer writes `at=` only then |
 | `<T: Float \| Vector>` | `def f[T: (Float, Vector)](…)` (PEP 695) | `TypeParam` |
 
 ### 3.2 Statements
@@ -145,6 +148,7 @@ This is what `bn_to_pybn` prints. The `.bn` text is 28 lines and the `.pybn` tex
 | `x = expr` | `x = expr` | `Assign` |
 | `return expr` | `return expr` | `Return` |
 | `return (a: e1, "B": e2)` | `return {"a": e1, "B": e2}` | `Return` of a `Record` |
+| `return e @ "Label" #e07030 hide` | `return bn.look(e, "Label", "#e07030", hide=True)` | `Return` with a `Look`: the value first, as in `bn.item` and `bn.declare` |
 | `x = e @ "Label" #e07030 hide mute` | `x: bn.look("Label", "#e07030", hide=True, mute=True) = e` | `Assign` with a `Look`: the annotation |
 | `"Title" #teal { … }` | `with bn.frame("Title", "#teal"):` | `Frame` |
 | `"Title" .. { … }` | `with bn.frame("Title", ...):` | Continued `Frame` |
@@ -174,7 +178,8 @@ only repeat what the call already says.
 | `n."from"`, `n."Is Valid"` | `getattr(n, "from")` | A member that is no Python name |
 | `from`, `in`, `bn` as a name | `from_`, `in_`, `bn_` | Python's keywords and `bn` take a trailing `_` (PEP 8); a name already ending so takes one more (`from_` is `from__`) |
 | `inf`, `nan` as names | `bn.ref("inf")` | A name Python would read as the number |
-| `c2::relief(…)` | `c2.relief(…)` | Qualified call: `c2` is bound by an `import` |
+| `c2::relief(…)` | `c2.relief(…)` | Qualified call: `c2` is bound by an `import` or a `bn.use` |
+| `c2::"parallel contour 2d"(…)` | `getattr(c2, "parallel contour 2d")(…)` | A graph of a module whose name is no Python name |
 | `a \|> f(b)` | `a >> f(b)` | `Pipe` (the right-hand side must be a call) |
 | `c ? a : b` | `a if c else b` | `Cond` |
 | `+ - * /`, comparisons | the same | `BinOp` |
@@ -210,9 +215,12 @@ built. `.bn` has none of these either; its templates and nameless graphs remain.
 - **One reserved name.** `bn` and the `.cross` method. A graph, a local or an input called `bn`
   is written `bn_`, as Python's keywords are (`from_`); in the corpus, `stdlib/sdf2d.bn` has a
   local `bn`, and `stdlib/merge.bn` a graph and an input named `from`.
-- **Quoted names are written by their key.** `c2::"parallel contour 2d"(…)` becomes
-  `c2.parallel_contour_2d(…)`. The reader gives the host the key and the host resolves it. Two
-  graphs of a module whose names share one key cannot both be called from `.pybn`.
+- **Quoted names of another module's graphs are written in full.** `c2::"parallel contour 2d"(…)`
+  becomes `getattr(c2, "parallel contour 2d")(…)`, as a member that is no Python name does. The
+  name is kept as written: no key for the host to resolve.
+- **Two statements on one line.** `use m as a (x)` is `import m as a; from m import x`, the one place
+  where `.pybn` joins two statements with `;`. The reader merges the uses of one line by their
+  module; two of the same module on one line that do not make one use are refused.
 - **Two syntaxes to keep alike, in two languages.** Every change to the grammar needs a `.pybn`
   form too. The conformance suite must hold each case in both syntaxes.
 - **The IDE does not know the nodes.** Pyright will flag every node name as undefined. Stubs
@@ -231,10 +239,11 @@ built. `.bn` has none of these either; its templates and nameless graphs remain.
   would give (`syntax.rs`), the same white list as the Python reader (`read.rs`) and the same
   printer (`write.rs`). It compiles to `wasm32`. Ruff's parser (`ruff_python_parser`) was not
   taken: it is not on crates.io, and every form it reads would still need checking.
-- **The same answers.** On the 1,087 `.bn` files at hand, both printers write the very same
-  `.pybn`, and both bring it back to the very same `.bn`. On 87 texts that the readers refuse, both
-  give the same message at the same place, but for texts that are not Python at all, where Python's
-  own wording of a syntax error may differ.
+- **The same answers.** On the 1,130 `.bn` files at hand, both printers write the very same
+  `.pybn`, and both bring it back to the very same `.bn`; none is refused. On 87 texts that the
+  readers refuse, and 32 more around the forms of §6, both give the same message at the same place,
+  but for texts that are not Python at all, where Python's own wording of a syntax error may differ.
+  `python/tests/fixtures/pybn_forms.bn` holds each form of §6 once.
 - **Limits.** The limits of the reference (§7) hold for `.pybn` too, with the messages of `.bn`:
   4 MiB of source, 32 brackets, blocks and prefix operators open at once, an expression 256 high,
   integers up to 2⁶³ − 1 and finite floats.
@@ -245,18 +254,17 @@ built. `.bn` has none of these either; its templates and nameless graphs remain.
   one item per line with a trailing comma, as ruff does. `.pybn → .bn` keeps the comments, and the
   blank lines where they were.
 
-## 6. Open questions, each with a recommendation
+## 6. Questions settled, and those still open
 
-1. **`use … from "path"`.** Python cannot import from a path, and the printer refuses it today.
-   *Recommendation:* a directive in the file head, `# @use math from "lib/math.bn"`, which the
-   reader turns into the same `Use`. No file of the corpus needs it yet.
-2. **A look on a `return`.** `.bn` can label the output node of a `return`; Python has no
-   annotation there. The printer refuses it today, and no file of the corpus has one.
-   *Recommendation:* `return bn.look(…)(expr)` only if a host needs it.
-3. **An empty panel.** A panel with no input (it holds only outputs, for example) has no input
-   to say where it stands; the reader puts it just before the next panel. The corpus round trips,
-   but a tree where that rule does not hold would not. *Recommendation:* the printer checks its
-   own output and refuses such a tree, until a real case shows up.
+1. **`use … from "path"`.** Settled: `math = bn.use("lib/math.bn")`, an assignment in the file
+   head, rather than the directive in a comment first proposed (`# @use math from "lib/math.bn"`).
+   It is in Python's tree, so it is checked at its place like any other form, and it binds the
+   name, so an editor sees where `math` in `math.bump(…)` comes from.
+2. **A look on a `return`.** Settled: `return bn.look(value, "Label", "#e73", hide=True)`, the
+   value first, as `bn.item` and `bn.declare` take it, rather than `return bn.look(…)(value)`.
+3. **An empty panel.** Settled: a panel with no input (it holds only outputs, for example) stands
+   just before the next panel; when that rule does not give the tree back, the printer writes
+   `at=`, the rank of each panel among the items of what holds it, on every panel of the list.
 4. **Where it lives.** *Recommendation:* in the core, beside the `.bn` parser and printer, as a
    minor version of the specification. The host libraries (Blender, Blade) get it for free: a
    `.pybn` file opens where a `.bn` does.
