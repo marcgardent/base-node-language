@@ -767,7 +767,13 @@ impl Reader {
         let mut label = None;
         let mut color = None;
         let mut continued = false;
-        if let Some(a) = args.first() {
+        if let [E {
+            kind: Ex::Ellipsis, ..
+        }] = args.as_slice()
+        {
+            // `with bn.frame(...):` continues the last frame without a title
+            continued = true;
+        } else if let Some(a) = args.first() {
             match &a.kind {
                 Ex::Str(t) => label = Some(t.clone()),
                 Ex::NoneLit => {}
@@ -939,7 +945,7 @@ impl Reader {
         }
         for k in keywords {
             match (&k.arg, &k.value.kind) {
-                (Some(n), _) => out.push(self.item(n, &k.value, k.line, k.col)?),
+                (Some(n), _) => out.push(self.item(&unescape(n), &k.value, k.line, k.col)?),
                 (None, Ex::Dict(pairs)) => {
                     for (kk, vv) in pairs {
                         let Some((n, kk)) = kk

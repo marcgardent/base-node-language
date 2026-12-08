@@ -409,3 +409,85 @@ fn the_forms_refuse_what_they_cannot_say() {
         assert!(err.contains(message), "{code}: {err}");
     }
 }
+
+#[test]
+fn a_long_decorator_breaks_one_argument_per_line() {
+    let py = roundtrip(
+        r#"geometry(is_modifier: true) graph "Scatter Stones"(
+    geometry: Geometry,
+    "Distribution"(description: "Where the stones fall, and how many") {
+        density: Float = 10.0,
+        "Randomness"(default_closed: true) {
+            seed: Int
+        }
+    }
+) -> Geometry {
+  return DistributePointsOnFaces(geometry, density: density, seed: seed).points
+}
+"#,
+    );
+    assert!(
+        py.starts_with(
+            r#"@geometry(
+    "Scatter Stones",
+    is_modifier=True,
+    panels=[
+        bn.panel("Distribution", description="Where the stones fall, and how many"),
+        bn.panel(("Distribution", "Randomness"), default_closed=True),
+    ],
+)
+def scatter_stones("#
+        ),
+        "{py}"
+    );
+}
+
+#[test]
+fn a_long_condition_breaks_in_parentheses() {
+    let py = roundtrip(
+        "geometry graph g(valid: Bool, u: Vector, v: Vector, a: Float) -> Vector {\n  return valid ? normalize(u × v) * smooth_min(a, 0.5, 0.1) : normalize(u - v) * smooth_max(a, 0.5, 0.1)\n}\n",
+    );
+    assert!(
+        py.contains(
+            "    return (\n        normalize(u.cross(v)) * smooth_min(a, 0.5, 0.1)\n        if valid\n        else normalize(u - v) * smooth_max(a, 0.5, 0.1)\n    )\n"
+        ),
+        "{py}"
+    );
+}
+
+#[test]
+fn a_frame_continued_without_a_title() {
+    let py = roundtrip(
+        "geometry graph g() -> Geometry {\n  {\n    p = Position()\n  }\n  .. {\n    q = p * 2.0\n  }\n  return Points(position: q)\n}\n",
+    );
+    assert!(
+        py.contains("    with bn.frame():\n") && py.contains("    with bn.frame(...):\n"),
+        "{py}"
+    );
+}
+
+#[test]
+fn a_socket_named_by_a_keyword_takes_a_trailing_underscore() {
+    let py = roundtrip(
+        "geometry graph g(a: Float) -> Float {\n  return unit_convert(from: a, in: a, from_: a, \"Is Valid\": a)\n}\n",
+    );
+    assert!(
+        py.contains(r#"unit_convert(from_=a, in_=a, from__=a, **{"Is Valid": a})"#),
+        "{py}"
+    );
+}
+
+/// The (.bn, .pybn) pairs of docs/pybn-compared.md, as the core prints them both ways
+#[test]
+fn the_comparison_shows_what_the_core_prints() {
+    let text = fs::read_to_string("../docs/pybn-compared.md").unwrap();
+    let mut pairs = 0;
+    for chunk in text.split("```bn\n").skip(1) {
+        let (bn, rest) = chunk.split_once("```\n\n```python\n").unwrap();
+        let (py, _) = rest.split_once("```").unwrap();
+        assert_eq!(bn_to_pybn(bn, "<doc>").unwrap(), py);
+        assert_eq!(pybn_to_bn(py, "<doc>").unwrap(), bn);
+        pairs += 1;
+    }
+    assert!(pairs >= 10);
+}

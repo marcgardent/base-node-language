@@ -44,7 +44,11 @@ def formulas(
     d = u @ v + length(w) + distance(u, v)
     valid = (a < b and not i == j or a >= d) ^ (nand(i > 0, j != 1) and u == v)
     picked = n if valid else d if a > b else (1.0 if i > j else 0.0) * 2.0
-    blended = normalize(u.cross(v)) * smooth_min(a, b, 0.1) + (0.0, 0.0, 1.0) if valid and length(u - v) > 0.001 else (u if a > 0.0 else v) * smooth_max(a, b, 0.1) - (0.0, 0.0, 1.0)
+    blended = (
+        normalize(u.cross(v)) * smooth_min(a, b, 0.1) + (0.0, 0.0, 1.0)
+        if valid and length(u - v) > 0.001
+        else (u if a > 0.0 else v) * smooth_max(a, b, 0.1) - (0.0, 0.0, 1.0)
+    )
     return {"number": picked + d, "vector": w + blended, "valid": valid}
 
 

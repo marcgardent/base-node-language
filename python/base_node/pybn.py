@@ -16,7 +16,7 @@ is imported, compiled or run.
     "Group ID" as gid: Int(subtype: X)          gid: Int("Group ID", subtype=X)
     -> (mesh: Mesh, "Is Valid": Bool)           -> {"mesh": Mesh, "Is Valid": Bool}
     F[ADD, use_clamp: true](a, value: b)        F[ADD, use_clamp: True](a, value=b)
-    F("Is Valid": v)                            F(**{"Is Valid": v})
+    F("Is Valid": v), F(from: v)                F(**{"Is Valid": v}), F(from_=v)
     F(x(description: "d"): v)                   F(x=bn.item(v, description="d"))
     a |> F(b)                                   a >> F(b)
     c ? a : b                                   a if c else b
@@ -28,7 +28,7 @@ is imported, compiled or run.
     return (a: x, "B": y)                       return {"a": x, "B": y}
     return e @ "Label" #e73                     return bn.look(e, "Label", "#e73")
     "Title" #teal { … }                         with bn.frame("Title", "#teal"):
-    "Title" .. { … }                            with bn.frame("Title", ...):
+    "Title" .. { … }, .. { … }                  with bn.frame("Title", ...):, with bn.frame(...):
     r = repeat(n, g: x) -> { … }                @repeat(n, g=x) + def r():
     f = graph(t: Float) -> Float { … }          def f(t: Float) -> Float:  (nested, undecorated)
     "Size"(default_closed: true) { w: Float }   @kind(panels=[bn.panel("Size", default_closed=True)])
@@ -621,6 +621,10 @@ class Reader:
             raise Refused(c, "a frame is `with bn.frame(\"Title\", \"#color\"):`")
         label = color = None
         continued = False
+        if len(c.args) == 1 and isinstance(c.args[0], py.Constant) and c.args[0].value is Ellipsis:
+            # `with bn.frame(...):` continues the last frame without a title
+            body, _d, _l = self.body(s.body)
+            return ast.Frame(None, None, body, *pos(s), end=s.end_lineno, continued=True)
         if c.args:
             a = c.args[0]
             if not (self.is_str(a) or isinstance(a, py.Constant) and a.value is None):
@@ -692,7 +696,7 @@ class Reader:
             out.append(ast.Arg(None, self.expr(a), *pos(a)))
         for k in call.keywords:
             if k.arg is not None:
-                out.append(self.item(k.arg, k.value, k))
+                out.append(self.item(unescape(k.arg), k.value, k))
             elif isinstance(k.value, py.Dict):
                 for kk, vv in zip(k.value.keys, k.value.values):
                     if kk is None or not self.is_str(kk):
@@ -1010,9 +1014,9 @@ class Writer:
             v = self.item_value(a)
             if a.name is None:
                 out.append(v)
-            elif a.name.isidentifier() and not keyword.iskeyword(a.name):
+            elif a.name.isidentifier():
                 flush()
-                out.append(f"{a.name}={v}")
+                out.append(f"{ident(a.name, a)}={v}")
             else:
                 odd.append(f"{pystr(a.name)}: {v}")
         flush()
@@ -1070,6 +1074,12 @@ class Writer:
             return out + [(0, pad + ")" + tail)]
         if len(pad + lead + flat + tail) <= WIDTH:
             return [(at, pad + lead + flat + tail)]
+        if statement and isinstance(e, ast.Cond):
+            return [(at, pad + lead + "("),
+                    (getattr(e.then, "line", 0), pad + INDENT + self.expr(e.then, P["if"] + 1)),
+                    (getattr(e.cond, "line", 0), pad + INDENT + "if " + self.expr(e.cond, P["if"] + 1)),
+                    (getattr(e.orelse, "line", 0), pad + INDENT + "else " + self.expr(e.orelse, P["if"])),
+                    (0, pad + ")" + tail)]
         if isinstance(e, ast.Call) and e.outputs is None and e.args:
             out = [(at, pad + lead + self.callee(e) + "(")]
             odd = []
@@ -1087,9 +1097,10 @@ class Writer:
                 o = getattr(a.value, "line", 0)
                 if a.name is None:
                     out += self.lines("", a.value, ",", pad + INDENT) if plain else [(o, pad + INDENT + v + ",")]
-                elif a.name.isidentifier() and not keyword.iskeyword(a.name):
+                elif a.name.isidentifier():
                     flush()
-                    out += self.lines(f"{a.name}=", a.value, ",", pad + INDENT) if plain else [(o, pad + INDENT + f"{a.name}={v},")]
+                    name = ident(a.name, a)
+                    out += self.lines(f"{name}=", a.value, ",", pad + INDENT) if plain else [(o, pad + INDENT + f"{name}={v},")]
                 else:
                     odd.append((o, f"{pystr(a.name)}: {v}"))
             flush()
@@ -1140,8 +1151,9 @@ class Writer:
                 return [(s.line, pad + "return {")] + [(s.line, pad + INDENT + p + ",") for p in parts] + [(s.line, pad + "}")]
             return self.first_at(s.line, self.lines("return ", s.value, "", pad, statement=True))
         if isinstance(s, ast.Frame):
-            args = [] if s.label is None and s.color is None and not s.continued else [
-                "None" if s.label is None else pystr(s.label)]
+            args = [] if s.label is None else [pystr(s.label)]
+            if s.label is None and s.color is not None:
+                args.append("None")
             if s.continued:
                 args.append("...")
             elif s.color is not None:
@@ -1230,20 +1242,37 @@ class Writer:
             if not same_tree(inferred, tree):
                 args.append(f"at={k}")
             texts.append(f"{HELPERS}.panel({', '.join(args)})")
-        return [f"{word}=[{', '.join(texts)}]"]
+        return [(word, texts)]
 
     def graph(self, g):
         k = key(g.name)
         self.panel_of = {}
         panels = (self.panels(g.param_tree, g.params, "panels") if g.param_tree is not None else []) + (
             self.panels(g.output_tree, g.outputs, "output_panels") if g.output_tree is not None else [])
-        dec_args = ([pystr(g.name)] if k != g.name else []) + [f"{ident(a.name, a)}={self.expr(a.value)}" for a in g.settings] + panels
-        dec = f"@{g.kind}" + (f"({', '.join(dec_args)})" if dec_args else "")
-        out = [(g.line, dec)] + [(g.line, t) for t in self.def_lines(k, g.params, g.outputs, g.single_output, "", g, graph=g)]
+        dec_args = ([pystr(g.name)] if k != g.name else []) + [f"{ident(a.name, a)}={self.expr(a.value)}" for a in g.settings]
+        out = [(g.line, t) for t in self.decorator(g.kind, dec_args, panels)] + [(g.line, t) for t in self.def_lines(k, g.params, g.outputs, g.single_output, "", g, graph=g)]
         if g.description is not None:
             out.append((g.description_line or g.line, INDENT + '"""' + g.description.replace("\\", "\\\\").replace('"""', '\\"\\"\\"') + '"""'))
         body = self.statements(g.body, INDENT)
         return out + (body or ([] if g.description is not None else [(0, INDENT + "pass")]))
+
+    @staticmethod
+    def decorator(kind, args, panels):
+        """A graph's decorator: on one line when it fits, else one argument per line, and a list of
+        panels that does not fit on its line one panel per line."""
+        lists = [f"{word}=[{', '.join(texts)}]" for word, texts in panels]
+        if not args and not lists:
+            return [f"@{kind}"]
+        flat = f"@{kind}({', '.join(args + lists)})"
+        if len(flat) <= WIDTH:
+            return [flat]
+        out = [f"@{kind}("] + [INDENT + a + "," for a in args]
+        for (word, texts), text in zip(panels, lists):
+            if len(INDENT + text + ",") <= WIDTH:
+                out.append(INDENT + text + ",")
+            else:
+                out += [INDENT + word + "=["] + [INDENT * 2 + t + "," for t in texts] + [INDENT + "],"]
+        return out + [")"]
 
     def uses(self):
         """One line per use: `import m as a`, `from m import x, y`, `m = bn.use("path")`, and for a use

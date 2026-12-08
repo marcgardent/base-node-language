@@ -285,9 +285,9 @@ impl<'a> Writer<'a> {
             let v = self.item_value(a)?;
             match &a.name {
                 None => out.push(v),
-                Some(n) if py_name_ok(n) => {
+                Some(n) if is_identifier(n) => {
                     flush(&mut out, &mut odd);
-                    out.push(format!("{}={}", n, v));
+                    out.push(format!("{}={}", ident(n, a.line, a.col)?, v));
                 }
                 Some(n) => odd.push(format!("{}: {}", pystr(n), v)),
             }
@@ -409,6 +409,24 @@ impl<'a> Writer<'a> {
             return Ok(vec![(at, format!("{}{}{}{}", pad, lead, flat, tail))]);
         }
         let inner = format!("{}{}", pad, INDENT);
+        if let (true, Expr::Cond(c)) = (statement, e) {
+            return Ok(vec![
+                (at, format!("{}{}(", pad, lead)),
+                (
+                    c.then.line(),
+                    format!("{}{}", inner, self.expr(&c.then, IF + 1)?),
+                ),
+                (
+                    c.cond.line(),
+                    format!("{}if {}", inner, self.expr(&c.cond, IF + 1)?),
+                ),
+                (
+                    c.orelse.line(),
+                    format!("{}else {}", inner, self.expr(&c.orelse, IF)?),
+                ),
+                (0, format!("{}){}", pad, tail)),
+            ]);
+        }
         if let Expr::Call(c) = e {
             if c.outputs.is_none() && !c.args.is_empty() {
                 let mut out = vec![(at, format!("{}{}{}(", pad, lead, self.callee(c)?))];
@@ -434,8 +452,9 @@ impl<'a> Writer<'a> {
                                 out.push((o, format!("{}{},", inner, v)));
                             }
                         }
-                        Some(n) if py_name_ok(n) => {
+                        Some(n) if is_identifier(n) => {
                             flush(&mut out, &mut odd);
+                            let n = ident(n, a.line, a.col)?;
                             if plain {
                                 out.extend(self.lines(
                                     &format!("{}=", n),
@@ -586,9 +605,9 @@ impl<'a> Writer<'a> {
                 }
             }
             Stmt::Frame(f) => {
-                let mut args = Vec::new();
-                if f.label.is_some() || f.color.is_some() || f.continued {
-                    args.push(f.label.as_deref().map_or("None".to_string(), pystr));
+                let mut args: Vec<String> = f.label.iter().map(|l| pystr(l)).collect();
+                if f.label.is_none() && f.color.is_some() {
+                    args.push("None".to_string());
                 }
                 if f.continued {
                     args.push("...".to_string());
@@ -721,7 +740,12 @@ impl<'a> Writer<'a> {
     /// `panels=[…]`, and the panel of each input or output, kept for its `panel=` option. Each panel
     /// takes `at=`, its rank among the items of what holds it, when the reader would not find its
     /// place from the inputs alone.
-    fn panels(&mut self, tree: &[ParamTreeItem], flat: &[Param], word: &str) -> R<Vec<String>> {
+    fn panels(
+        &mut self,
+        tree: &[ParamTreeItem],
+        flat: &[Param],
+        word: &str,
+    ) -> R<Vec<(String, Vec<String>)>> {
         // (path, panel, rank among the items of what holds it)
         let mut decls: Vec<(Vec<String>, &Panel, usize)> = Vec::new();
         let mut paths: Vec<Vec<String>> = Vec::new();
@@ -793,7 +817,7 @@ impl<'a> Writer<'a> {
             }
             parts.push(format!("{}.panel({})", HELPERS, args.join(", ")));
         }
-        Ok(vec![format!("{}=[{}]", word, parts.join(", "))])
+        Ok(vec![(word.to_string(), parts)])
     }
 
     fn graph(&mut self, g: &Graph) -> R<Lines> {
@@ -817,12 +841,10 @@ impl<'a> Writer<'a> {
                 self.expr(&a.value, 0)?
             ));
         }
-        dec_args.extend(panels);
-        let mut dec = format!("@{}", g.kind);
-        if !dec_args.is_empty() {
-            dec = format!("{}({})", dec, dec_args.join(", "));
-        }
-        let mut out = vec![(g.line, dec)];
+        let mut out: Lines = decorator(&g.kind, &dec_args, &panels)
+            .into_iter()
+            .map(|t| (g.line, t))
+            .collect();
         for t in self.def_lines(
             &k,
             &g.params,
@@ -929,6 +951,36 @@ fn same_tree(a: &[ParamTreeItem], b: &[ParamTreeItem]) -> bool {
             (ParamTreeItem::Param(x), ParamTreeItem::Param(y)) => x == y,
             _ => false,
         })
+}
+
+/// A graph's decorator: on one line when it fits, else one argument per line, and a list of panels
+/// that does not fit on its line one panel per line
+fn decorator(kind: &str, args: &[String], panels: &[(String, Vec<String>)]) -> Vec<String> {
+    let lists: Vec<String> = panels
+        .iter()
+        .map(|(word, texts)| format!("{}=[{}]", word, texts.join(", ")))
+        .collect();
+    if args.is_empty() && lists.is_empty() {
+        return vec![format!("@{}", kind)];
+    }
+    let all: Vec<String> = args.iter().chain(&lists).cloned().collect();
+    let flat = format!("@{}({})", kind, all.join(", "));
+    if len(&flat) <= WIDTH {
+        return vec![flat];
+    }
+    let mut out = vec![format!("@{}(", kind)];
+    out.extend(args.iter().map(|a| format!("{}{},", INDENT, a)));
+    for ((word, texts), text) in panels.iter().zip(&lists) {
+        if len(INDENT) + len(text) < WIDTH {
+            out.push(format!("{}{},", INDENT, text));
+        } else {
+            out.push(format!("{}{}=[", INDENT, word));
+            out.extend(texts.iter().map(|t| format!("{}{}{},", INDENT, INDENT, t)));
+            out.push(format!("{}],", INDENT));
+        }
+    }
+    out.push(")".to_string());
+    out
 }
 
 fn panel_name(path: &[String]) -> String {

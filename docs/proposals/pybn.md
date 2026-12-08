@@ -6,6 +6,11 @@ syntaxes, as .NET has C# and VB). The reader and the printer are written in Pyth
 file. The `.bn` language and its parser do not change; `conformance/` gains a `.pybn` twin of each
 `.bn`.
 
+**Role.** `.bn` stays the reference, the syntax the documentation and the examples are written in.
+`.pybn` is a bridge for those who come from Python (an IDE, a language model, a script): every
+tree, both ways, but less readable. [`../pybn-compared.md`](../pybn-compared.md) shows the two
+side by side, form by form, and what `.pybn` loses (2026-12-08, Marc).
+
 **Question.** Python is what Blender users and language models already write. Can Base Node take
 Python's *syntax* without taking Python's *execution*: a text that every Python editor, highlighter
 and formatter accepts, but that a reader turns into the same syntax tree as a `.bn`, with the same
@@ -152,6 +157,7 @@ This is what `bn_to_pybn` prints. The `.bn` text is 28 lines and the `.pybn` tex
 | `x = e @ "Label" #e07030 hide mute` | `x: bn.look("Label", "#e07030", hide=True, mute=True) = e` | `Assign` with a `Look`: the annotation |
 | `"Title" #teal { … }` | `with bn.frame("Title", "#teal"):` | `Frame` |
 | `"Title" .. { … }` | `with bn.frame("Title", ...):` | Continued `Frame` |
+| `.. { … }` | `with bn.frame(...):` | Continued `Frame` without a title |
 | `"Note" #teal {}` | `with bn.frame("Note", "#teal"): pass` | Empty `Frame` |
 | `r = repeat(n, ground: g) -> { … }` | `@repeat(n, ground=g)` + `def r():` | `BodyCall`: the decorated function's name is the bound name |
 | `r = foreach[FACE](g, item: f) -> { … }` | `@foreach[FACE](g, item=f)` + `def r():` | `BodyCall` with settings (PEP 614 decorator) |
@@ -170,6 +176,7 @@ only repeat what the call already says.
 | `F[ADD, use_clamp: true](…)` | `F[ADD, use_clamp: True](…)` | Named settings, written as slices |
 | `F[(LEFT, RIGHT)](…)` | `F[(LEFT, RIGHT),](…)` | One setting that is a tuple keeps a comma |
 | `F("Is Valid": v)` | `F(**{"Is Valid": v})` | A socket name that is no Python name |
+| `F(from: v)` | `F(from_=v)` | A socket named by a Python keyword takes a trailing `_`, as a local name does |
 | `F(x(description: "d"): v)` | `F(x=bn.item(v, description="d"))` | An argument with options |
 | `SeparateBundle(b) -> (m: Int)` | `bn.declare(SeparateBundle(b), {"m": Int})` | A call that declares its outputs |
 | `attribute_or<Vector>[POINT](…)` | `bn.typed(attribute_or, Vector)[POINT](…)` | A template called with its types |
@@ -251,7 +258,9 @@ built. `.bn` has none of these either; its templates and nameless graphs remain.
   their printer writes the twin and their reader reads it into the `.bn`'s tree, and that
   `.bn → .pybn → .bn` keeps the tree of every conformance text and fixture.
 - **Layout.** The printer breaks a line over 100 characters at its outermost call, tuple or pipe,
-  one item per line with a trailing comma, as ruff does. `.pybn → .bn` keeps the comments, and the
+  one item per line with a trailing comma, as ruff does. A statement's condition too long for its
+  line goes in parentheses, `then`, `if` and `else` on a line each; a decorator too long takes one
+  argument per line, and a list of panels too long one panel per line. `.pybn → .bn` keeps the comments, and the
   blank lines where they were.
 
 ## 6. Questions settled, and those still open

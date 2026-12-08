@@ -175,6 +175,65 @@ def test_a_panel_takes_its_rank_only_when_its_inputs_do_not_give_it():
 """))
 
 
+def test_a_long_decorator_breaks_one_argument_per_line():
+    py = roundtrip("""geometry(is_modifier: true) graph "Scatter Stones"(
+    geometry: Geometry,
+    "Distribution"(description: "Where the stones fall, and how many") {
+        density: Float = 10.0,
+        "Randomness"(default_closed: true) {
+            seed: Int
+        }
+    }
+) -> Geometry {
+  return DistributePointsOnFaces(geometry, density: density, seed: seed).points
+}
+""")
+    assert py.startswith('''@geometry(
+    "Scatter Stones",
+    is_modifier=True,
+    panels=[
+        bn.panel("Distribution", description="Where the stones fall, and how many"),
+        bn.panel(("Distribution", "Randomness"), default_closed=True),
+    ],
+)
+def scatter_stones(''')
+
+
+def test_a_long_condition_breaks_in_parentheses():
+    py = roundtrip("""geometry graph g(valid: Bool, u: Vector, v: Vector, a: Float) -> Vector {
+  return valid ? normalize(u × v) * smooth_min(a, 0.5, 0.1) : normalize(u - v) * smooth_max(a, 0.5, 0.1)
+}
+""")
+    assert """    return (
+        normalize(u.cross(v)) * smooth_min(a, 0.5, 0.1)
+        if valid
+        else normalize(u - v) * smooth_max(a, 0.5, 0.1)
+    )
+""" in py
+
+
+def test_a_frame_continued_without_a_title():
+    py = roundtrip("""geometry graph g() -> Geometry {
+  {
+    p = Position()
+  }
+  .. {
+    q = p * 2.0
+  }
+  return Points(position: q)
+}
+""")
+    assert "    with bn.frame():\n" in py and "    with bn.frame(...):\n" in py
+
+
+def test_a_socket_named_by_a_keyword_takes_a_trailing_underscore():
+    py = roundtrip("""geometry graph g(a: Float) -> Float {
+  return unit_convert(from: a, in: a, from_: a, "Is Valid": a)
+}
+""")
+    assert 'unit_convert(from_=a, in_=a, from__=a, **{"Is Valid": a})' in py
+
+
 @pytest.mark.parametrize("code, message", [
     ('math, x = bn.use("lib/math.bn")\n', "a module from a file is one name"),
     ('math = bn.use(3)\n', "bn.use takes the module's file, a string"),
@@ -243,3 +302,18 @@ def test_the_command_line_converts_both_ways(tmp_path, capsys):
     assert main(["convert", str(bn), "-o", str(py)], plugins=[]) == 0
     assert main(["convert", str(py)], plugins=[]) == 0
     assert capsys.readouterr().out == format_source(source)
+
+
+def comparison_pairs():
+    """The (.bn, .pybn) pairs of docs/pybn-compared.md, in order."""
+    import re
+    text = (ROOT / "docs" / "pybn-compared.md").read_text(encoding="utf-8")
+    return re.findall(r"```bn\n(.*?)```\n\n```python\n(.*?)```", text, re.S)
+
+
+def test_the_comparison_shows_what_the_core_prints():
+    pairs = comparison_pairs()
+    assert len(pairs) >= 10
+    for bn, py in pairs:
+        assert bn_to_pybn(bn) == py
+        assert pybn_to_bn(py) == bn
