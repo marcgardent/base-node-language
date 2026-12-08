@@ -1,6 +1,6 @@
 """Source -> canonical source, keeping the comments and the blank lines between statements."""
 
-from . import ast
+from . import ast, printer
 from .header import COMMENT
 from .lexer import tokenize
 from .parser import parse, too_deep

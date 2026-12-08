@@ -536,6 +536,16 @@ def to_source(file, syntax="bn"):
     return PRINTERS[syntax].to_source(file)
 
 
-# The .bn spellings, for those who write a piece of a .bn text
+# The functions of 1.0, those of the .bn printer: a host writes a piece of a .bn text with them
+INDENT = BN.indent
+is_bare = BN.is_bare
 expr = BN.expr
 call_name = BN.call_name
+use, name, label, graph, header = BN.use, BN.name, BN.label, BN.graph, BN.header
+type_params, typed, callee, settings, setting = BN.type_params, BN.typed, BN.callee, BN.settings, BN.setting
+setting_lines, call_lines, one_per_line, last_line = BN.setting_lines, BN.call_lines, BN.one_per_line, BN.last_line
+description, param, param_head, param_lines = BN.description, BN.param, BN.param_head, BN.param_lines
+param_rest, statement, look_text, body_head = BN.param_rest, BN.statement, BN.look_text, BN.body_head
+nameless_head, signature_outputs, frame_head = BN.nameless_head, BN.signature_outputs, BN.frame_head
+value, layout, parenthesized, piped, left_outer = BN.value, BN.layout, BN.parenthesized, BN.piped, BN.left_outer
+chained, spread, argument, args, arg = BN.chained, BN.spread, BN.argument, BN.args, BN.arg

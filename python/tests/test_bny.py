@@ -99,3 +99,19 @@ def test_cli_converts_and_formats(tmp_path, capsys):
     assert cli_main(["convert", str(bny)], plugins=[]) == 0
     assert src.read_text() == "geometry graph wave(x: Float) -> Float {\n  // half\n  return x\n" \
                               "    |> F()\n    |> G()\n}\n"
+
+
+def test_the_printer_keeps_its_functions_of_1_0():
+    """A host writes pieces of a .bn text with the printer's functions (base-node-blender does): the
+    printer of either syntax is a class now, and its functions of 1.0 stay, those of .bn."""
+    from base_node import printer
+    for n in ("use", "name", "label", "graph", "header", "type_params", "typed", "callee", "settings",
+              "setting", "setting_lines", "call_lines", "one_per_line", "last_line", "description",
+              "param", "param_head", "param_lines", "param_rest", "statement", "look_text", "body_head",
+              "nameless_head", "signature_outputs", "frame_head", "value", "layout", "parenthesized",
+              "piped", "left_outer", "chained", "spread", "argument", "args", "arg", "expr",
+              "call_name", "is_bare", "quote", "to_source"):
+        assert callable(getattr(printer, n)), n
+    assert printer.INDENT == "  "
+    assert printer.expr(parse("geometry graph g(x: Float) -> Float {\n  return x ? 1.0 : 2.0\n}\n")
+                        .graphs[0].body[0].value, 0) == "x ? 1.0 : 2.0"
