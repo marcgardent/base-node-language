@@ -13,6 +13,12 @@ from .lexer import tokenize
 from .parser import MAX_HEIGHT, MAX_NESTING, MAX_SOURCE_BYTES, parse, too_deep
 from .printer import to_source
 
+
+def syntax_of(filename):
+    """The syntax a file is written in, by its extension: "bny" for a .bny, else "bn"."""
+    return "bny" if str(filename).endswith(".bny") else "bn"
+
+
 EDITION = EDITIONS[-1]  # the latest edition: that of a text that names none
 
 # Register internal alias base_node.lang pointing to base_node
@@ -31,6 +37,7 @@ __all__ = [
     "parse",
     "tokenize",
     "to_source",
+    "syntax_of",
     "format_source",
     "Header",
     "header",

@@ -10,7 +10,7 @@ import math
 from . import ast
 from .errors import BnError, Diagnostic
 from .header import edition_error
-from .lexer import WORD_NUMBERS, tokenize
+from .lexer import WORD_NUMBERS, lex, tokenize
 
 # How the comparisons are spelled, and the products of two vectors: AZERTY has neither sign of
 # these, `dot` and `cross` are written in their place (the editor swaps them as you type), `·` too
@@ -40,14 +40,18 @@ def too_deep(filename, line=1, col=1, limit=MAX_NESTING):
     return BnError([Diagnostic(filename, line, col, f"nested too deeply: at most {limit} levels")])
 
 
-def parse(source, filename="<text>"):
+def parse(source, filename="<text>", syntax="bn"):
+    """The syntax tree of a text: a .bn, or a .bny with `syntax="bny"`, which reads to the same tree."""
     if len(source) > MAX_SOURCE_BYTES or len(source.encode("utf-8", "surrogatepass")) > MAX_SOURCE_BYTES:
         raise BnError([Diagnostic(filename, 1, 1, f"source too large: at most {MAX_SOURCE_BYTES // 2 ** 20} MiB")])
     # The edition says which language the text is written in: one this reader does not know is not read
-    edition = edition_error(source, filename)
+    edition = edition_error(source, filename, syntax)
     if edition is not None:
         raise BnError([edition])
     try:
+        if syntax == "bny":
+            from .bny import blocks
+            return Parser(blocks(lex(source, filename, syntax="bny"), filename), filename, bny=True).file()
         return Parser(tokenize(source, filename), filename).file()
     except RecursionError:
         # The limits keep the parser far from it; a caller already deep in its own stack may not be
@@ -55,8 +59,9 @@ def parse(source, filename="<text>"):
 
 
 class Parser:
-    def __init__(self, tokens, filename):
+    def __init__(self, tokens, filename, bny=False):
         self.tokens = tokens
+        self.bny = bny  # tokens of a .bny text: its ternary is `a if c else b`
         self.filename = filename
         self.i = 0
         self.nest = 0    # brackets and blocks open around the current token
@@ -442,7 +447,12 @@ class Parser:
 
     def expr(self):
         """A pipe, or `cond ? then : orelse`, which binds loosest: its branches are whole
-        expressions, the last one a ternary again without parentheses (`a ? x : b ? y : z`)."""
+        expressions, the last one a ternary again without parentheses (`a ? x : b ? y : z`).
+
+        In .bny, `a if c else b`: the value first, then the condition, a pipe, then the other
+        value, a ternary again without parentheses (`x if a else y if b else z`)."""
+        if self.bny:
+            return self.python_ternary()
         cond = self.piped()
         if not self.at("?"):
             return cond
@@ -452,6 +462,21 @@ class Parser:
         then = self.expr()
         height = max(height, self.height)
         self.expect(":", what="':' and the value when the condition is false, cond ? a : b")
+        orelse = self.expr()
+        self.leave()
+        self.tall(max(height, self.height) + 1, op)
+        return ast.Cond(cond, then, orelse, op.line, op.col)
+
+    def python_ternary(self):
+        then = self.piped()
+        if not self.at("KEYWORD", "if"):
+            return then
+        height = self.height
+        op = self.advance()
+        self.enter()
+        cond = self.piped()
+        height = max(height, self.height)
+        self.expect("KEYWORD", "else", what="else and the value when the condition is false, a if c else b")
         orelse = self.expr()
         self.leave()
         self.tall(max(height, self.height) + 1, op)
@@ -809,4 +834,6 @@ def reserved(tok):
 def describe(tok):
     if tok.kind == "EOF":
         return "end of file"
+    if tok.kind == "}" and tok.width == 0:
+        return "the end of the block"  # of a .bny, which writes no brace
     return f"'{tok.text}'"

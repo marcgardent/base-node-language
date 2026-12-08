@@ -28,7 +28,9 @@ KNOWN = {"module", "target", *TEXT}
 # The editions of the language this reader knows, the latest last: a text that names none is of the latest
 EDITIONS = ("2026",)
 
-DIRECTIVE = re.compile(r"//\s*@(?P<name>[A-Za-z_][A-Za-z0-9_-]*)(?P<space>\s*)(?P<value>.*)$")
+DIRECTIVE = re.compile(r"(?://|#)\s*@(?P<name>[A-Za-z_][A-Za-z0-9_-]*)(?P<space>\s*)(?P<value>.*)$")
+# What starts a comment, and so a directive: `// @module m` in a .bn, `# @module m` in a .bny
+COMMENT = {"bn": "//", "bny": "#"}
 
 
 @dataclass
@@ -44,14 +46,14 @@ class Header:
     lines: dict = field(default_factory=dict)
 
 
-def directives(source):
+def directives(source, syntax="bn"):
     """[(name, value, line, col of the value)] of the head of the source, as written."""
     out = []
     for number, raw in enumerate(source.splitlines(), 1):
         text = raw.strip()
         if not text:
             continue
-        if not text.startswith("//"):
+        if not text.startswith(COMMENT[syntax]):
             break
         m = DIRECTIVE.match(text)
         if m is None or (m.group("value") and not m.group("space")):
@@ -79,9 +81,9 @@ def unknown_edition(value):
     return f"@edition '{value}': not an edition this reader knows ({', '.join(EDITIONS)})"
 
 
-def edition_error(source, filename="<text>"):
+def edition_error(source, filename="<text>", syntax="bn"):
     """The Diagnostic of the `@edition` of a source when this reader does not know that edition, else None."""
-    for name, value, line, col in directives(source):
+    for name, value, line, col in directives(source, syntax):
         if name == "edition":
             if value and unquoted(value) not in EDITIONS:
                 return Diagnostic(filename, line, col, unknown_edition(unquoted(value)))
@@ -89,7 +91,7 @@ def edition_error(source, filename="<text>"):
     return None
 
 
-def read_head(source, filename="<text>", targets=(), extra=()):
+def read_head(source, filename="<text>", targets=(), extra=(), syntax="bn"):
     """(Header, get, diagnostics) of the head of a .bn source: nothing is raised.
 
     `targets` are the names the caller accepts after `@target`: with none, any name is read. A
@@ -108,7 +110,7 @@ def read_head(source, filename="<text>", targets=(), extra=()):
         diags.append(Diagnostic(filename, line, col, message))
 
     written = {}
-    for name, value, line, col in directives(source):
+    for name, value, line, col in directives(source, syntax):
         if name not in KNOWN and name not in extra:
             continue
         if name in written:
@@ -155,9 +157,10 @@ def read_head(source, filename="<text>", targets=(), extra=()):
     return h, get, diags
 
 
-def header(source, filename="<text>", targets=()):
-    """The checked Header of a .bn source. Raises BnError on a malformed directive."""
-    h, _get, diags = read_head(source, filename, targets)
+def header(source, filename="<text>", targets=(), syntax="bn"):
+    """The checked Header of a .bn source, or of a .bny with `syntax="bny"`. Raises BnError on a
+    malformed directive."""
+    h, _get, diags = read_head(source, filename, targets, syntax=syntax)
     if diags:
         raise BnError(diags)
     return h
