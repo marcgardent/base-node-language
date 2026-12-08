@@ -254,7 +254,7 @@ geometry(is_modifier: True) graph scatter(
 ```
 
 Panels keep their braces: they sit inside the parentheses of the signature, where Python itself
-gives indentation no meaning. See [question 4](#open-questions).
+gives indentation no meaning. See [decision 4](#decisions).
 
 ### Named outputs, declared outputs, templates, a ternary chain
 
@@ -375,7 +375,7 @@ An editor's color picker writes `rgb(…)` for the author.
 `.bn`'s, unchanged: loosest first `if … else`, `>>`, `or xor`, `and`, `not`, comparisons, `+ -`,
 `* / ⋅ ×`, unary `-`, `.socket`. Python binds `>>` tighter than the comparisons; `.bny` does not, so
 that the tree stays `.bn`'s. `a < b >> f()` is `(a < b) >> f()` in `.bny` and `a < (b >> f())` in
-Python: the printer writes the parentheses there anyway ([question 6](#open-questions)).
+Python: the printer writes the parentheses there anyway ([decision 6](#decisions)).
 
 ### Files and tools
 
