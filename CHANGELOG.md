@@ -5,6 +5,25 @@ What changed for a user of the Base Node language and its core, by version. The 
 [Semantic Versioning](https://semver.org/) as [`spec/versioning.md`](spec/versioning.md) says.
 Versions below 1.0.0 are pre-releases: the text format can change between them.
 
+## [Unreleased]
+
+### Language
+
+- Added: `.bny`, a second spelling of Base Node with Python's layout ([reference,
+  8](spec/reference.md#8-the-bny-spelling)): blocks by `:` and indentation, `>>` for the pipe,
+  `a if c else b`, `True`/`False`, `#` comments, a `"""docstring"""`, `pass` for an empty block,
+  colors `teal` or `0xe07030`. A `.bny` reads to the syntax tree of its `.bn` and prints back from it,
+  comments kept. `.bn` does not change.
+
+### Core
+
+- Added (Python): `parse(source, filename, syntax="bny")`, `to_source(file, "bny")`,
+  `format_source(source, filename, syntax=…, to=…)`, `syntax_of(filename)`, `header(…, syntax=…)`,
+  and the command `base-node convert`; `fmt`, `parse` and `ast` read a `.bny` by its extension.
+- Added (Rust): `Syntax`, `parse_with`, `tokenize_with`, `format_source_with`, `format_file_in`,
+  `header_in`, `read_head_in`, `read_head_by_in`, `directives_in`, `edition_error_in`.
+- Added: `conformance/bny-cases.json` and a `.bny` twin of `all_features`, `shapes` and `tools`.
+
 ## [1.0.0] - 2026-11-23
 
 ### Language

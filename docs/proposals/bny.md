@@ -1,6 +1,7 @@
 # Proposal: `.bny`, Base Node with a Pythonic layout
 
-**State:** accepted by the author, 2026-12-08 (decisions below). Nothing is implemented yet.
+**State:** accepted by the author, 2026-12-08 (decisions below); implemented in the Python and Rust
+cores the same day. The rules are now [`spec/reference.md`, 8](../../spec/reference.md#8-the-bny-spelling).
 
 ## The idea
 
@@ -343,8 +344,10 @@ module is a tree, whichever spelling it is written in.
   that matches no open level (`unindent does not match any outer level`, Python's message).
 - **Continuation.** Inside `(…)`, `[…]`, `{…}` and `<…>`, line breaks and indentation mean nothing, as
   in Python. Outside them, a line indented further than the line before it, when that line did not
-  end with `:`, continues the statement: this is how a pipe, an operator chain and a ternary break
-  over lines, without Python's parentheses or `\`.
+  end with `:` and itself starts with an operator (`>>`, `+ - * / ⋅ × < <= > >= == !=`, `and or xor
+  dot cross`, `if`, `else`, `@`), continues the statement: this is how a pipe, an operator chain and a
+  ternary break over lines, without Python's parentheses or `\`. Any other line indented further is
+  an error (`unexpected indent`, Python's message).
 - **Width.** 100 columns, as `.bn`; the layout rules of `.bn` [5.1](../../spec/reference.md#51-canonical-layout)
   apply, with 4 spaces where `.bn` puts 2, `>> ` where it puts `|> `, and `if` / `else` lines where it
   puts `?` / `:` lines.
@@ -354,12 +357,15 @@ module is a tree, whichever spelling it is written in.
 - `#` starts a comment, to the end of the line, outside a string. `//` is not a comment (`write # for
   a comment`).
 - `"""…"""` is a string that may span lines; it is the docstring's spelling, and only the docstring
-  takes it. Its text is dedented as Python's `inspect.cleandoc` does. The printer writes it on one
-  line when the text holds no line break.
+  takes it. Its lines after the first lose the indentation of the docstring's first line, no more:
+  what is indented further stays so. The printer writes it on one line when the text holds no line
+  break, and its other lines at the body's indent.
 - `True` and `False` are the booleans. `true` and `false` are refused with a hint; as names they stay
   reserved, so that a text moves between `.bn` and `.bny` without a rename.
-- `if`, `else` and `pass` are reserved words in `.bny`, beside `.bn`'s. A `.bn` name `if`, `else` or
-  `pass` takes a trailing `_` in `.bny`, as a socket named like a reserved word does in `.bn`.
+- `if`, `else` and `pass` are reserved words in `.bny`, beside `.bn`'s. A `.bn` text that uses one of
+  them as a name has no `.bny` spelling: converting it fails with `'pass' is a reserved word in .bny`,
+  and the author renames it in the `.bn`. (A trailing `_` was weighed: it would be a second name for
+  the same thing.)
 - `>>` is the pipe. `|>` and `?` are refused with a hint.
 
 ### Colors
@@ -383,9 +389,10 @@ Python: the printer writes the parentheses there anyway ([decision 6](#decisions
 - The extension is `.bny`. It is taken only by Binary II, an Apple II archive format long gone: no
   clash in practice. `.bnpy` is free but reads too close to the abandoned `.pybn`; `.bnp`, `.bns` and
   `.pbn` are taken by live formats.
-- The Python and Rust packages read and print both spellings: `parse(text, syntax="bny")`, `print(tree,
-  syntax="bny")`, the formatter choosing by the file's extension, and a conversion `bn fmt --to bny` /
-  `--to bn`.
+- The Python and Rust packages read and print both spellings (`parse(text, name, "bny")`,
+  `to_source(tree, "bny")`, `format_source(text, name, syntax=…, to=…)`; in Rust `parse_with`,
+  `format_source_with`), the command line choosing by the file's extension, and `base-node convert`
+  writing each `.bn` as its `.bny` beside it and back.
 - The conformance corpus gets a `.bny` twin of each text, read to the same tree, printed back
   unchanged.
 - The TextMate grammar gets a `source.bny` scope. On GitHub, `*.bny linguist-language=Python` in
