@@ -283,7 +283,8 @@ class Printer:
         if not self.bny:
             return text
         word = text[1:]
-        return word if word.lower() in colors.CSS or not colors.HEX.fullmatch(word) else "0x" + word
+        # No CSS name is made of hex digits alone: `teal` stays a name, `e73` is digits
+        return "0x" + word if colors.HEX.fullmatch(word) else word
 
     def body_head(self, s, pad):
         """`name = call(argument, item: value, …) -> {`, one argument per line when too long."""

@@ -35,9 +35,11 @@ def tokenize(source, filename="<text>", strict=True, syntax="bn"):
     fails, comments are kept as tokens, an unclosed string runs to the line's end and an
     unknown escape stays in its value as written.
 
-    `syntax="bny"` reads a .bny text: `#` comments, `0x` colors, `\"\"\"` docstrings, `>>`, and its
-    keywords. Its tokens are as written: `bny.blocks` makes those of the .bn text out of them."""
-    return [t for t in lex(source, filename, strict, syntax) if t.kind != "NEWLINE" and not (strict and t.kind == "COMMENT")]
+    `syntax="bny"` reads a .bny text: `#` comments, `0x` colors, `\"\"\"` docstrings (a STRING), `>>`
+    and its keywords. Its tokens are as written: `bny.blocks` makes those of the .bn text out of
+    them."""
+    return [Token("STRING", t.text, t.line, t.col, t.width) if t.kind == "DOCSTRING" else t
+            for t in lex(source, filename, strict, syntax) if t.kind != "NEWLINE" and not (strict and t.kind == "COMMENT")]
 
 
 def lex(source, filename="<text>", strict=True, syntax="bn"):

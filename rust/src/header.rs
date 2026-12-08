@@ -23,6 +23,7 @@ use serde::Serialize;
 use crate::ast::is_bare;
 use crate::errors::{BnError, Diagnostic};
 use crate::lexer::string_literal;
+use crate::syntax::Syntax;
 
 const TEXT: [&str; 5] = ["title", "author", "license", "version", "edition"];
 const KNOWN: [&str; 7] = [
@@ -59,17 +60,23 @@ pub struct Directive {
 
 /// The directives of the head of `source`, as written.
 pub fn directives(source: &str) -> Vec<Directive> {
+    directives_in(source, Syntax::Bn)
+}
+
+/// The directives of the head of a source in `syntax`: `# @module m` in a .bny.
+pub fn directives_in(source: &str, syntax: Syntax) -> Vec<Directive> {
+    let marker = syntax.comment();
     let mut out = Vec::new();
     for (number, raw) in source.lines().enumerate() {
         let text = raw.trim();
         if text.is_empty() {
             continue;
         }
-        if !text.starts_with("//") {
+        if !text.starts_with(marker) {
             break;
         }
         let indent = raw.chars().count() - raw.trim_start().chars().count();
-        if let Some((name, value, at)) = directive(text) {
+        if let Some((name, value, at)) = directive(text, marker.len()) {
             out.push(Directive {
                 name,
                 value: value.trim().to_owned(),
@@ -83,9 +90,9 @@ pub fn directives(source: &str) -> Vec<Directive> {
 
 /// `// @name value` read from a comment line: its name, its value, and where the value starts
 /// (in characters); none for a plain comment, or `// @target"x"` (no space before the value).
-fn directive(text: &str) -> Option<(String, String, usize)> {
+fn directive(text: &str, marker: usize) -> Option<(String, String, usize)> {
     let chars: Vec<char> = text.chars().collect();
-    let mut i = 2;
+    let mut i = marker;
     while i < chars.len() && chars[i].is_whitespace() {
         i += 1;
     }
@@ -144,8 +151,13 @@ fn unknown_edition(value: &str) -> String {
 
 /// The diagnostic of the `@edition` of a source when this reader does not know that edition.
 pub fn edition_error(source: &str, filename: &str) -> Option<Diagnostic> {
+    edition_error_in(source, filename, Syntax::Bn)
+}
+
+/// The same, of a source in `syntax`.
+pub fn edition_error_in(source: &str, filename: &str, syntax: Syntax) -> Option<Diagnostic> {
     // The first one written is the file's: a second is an error of the head
-    let d = directives(source)
+    let d = directives_in(source, syntax)
         .into_iter()
         .find(|d| d.name == "edition")?;
     let value = unquoted(&d.value);
@@ -180,11 +192,22 @@ impl Head {
 /// `extra` are the directives of the caller: [`Head::get`] gives each as written, and the caller
 /// adds to the diagnostics what it finds.
 pub fn read_head(source: &str, filename: &str, targets: &[&str], extra: &[&str]) -> Head {
+    read_head_in(source, filename, targets, extra, Syntax::Bn)
+}
+
+/// The same, of a source in `syntax`.
+pub fn read_head_in(
+    source: &str,
+    filename: &str,
+    targets: &[&str],
+    extra: &[&str],
+    syntax: Syntax,
+) -> Head {
     let refuse = |word: &str| {
         (!targets.is_empty() && !targets.contains(&word))
             .then(|| format!("one of {}", targets.join(", ")))
     };
-    read_head_by(source, filename, &refuse, extra)
+    read_head_by_in(source, filename, &refuse, extra, syntax)
 }
 
 /// The same, for a caller whose targets are more than a list of names: `refuse` says of a name as
@@ -196,6 +219,17 @@ pub fn read_head_by(
     filename: &str,
     refuse: &dyn Fn(&str) -> Option<String>,
     extra: &[&str],
+) -> Head {
+    read_head_by_in(source, filename, refuse, extra, Syntax::Bn)
+}
+
+/// The same, of a source in `syntax`.
+pub fn read_head_by_in(
+    source: &str,
+    filename: &str,
+    refuse: &dyn Fn(&str) -> Option<String>,
+    extra: &[&str],
+    syntax: Syntax,
 ) -> Head {
     let mut h = Header::default();
     let mut diags: Vec<Diagnostic> = Vec::new();
@@ -209,7 +243,7 @@ pub fn read_head_by(
     };
 
     let mut written: HashMap<String, Directive> = HashMap::new();
-    for d in directives(source) {
+    for d in directives_in(source, syntax) {
         if !KNOWN.contains(&d.name.as_str()) && !extra.contains(&d.name.as_str()) {
             continue;
         }
@@ -291,7 +325,17 @@ pub fn read_head_by(
 /// The checked header of a .bn source. Fails on a malformed directive. `targets` are the names
 /// accepted after `@target`: with none, any name is read.
 pub fn header(source: &str, filename: &str, targets: &[&str]) -> Result<Header, BnError> {
-    let head = read_head(source, filename, targets, &[]);
+    header_in(source, filename, targets, Syntax::Bn)
+}
+
+/// The checked header of a source in `syntax`, a .bny's `# @module m` lines.
+pub fn header_in(
+    source: &str,
+    filename: &str,
+    targets: &[&str],
+    syntax: Syntax,
+) -> Result<Header, BnError> {
+    let head = read_head_in(source, filename, targets, &[], syntax);
     if head.diagnostics.is_empty() {
         Ok(head.header)
     } else {

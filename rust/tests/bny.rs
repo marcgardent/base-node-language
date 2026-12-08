@@ -1,0 +1,112 @@
+//! .bny, the Pythonic spelling of .bn (docs/proposals/bny.md): the same tree, both ways. The cases
+//! of conformance/bny-cases.json and the .bny twins of conformance/ are read by
+//! python/tests/test_bny.py too: both implementations print the same texts and give the same
+//! errors, at the same places.
+
+use std::fs;
+use std::path::Path;
+
+use base_node::{format_source, format_source_with, header_in, parse, parse_with, Syntax};
+
+const CONFORMANCE: &str = "../conformance";
+
+fn bny(text: &str, name: &str) -> String {
+    format_source_with(text, name, Syntax::Bny, Syntax::Bny)
+        .unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+fn bny_to_bn(text: &str, name: &str) -> String {
+    format_source_with(text, name, Syntax::Bny, Syntax::Bn)
+        .unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+fn bn_to_bny(text: &str, name: &str) -> String {
+    format_source_with(text, name, Syntax::Bn, Syntax::Bny)
+        .unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+#[test]
+fn test_cases() {
+    let path = Path::new(CONFORMANCE).join("bny-cases.json");
+    let json: serde_json::Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    let cases = json["cases"].as_array().unwrap();
+    assert!(!cases.is_empty());
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let text = case["text"].as_str().unwrap();
+        if let Some(at) = case["error"].as_str() {
+            let e = parse_with(text, "case.bny", Syntax::Bny)
+                .err()
+                .unwrap_or_else(|| panic!("{name}: should not parse"));
+            let d = &e.diagnostics[0];
+            assert_eq!(format!("{}:{}", d.line, d.col), at, "{name}");
+            assert_eq!(d.message, case["message"].as_str().unwrap(), "{name}");
+            continue;
+        }
+        let formatted = case["formatted"].as_str().unwrap();
+        let bn = case["bn"].as_str().unwrap();
+        assert_eq!(bny(text, "case.bny"), formatted, "{name}");
+        assert_eq!(bny_to_bn(text, "case.bny"), bn, "{name}");
+        assert_eq!(bn_to_bny(bn, "case.bn"), formatted, "{name}");
+        assert_eq!(format_source(bn, "case.bn").unwrap(), bn, "{name}");
+    }
+}
+
+#[test]
+fn test_conformance_twins() {
+    let mut seen = 0;
+    for entry in fs::read_dir(CONFORMANCE).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|s| s.to_str()) != Some("bny") {
+            continue;
+        }
+        seen += 1;
+        let name = path.file_name().unwrap().to_str().unwrap();
+        let twin = fs::read_to_string(&path).unwrap();
+        let bn = fs::read_to_string(path.with_extension("bn")).unwrap();
+        assert_eq!(bny(&twin, name), twin, "{name} is canonical");
+        assert_eq!(bn_to_bny(&bn, name), twin, "{name} is the .bny of its .bn");
+        assert_eq!(
+            bny_to_bn(&twin, name),
+            format_source(&bn, name).unwrap(),
+            "{name} gives back its .bn"
+        );
+    }
+    assert!(seen >= 3);
+}
+
+#[test]
+fn test_the_head_of_a_bny() {
+    let h = header_in(
+        "# @module waves\n# @edition 2026\n\ngeometry graph g() -> Float:\n    return 1.0\n",
+        "h.bny",
+        &[],
+        Syntax::Bny,
+    )
+    .unwrap();
+    assert_eq!(h.module.as_deref(), Some("waves"));
+    let e = parse_with(
+        "# @edition 2099\ngeometry graph g() -> Float:\n    return 1.0\n",
+        "g.bny",
+        Syntax::Bny,
+    )
+    .unwrap_err();
+    assert!(e.to_string().contains("not an edition"), "{e}");
+}
+
+#[test]
+fn test_a_name_bny_keeps_as_a_word_has_no_spelling_there() {
+    let text = "geometry graph g(x: Float) -> Float {\n  pass = x\n  return pass\n}\n";
+    parse(text, "g.bn").unwrap();
+    let e = format_source_with(text, "g.bn", Syntax::Bn, Syntax::Bny).unwrap_err();
+    assert!(
+        e.to_string().contains("'pass' is a reserved word in .bny"),
+        "{e}"
+    );
+}
+
+#[test]
+fn test_syntax_of() {
+    assert_eq!(Syntax::of("a/b.bny"), Syntax::Bny);
+    assert_eq!(Syntax::of("a/b.bn"), Syntax::Bn);
+}

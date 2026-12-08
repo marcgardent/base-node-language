@@ -4,19 +4,22 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const EDITION: &str = header::EDITIONS[header::EDITIONS.len() - 1];
 
 pub mod ast;
+mod bny;
 pub mod errors;
 pub mod format;
 pub mod header;
 mod identifiers;
 pub mod lexer;
 pub mod parser;
+pub mod syntax;
 pub mod tokens;
 
 pub use ast::File;
 pub use errors::{BnError, Diagnostic};
-pub use format::{format_file, format_source};
-pub use header::{header, read_head, read_head_by, Header, EDITIONS};
+pub use format::{format_file, format_file_in, format_source, format_source_with};
+pub use header::{header, header_in, read_head, read_head_by, read_head_in, Header, EDITIONS};
 pub use identifiers::UNICODE_VERSION;
-pub use lexer::tokenize;
-pub use parser::{parse, MAX_HEIGHT, MAX_NESTING, MAX_SOURCE_BYTES, ZONE_NAMES};
+pub use lexer::{tokenize, tokenize_with};
+pub use parser::{parse, parse_with, MAX_HEIGHT, MAX_NESTING, MAX_SOURCE_BYTES, ZONE_NAMES};
+pub use syntax::Syntax;
 pub use tokens::{Token, TokenKind};
