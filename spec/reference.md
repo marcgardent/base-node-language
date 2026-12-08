@@ -332,4 +332,6 @@ Kept as in `.bn`: `name: value`, `@` looks, `in 2..` bounds, `[…]` settings, `
 
 **Docstring.** `"""…"""` may span lines; its lines after the first lose the indentation of the column where it starts, no more. It is the description's spelling only: anywhere else, or a plain string as the description, is refused.
 
+**Comments.** Kept where they are, `// x` written `# x`. A `.bny` has no closing brace: a comment after one in `.bn` (`}  // x`) is in `.bny` the last line of the block it closed, and comes back to `.bn` on a line of its own before the brace.
+
 **Canonical layout.** §5.1, with 4 spaces a level where `.bn` puts 2, `>> ` where it puts `|> `, and `if` / `else` lines where it puts `?` / `:` lines; 100 columns.
