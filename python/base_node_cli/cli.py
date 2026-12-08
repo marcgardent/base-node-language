@@ -1,9 +1,10 @@
 """Command-line interface (CLI) for base-node.
 
-The commands of the language:
+The commands of the language, for .bn and .bny files alike (the extension says which):
   base-node fmt [--check] <files.bn>
   base-node parse <files.bn>
   base-node ast <file.bn>
+  base-node convert <files.bn>   each .bn written as its .bny beside it, each .bny as its .bn
 
 A host library adds its own commands, and options to these: it is a module with
 `extend(subparsers, commands)`, declared by its distribution as an entry point of the group
@@ -20,7 +21,7 @@ from dataclasses import asdict, is_dataclass
 from pathlib import Path
 from typing import Any
 
-from base_node import EDITION, BnError, __version__, format_source, parse
+from base_node import EDITION, BnError, __version__, format_source, parse, syntax_of
 
 # The entry points of the host libraries installed: each names a module with
 # extend(subparsers, commands), `commands` the parsers of the commands above by name
@@ -54,10 +55,10 @@ def cmd_fmt(args: argparse.Namespace) -> int:
             continue
         try:
             content = p.read_text(encoding="utf-8")
-            if args.rewrite is not None:
+            if args.rewrite is not None and syntax_of(p.name) == "bn":
                 formatted = args.rewrite(content, p)
             else:
-                formatted = format_source(content, p.name)
+                formatted = format_source(content, p.name, syntax=syntax_of(p.name))
             if args.check:
                 if content != formatted:
                     print(f"Not formatted: {path_str}", file=sys.stderr)
@@ -90,7 +91,7 @@ def cmd_parse(args: argparse.Namespace) -> int:
             continue
         try:
             content = p.read_text(encoding="utf-8")
-            file_ast = parse(content, p.name)
+            file_ast = parse(content, p.name, syntax_of(p.name))
             count = len(file_ast.graphs)
             print(f"Valid syntax: {path_str} ({count} graph{'s' if count > 1 else ''})")
         except BnError as err:
@@ -110,7 +111,7 @@ def cmd_ast(args: argparse.Namespace) -> int:
         return 1
     try:
         content = p.read_text(encoding="utf-8")
-        file_ast = parse(content, p.name)
+        file_ast = parse(content, p.name, syntax_of(p.name))
         data = _serialize_ast(file_ast)
         print(json.dumps(data, indent=2, ensure_ascii=False))
         return 0
@@ -120,6 +121,30 @@ def cmd_ast(args: argparse.Namespace) -> int:
     except Exception as ex:
         print(f"Unexpected error in '{args.file}': {ex}", file=sys.stderr)
         return 1
+
+
+def cmd_convert(args: argparse.Namespace) -> int:
+    """Write each .bn as the .bny beside it, and each .bny as its .bn: the same tree, its comments
+    and blank lines kept."""
+    exit_code = 0
+    for path_str in args.files:
+        p = Path(path_str)
+        if not p.is_file():
+            print(f"Error: file not found '{path_str}'", file=sys.stderr)
+            exit_code = 1
+            continue
+        syntax = syntax_of(p.name)
+        to = "bn" if syntax == "bny" else "bny"
+        try:
+            text = format_source(p.read_text(encoding="utf-8"), p.name, syntax=syntax, to=to)
+        except (BnError, ValueError) as err:
+            print(f"Cannot convert '{path_str}':\n{err}", file=sys.stderr)
+            exit_code = 1
+            continue
+        out = p.with_suffix("." + to)
+        out.write_text(text, encoding="utf-8")
+        print(f"Wrote: {out}")
+    return exit_code
 
 
 def installed_plugins() -> list:
@@ -159,7 +184,12 @@ def main(argv: list[str] | None = None, plugins: list | None = None) -> int:
     parser_ast.add_argument("file", help=".bn file to export")
     parser_ast.set_defaults(func=cmd_ast)
 
-    commands = {"fmt": parser_fmt, "parse": parser_parse, "ast": parser_ast}
+    # convert
+    parser_convert = subparsers.add_parser("convert", help="Write each .bn as its .bny, each .bny as its .bn")
+    parser_convert.add_argument("files", nargs="+", help=".bn or .bny files to convert")
+    parser_convert.set_defaults(func=cmd_convert)
+
+    commands = {"fmt": parser_fmt, "parse": parser_parse, "ast": parser_ast, "convert": parser_convert}
     for plugin in installed_plugins() if plugins is None else plugins:
         plugin.extend(subparsers, commands)
 

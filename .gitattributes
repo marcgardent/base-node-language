@@ -1,3 +1,5 @@
 # GitHub colors .bn as Rust until Linguist knows the language (base-node-language: editors/textmate);
 # out of the language statistics all the same
 *.bn linguist-language=Rust linguist-detectable=false
+# .bny, Base Node's Pythonic spelling (spec/reference.md, 8): colored as Python
+*.bny linguist-language=Python linguist-detectable=false

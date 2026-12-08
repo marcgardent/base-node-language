@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 
-__version__ = "1.0.0"
+__version__ = "1.1.0rc1"
 
 from .errors import BnError, Diagnostic
 from .format import format_source
@@ -12,6 +12,12 @@ from .header import EDITIONS, Header, header
 from .lexer import tokenize
 from .parser import MAX_HEIGHT, MAX_NESTING, MAX_SOURCE_BYTES, parse, too_deep
 from .printer import to_source
+
+
+def syntax_of(filename):
+    """The syntax a file is written in, by its extension: "bny" for a .bny, else "bn"."""
+    return "bny" if str(filename).endswith(".bny") else "bn"
+
 
 EDITION = EDITIONS[-1]  # the latest edition: that of a text that names none
 
@@ -31,6 +37,7 @@ __all__ = [
     "parse",
     "tokenize",
     "to_source",
+    "syntax_of",
     "format_source",
     "Header",
     "header",

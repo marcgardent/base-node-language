@@ -1,6 +1,6 @@
 # Base Node (`.bn`) Language Reference
 
-Language Edition 2026 · Specification Version 1.0.0 (the LTS).  
+Language Edition 2026 · Specification Version 1.1.0-rc.1 (the LTS).  
 See [Versioning Specification](versioning.md) for stability policies and release lifecycles.
 
 This reference is the language: how a text is read, printed and formatted. It names no destination.
@@ -307,3 +307,29 @@ A `.bn` text may come from anyone. Reading one ends with a tree or an error, nev
 | Integer | 2⁶³ − 1 | The digits of an integer literal; a float literal written with digits must be finite (`1e999` is refused), infinity is written `inf` |
 
 A host that reads the file a `use` names reads a regular file no larger than a source, inside the roots the modules resolve in (§1).
+
+## 8. The `.bny` spelling
+
+A `.bny` file is a Base Node text with Python's layout. It is not Python: it reads to the very syntax tree its `.bn` reads to, and prints back from it, comments and blank lines kept, so that `.bn → .bny → .bn` gives the same text ([proposal](../docs/proposals/bny.md)). Everything this reference says holds, but for these spellings:
+
+| `.bn` | `.bny` |
+|---|---|
+| `{ … }` around a body | `:` at the end of the opening line, the body indented one level further |
+| `"Note" #tomato {}` | `"Note" tomato: pass` |
+| `{ … }`, a frame with no title | `"":` |
+| `\|>` | `>>` |
+| `c ? a : b` | `a if c else b` |
+| `true`, `false` | `True`, `False` |
+| `// comment` | `# comment`; a directive of the head is `# @module …` |
+| `"description"`, first statement | `"""description"""`, first line of the graph's body, on several lines when it holds line breaks |
+| `#teal`, `#e07030`, `#e73` (frame, look) | `teal`, `0xe07030`, `0xe73` |
+
+Kept as in `.bn`: `name: value`, `@` looks, `in 2..` bounds, `[…]` settings, `<T>` templates, panels and their braces in a signature, `use`, `graph`, `return`, `_`, and the precedence: `a < b >> f()` is `(a < b) >> f()`, and the printer writes these parentheses.
+
+**Layout.** A graph, a frame, a call with a body and a nameless graph open a block with `:`; its body is the lines indented further, to the first line back at the opener's level or less. An empty block is `pass` on the opener's line, or alone in the body. Indentation is spaces (a tab is refused); a line indented to no open level is refused (`unindent does not match any outer level`). Inside `(…)`, `[…]` and `{…}`, line breaks and indentation mean nothing. Outside them, a line indented further than a statement that opened no block continues it when it starts with `>>`, an operator (`+ - * / ⋅ × < <= > >= == != and or xor dot cross`), `if`, `else` or `@`; any other is refused (`unexpected indent`).
+
+**Words.** `if`, `else`, `pass`, `True` and `False` are reserved in `.bny`, beside the words of §2; `true` and `false` stay reserved too. A `.bn` text that uses `if`, `else` or `pass` as a name has no `.bny` spelling, and printing it as `.bny` fails. `|>`, `?`, `//`, `true` and `false` are refused, each with the `.bny` spelling in its message.
+
+**Docstring.** `"""…"""` may span lines; its lines after the first lose the indentation of the column where it starts, no more. It is the description's spelling only: anywhere else, or a plain string as the description, is refused.
+
+**Canonical layout.** §5.1, with 4 spaces a level where `.bn` puts 2, `>> ` where it puts `|> `, and `if` / `else` lines where it puts `?` / `:` lines; 100 columns.

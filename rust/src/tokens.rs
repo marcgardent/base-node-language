@@ -97,6 +97,10 @@ impl Token {
     pub fn describe(&self) -> String {
         match &self.kind {
             TokenKind::Eof => "end of file".to_string(),
+            // Of a .bny, which writes no brace: crate::bny
+            TokenKind::Punct(p) if p == "}" && self.width == 0 => {
+                "the end of the block".to_string()
+            }
             _ => format!("'{}'", self.text),
         }
     }

@@ -1,0 +1,166 @@
+{
+  "about": "The .bny spelling of .bn (docs/proposals/bny.md): each `text` is a .bny text; `formatted` is how it prints back as .bny, `bn` the .bn of the same tree, and `error` the line:col of the error that refuses it, with its `message`. Read by python/tests/test_bny.py and rust/tests/bny.rs.",
+  "cases": [
+    {
+      "name": "frames",
+      "about": "Frames: a color by name or by its hex digits, a frame continued, one with no title, a note, an empty one holding a comment",
+      "text": "geometry graph g(x: Float) -> Float:\n    \"Grain\" 0xe73:\n        n = x * 2.0\n    \"Wet\" teal:\n        w = n + 1.0\n    \"Grain\" ..:\n        k = w * n\n    \"\":\n        m = k + 1.0\n    \"Check\" tomato: pass\n    \"Later\":\n        # nothing yet\n        pass\n    return m\n",
+      "formatted": "geometry graph g(x: Float) -> Float:\n    \"Grain\" 0xe73:\n        n = x * 2.0\n    \"Wet\" teal:\n        w = n + 1.0\n    \"Grain\" ..:\n        k = w * n\n    \"\":\n        m = k + 1.0\n    \"Check\" tomato: pass\n    \"Later\":\n        # nothing yet\n        pass\n    return m\n",
+      "bn": "geometry graph g(x: Float) -> Float {\n  \"Grain\" #e73 {\n    n = x * 2.0\n  }\n  \"Wet\" #teal {\n    w = n + 1.0\n  }\n  \"Grain\" .. {\n    k = w * n\n  }\n  {\n    m = k + 1.0\n  }\n  \"Check\" #tomato {}\n  \"Later\" {\n    // nothing yet\n  }\n  return m\n}\n"
+    },
+    {
+      "name": "looks",
+      "about": "A look's color after its label, by name or hex digits; the words hide and mute are no color",
+      "text": "geometry graph g(x: Float) -> Float:\n    a = x * 2.0 @ \"Double\" 0xe07030 hide\n    b = a + 1.0 @ teal mute\n    c = b - 1.0 @ hide\n    return c @ \"End\"\n",
+      "formatted": "geometry graph g(x: Float) -> Float:\n    a = x * 2.0 @ \"Double\" 0xe07030 hide\n    b = a + 1.0 @ teal mute\n    c = b - 1.0 @ hide\n    return c @ \"End\"\n",
+      "bn": "geometry graph g(x: Float) -> Float {\n  a = x * 2.0 @ \"Double\" #e07030 hide\n  b = a + 1.0 @ #teal mute\n  c = b - 1.0 @ hide\n  return c @ \"End\"\n}\n"
+    },
+    {
+      "name": "docstring",
+      "about": "A docstring over lines: its lines lose the body's indent, a quote is escaped only where it would end it",
+      "text": "geometry graph g(x: Float) -> Float:\n    \"\"\"A \"board\" of tiles\n    on two lines\n      and one indented\\\"\"\"\"\n    return x\n",
+      "formatted": "geometry graph g(x: Float) -> Float:\n    \"\"\"A \"board\" of tiles\n    on two lines\n      and one indented\\\"\"\"\"\n    return x\n",
+      "bn": "geometry graph g(x: Float) -> Float {\n  \"A \\\"board\\\" of tiles\\non two lines\\n  and one indented\\\"\"\n  return x\n}\n"
+    },
+    {
+      "name": "ternaries",
+      "about": "a if c else b: chained in its else, in parentheses as a condition or as the first value",
+      "text": "geometry graph g(a: Float, b: Float) -> Float:\n    x = 1.0 if a > b else 2.0 if a < 0.0 else 3.0\n    y = (1.0 if a > 0.0 else 2.0) if b > 0.0 else 0.0\n    return x + y\n",
+      "formatted": "geometry graph g(a: Float, b: Float) -> Float:\n    x = 1.0 if a > b else 2.0 if a < 0.0 else 3.0\n    y = (1.0 if a > 0.0 else 2.0) if b > 0.0 else 0.0\n    return x + y\n",
+      "bn": "geometry graph g(a: Float, b: Float) -> Float {\n  x = a > b ? 1.0 : a < 0.0 ? 2.0 : 3.0\n  y = b > 0.0 ? (a > 0.0 ? 1.0 : 2.0) : 0.0\n  return x + y\n}\n"
+    },
+    {
+      "name": "pipes",
+      "about": ">> laid out one step per line; a comparison it pipes takes parentheses, which Python would group otherwise",
+      "text": "geometry graph g(m: Geometry, a: Float) -> Geometry:\n    s = (a < 1.0) >> F() >> G()\n    return m >> SetShadeSmooth() >> Triangulate()\n",
+      "formatted": "geometry graph g(m: Geometry, a: Float) -> Geometry:\n    s = (a < 1.0)\n        >> F()\n        >> G()\n    return m\n        >> SetShadeSmooth()\n        >> Triangulate()\n",
+      "bn": "geometry graph g(m: Geometry, a: Float) -> Geometry {\n  s = a < 1.0\n    |> F()\n    |> G()\n  return m\n    |> SetShadeSmooth()\n    |> Triangulate()\n}\n"
+    },
+    {
+      "name": "bodies",
+      "about": "Calls with a body and a graph with no name: their body indented, no arrow before it",
+      "text": "geometry graph g(n: Int) -> Float:\n    r = repeat(n, total: 0.0):\n        inner = repeat(n, s: total):\n            return s + iteration\n        return inner\n    f = graph(t: Float) -> Float:\n        return t * 2.0\n    e = foreach[FACE](Cube().mesh, lift: r):\n        return (h: lift + index)\n    return f(t: r + e.h)\n",
+      "formatted": "geometry graph g(n: Int) -> Float:\n    r = repeat(n, total: 0.0):\n        inner = repeat(n, s: total):\n            return s + iteration\n        return inner\n    f = graph(t: Float) -> Float:\n        return t * 2.0\n    e = foreach[FACE](Cube().mesh, lift: r):\n        return (h: lift + index)\n    return f(t: r + e.h)\n",
+      "bn": "geometry graph g(n: Int) -> Float {\n  r = repeat(n, total: 0.0) -> {\n    inner = repeat(n, s: total) -> {\n      return s + iteration\n    }\n    return inner\n  }\n  f = graph(t: Float) -> Float {\n    return t * 2.0\n  }\n  e = foreach[FACE](Cube().mesh, lift: r) -> {\n    return (h: lift + index)\n  }\n  return f(t: r + e.h)\n}\n"
+    },
+    {
+      "name": "booleans_and_panels",
+      "about": "True and False; panels keep their braces in the signature",
+      "text": "geometry(is_modifier: True) graph scatter(\n    geometry: Geometry,\n    \"Size\" {\n        scale: Float = 1.0,\n        \"Random\"(default_closed: True) {\n            on: Bool = False\n        }\n    }\n) -> Geometry:\n    return DistributePointsOnFaces(geometry, selection: on and True).points\n",
+      "formatted": "geometry(is_modifier: True) graph scatter(\n    geometry: Geometry,\n    \"Size\" {\n        scale: Float = 1.0,\n        \"Random\"(default_closed: True) {\n            on: Bool = False\n        }\n    }\n) -> Geometry:\n    return DistributePointsOnFaces(geometry, selection: on and True).points\n",
+      "bn": "geometry(is_modifier: true) graph scatter(\n    geometry: Geometry,\n    \"Size\" {\n        scale: Float = 1.0,\n        \"Random\"(default_closed: true) {\n            on: Bool = false\n        }\n    }\n) -> Geometry {\n  return DistributePointsOnFaces(geometry, selection: on and true).points\n}\n"
+    },
+    {
+      "name": "continuation",
+      "about": "A line indented further that starts with an operator goes on with the statement above",
+      "text": "geometry graph g(a: Float, b: Float) -> Float:\n    x = a\n        + b\n    return x\n        * 2.0\n",
+      "formatted": "geometry graph g(a: Float, b: Float) -> Float:\n    x = a + b\n    return x * 2.0\n",
+      "bn": "geometry graph g(a: Float, b: Float) -> Float {\n  x = a + b\n  return x * 2.0\n}\n"
+    },
+    {
+      "name": "tab",
+      "about": "A tab is no indentation",
+      "text": "geometry graph g(x: Float) -> Float:\n\treturn x\n",
+      "error": "2:1",
+      "message": "indent with spaces: a tab is no indentation in .bny"
+    },
+    {
+      "name": "unexpected_indent",
+      "about": "A line indented further that no operator starts",
+      "text": "geometry graph g(x: Float) -> Float:\n    a = x\n        b = x\n    return b\n",
+      "error": "3:9",
+      "message": "unexpected indent"
+    },
+    {
+      "name": "unindent",
+      "about": "An indent no block opened",
+      "text": "geometry graph g(x: Float) -> Float:\n    a = 1.0\n    \"F\":\n        b = x\n      return b\n",
+      "error": "5:7",
+      "message": "unindent does not match any outer level"
+    },
+    {
+      "name": "no_block",
+      "about": "A ':' with nothing indented after it",
+      "text": "geometry graph g(x: Float) -> Float:\n    \"F\":\n    return x\n",
+      "error": "3:5",
+      "message": "expected an indented block after ':'"
+    },
+    {
+      "name": "old_pipe",
+      "about": "|> is .bn's pipe",
+      "text": "geometry graph g(x: Float) -> Float:\n    return x |> F()\n",
+      "error": "2:14",
+      "message": "'|>' is not .bny: write >> for the pipe"
+    },
+    {
+      "name": "old_ternary",
+      "about": "? : is .bn's ternary",
+      "text": "geometry graph g(x: Float) -> Float:\n    return x > 0.0 ? x : 0.0\n",
+      "error": "2:20",
+      "message": "'?' is not .bny: write a if condition else b"
+    },
+    {
+      "name": "old_boolean",
+      "about": "true is .bn's",
+      "text": "geometry graph g(x: Float) -> Float:\n    return true\n",
+      "error": "2:12",
+      "message": "'true' is not .bny: write True"
+    },
+    {
+      "name": "old_comment",
+      "about": "// is .bn's comment",
+      "text": "geometry graph g(x: Float) -> Float:\n    return x  // the end\n",
+      "error": "2:15",
+      "message": "'//' is not .bny: write # for a comment"
+    },
+    {
+      "name": "color_digits",
+      "about": "A color has 3 or 6 hex digits",
+      "text": "geometry graph g(x: Float) -> Float:\n    \"F\" 0xe7:\n        a = 1.0\n    return x\n",
+      "error": "2:9",
+      "message": "a color is 0x and 3 or 6 hex digits: 0xe07030, 0xe73"
+    },
+    {
+      "name": "docstring_late",
+      "about": "A docstring is the first line of a graph's body",
+      "text": "geometry graph g(x: Float) -> Float:\n    a = 1.0\n    \"\"\"doc\"\"\"\n    return x\n",
+      "error": "3:5",
+      "message": "a docstring \"\"\"…\"\"\" is the first line of a graph's body, and only that"
+    },
+    {
+      "name": "plain_description",
+      "about": "A description is a docstring",
+      "text": "geometry graph g(x: Float) -> Float:\n    \"doc\"\n    return x\n",
+      "error": "2:5",
+      "message": "a graph's description is written \"\"\"…\"\"\""
+    },
+    {
+      "name": "pass_with_others",
+      "about": "pass is alone in its block",
+      "text": "geometry graph g(x: Float) -> Float:\n    \"F\":\n        pass\n        a = 1.0\n    return x\n",
+      "error": "3:9",
+      "message": "pass stands alone in its block, for a block with no statement"
+    },
+    {
+      "name": "else_missing",
+      "about": "a if c needs its else",
+      "text": "geometry graph g(x: Float) -> Float:\n    return x if x > 1.0\n",
+      "error": "3:1",
+      "message": "expected else and the value when the condition is false, a if c else b, found the end of the block"
+    },
+    {
+      "name": "unclosed_docstring",
+      "about": "A docstring ends with three quotes",
+      "text": "geometry graph g(x: Float) -> Float:\n    \"\"\"doc\n    return x\n",
+      "error": "2:5",
+      "message": "unclosed docstring: end it with \"\"\""
+    },
+    {
+      "name": "reserved_if",
+      "about": "if is a word of .bny",
+      "text": "geometry graph g(x: Float) -> Float:\n    if = 1.0\n    return x\n",
+      "error": "2:5",
+      "message": "'if' is a reserved word: choose another name"
+    }
+  ]
+}

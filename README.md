@@ -21,6 +21,19 @@ To the core, `geometry`, `SetPosition` and `Geometry` are names. They mean somet
 [Base Node for Blender](https://github.com/marcgardent/base-node-for-blender), the host of Blender's
 node trees, gives them Blender's nodes (site: https://blender.basenode.ludopant.com/).
 
+The same text has a second spelling, `.bny`, with Python's layout: blocks by indentation, `>>` for the
+pipe, `#` comments, a `"""docstring"""`. It is not Python: it reads to the same syntax tree, and
+converts both ways ([reference, 8](spec/reference.md#8-the-bny-spelling)).
+
+```python
+use math (bump)
+
+geometry graph relief(geometry: Geometry, height: Float = 0.4 in 0.0..2.0) -> Geometry:
+    """Displaces vertices along Z using a radial bump"""
+    h = bump(length(Position()) / 3.0, 0.5, 0.2) * height
+    return SetPosition(geometry, offset: CombineXYZ(z: h))
+```
+
 ## Layout
 
 | Path | Holds |
@@ -70,6 +83,9 @@ import base_node as bn
 ast = bn.parse(source)                  # raises bn.BnError, its .diagnostics at their line and column
 formatted = bn.format_source(source)    # the canonical layout, comments kept
 head = bn.header(source)                # @module, @version, @edition, @target, @title, @author, @license
+
+tree = bn.parse(source, "f.bny", "bny") # the same tree from a .bny
+bny = bn.format_source(source, to="bny")  # a .bn printed as its .bny, comments kept
 ```
 
 ```bash
@@ -77,6 +93,7 @@ base-node fmt file.bn
 base-node fmt --check file.bn
 base-node parse file.bn
 base-node ast file.bn
+base-node convert file.bn               # writes file.bny beside it; a .bny gives its .bn
 base-node --version
 ```
 
@@ -92,10 +109,13 @@ base-node = { git = "https://github.com/marcgardent/base-node-language.git", bra
 ```
 
 ```rust
-use base_node::{format_source, parse};
+use base_node::{format_source, format_source_with, parse, parse_with, Syntax};
 
 let file = parse(src, "example.bn")?;
 let formatted = format_source(src, "example.bn")?;
+// .bny: Syntax::of(name) by the extension
+let bny = format_source_with(src, "example.bn", Syntax::Bn, Syntax::Bny)?;
+let tree = parse_with(&bny, "example.bny", Syntax::Bny)?;
 ```
 
 ## A host
@@ -131,7 +151,8 @@ this repository as a git submodule.
 its expected syntax tree (`<name>.json`); the `*-cases.json` files hold texts, each with how it prints
 back or the error that refuses it, at its line and column. The Python tests
 (`python/tests/test_conformance.py`) and the Rust tests (`rust/tests/conformance.rs`) read the same
-files: both implementations agree on every case.
+files: both implementations agree on every case. A `.bny` beside a `.bn` there is its twin, read
+to the same tree; `bny-cases.json` holds the cases of the `.bny` spelling.
 
 ## License
 

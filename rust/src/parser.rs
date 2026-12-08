@@ -2,7 +2,8 @@ use std::collections::HashSet;
 
 use crate::ast::*;
 use crate::errors::BnError;
-use crate::lexer::tokenize;
+use crate::lexer::{lex, tokenize};
+use crate::syntax::Syntax;
 use crate::tokens::{Token, WORD_NUMBERS};
 
 // What a reader accepts, the same in every implementation (spec/reference.md, "Limits"): a .bn text
@@ -29,6 +30,11 @@ pub const ZONE_NAMES: [(&str, &[&str]); 3] = [
 ];
 
 pub fn parse(source: &str, filename: &str) -> Result<File, BnError> {
+    parse_with(source, filename, Syntax::Bn)
+}
+
+/// The syntax tree of a text: a .bn, or a .bny (`Syntax::Bny`), which reads to the same tree.
+pub fn parse_with(source: &str, filename: &str, syntax: Syntax) -> Result<File, BnError> {
     if source.len() > MAX_SOURCE_BYTES {
         return Err(BnError::new(
             filename,
@@ -42,8 +48,14 @@ pub fn parse(source: &str, filename: &str) -> Result<File, BnError> {
     }
     // The edition says which language the text is written in: one this reader does not know is
     // not read
-    if let Some(d) = crate::header::edition_error(source, filename) {
+    if let Some(d) = crate::header::edition_error_in(source, filename, syntax) {
         return Err(BnError::from_diagnostics(vec![d]));
+    }
+    if syntax == Syntax::Bny {
+        let tokens = crate::bny::blocks(&lex(source, filename, true, syntax)?, filename)?;
+        let mut parser = Parser::new(&tokens, filename);
+        parser.bny = true;
+        return parser.parse_file();
     }
     let tokens = tokenize(source, filename, true)?;
     let mut parser = Parser::new(&tokens, filename);
@@ -61,6 +73,8 @@ pub struct Parser<'a> {
     /// The names that hold a value where the parser is: the graph's inputs, what the statements
     /// before bound, the items of the bodies around. Such a name is never a template: `a < b`
     values: HashSet<String>,
+    /// Tokens of a .bny text: its ternary is `a if c else b`
+    bny: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -72,6 +86,7 @@ impl<'a> Parser<'a> {
             nest: 0,
             height: 0,
             values: HashSet::new(),
+            bny: false,
         }
     }
 
@@ -858,7 +873,13 @@ impl<'a> Parser<'a> {
 
     /// A pipe, or `cond ? then : orelse`, which binds loosest: its branches are whole
     /// expressions, the last one a ternary again without parentheses (`a ? x : b ? y : z`).
+    ///
+    /// In .bny, `a if c else b`: the value first, then the condition, a pipe, then the other
+    /// value, a ternary again without parentheses (`x if a else y if b else z`).
     pub fn expr(&mut self) -> Result<Expr, BnError> {
+        if self.bny {
+            return self.python_ternary();
+        }
         let cond = self.piped()?;
         if !self.at("?") {
             return Ok(cond);
@@ -871,6 +892,33 @@ impl<'a> Parser<'a> {
         self.expect(
             ":",
             Some("':' and the value when the condition is false, cond ? a : b"),
+        )?;
+        let orelse = self.expr()?;
+        self.leave();
+        self.tall(height.max(self.height) + 1, &op)?;
+        Ok(Expr::Cond(Cond {
+            cond: Box::new(cond),
+            then: Box::new(then),
+            orelse: Box::new(orelse),
+            line: op.line,
+            col: op.col,
+        }))
+    }
+
+    fn python_ternary(&mut self) -> Result<Expr, BnError> {
+        let then = self.piped()?;
+        if !self.at_text("KEYWORD", "if") {
+            return Ok(then);
+        }
+        let mut height = self.height;
+        let op = self.advance();
+        self.enter()?;
+        let cond = self.piped()?;
+        height = height.max(self.height);
+        self.expect_text(
+            "KEYWORD",
+            "else",
+            Some("else and the value when the condition is false, a if c else b"),
         )?;
         let orelse = self.expr()?;
         self.leave();

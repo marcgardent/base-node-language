@@ -5,9 +5,11 @@ not in the AST: `format.py` puts them back.
 """
 
 from . import ast, colors
-from .names import is_bare
+from .names import RESERVED, is_identifier
 
-INDENT = "  "
+# The words a .bny text keeps beside .bn's: its booleans, its conditional, its empty block
+BNY_RESERVED = {"True", "False", "if", "else", "pass"}
+
 WIDTH = 100
 
 # Binding strength, for parentheses: unary minus is 4, `.socket` is 9. `cond ? a : b` binds loosest:
@@ -16,38 +18,29 @@ PRECEDENCE = {"|>": 1, "or": 2, "xor": 2, "and": 3, "not": 4, "<": 5, "<=": 5, "
               "+": 6, "-": 6, "*": 7, "/": 7, "⋅": 7, "×": 7}
 
 
-def to_source(file):
-    head = render(line for u in sorted_uses(file.uses) for line in use(u))
-    return (head + "\n" if head else "") + "\n".join(render(graph(g)) for g in file.graphs)
+ESCAPED = {'"': '\\"', "\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r"}
 
 
 def sorted_uses(uses):
     return sorted(uses, key=lambda u: (u.name, u.source or ""))
 
 
-def use(u):
-    """`use name as alias (a, b) from "source"`, one name per line when too long."""
-    tail = f' from {quote(u.source)}' if u.source is not None else ""
-    alias = f" as {u.alias}" if getattr(u, "alias", None) else ""
-    line = f"use {u.name}{alias}" + (f" ({', '.join(u.names)})" if u.names else "") + tail
-    if len(line) <= WIDTH or not u.names:
-        return [(u.line, line)]
-    return [(u.line, f"use {u.name}{alias} (")] + [(u.line, f"{INDENT}{n},") for n in u.names] + [(u.line, ")" + tail)]
-
-
 def render(lines):
     return "".join(text + "\n" for _origin, text in lines)
 
 
-def name(n):
-    """A declared name: bare when the lexer reads it back as that name (then it is its own key),
-    else quoted."""
-    return n if is_bare(n) else quote(n)
-
-
-def label(n):
-    """An argument or socket name: bare when the lexer reads it back as that name, else quoted."""
-    return n if is_bare(n) else quote(n)
+def docstring_quote(s):
+    """The text of a .bny docstring, between its triple quotes: a string's escapes, but its line
+    breaks as they are, and a quote escaped only where it would end the docstring."""
+    out = []
+    for i, c in enumerate(s):
+        if c == '"':
+            out.append('\\"' if i == len(s) - 1 or s[i + 1] == '"' else c)
+        elif c == "\n":
+            out.append(c)
+        else:
+            out.append(ESCAPED.get(c) or (f"\\u{{{ord(c):x}}}" if c < " " or c == "\x7f" else c))
+    return "".join(out)
 
 
 def quote(s):
@@ -56,419 +49,493 @@ def quote(s):
     return '"' + "".join(ESCAPED.get(c) or (f"\\u{{{ord(c):x}}}" if c < " " or c == "\x7f" else c) for c in s) + '"'
 
 
-ESCAPED = {'"': '\\"', "\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r"}
+class Printer:
+    """Writes a tree as a .bn text, or as a .bny with `syntax="bny"`: the same layout, its blocks by
+    indentation, its pipe `>>`, its ternary `a if c else b`, its booleans and colors as Python's."""
 
+    def __init__(self, syntax="bn"):
+        self.bny = syntax == "bny"
+        self.indent = "    " if self.bny else "  "
+        self.pipe = ">>" if self.bny else "|>"
+        # A block opens with ` {` and ends with `}` on a line of its own; in .bny, with `:` and its
+        # indentation alone
+        self.opens = ":" if self.bny else " {"
+        # How far in from the header its parameters go, one per line: Python's hanging indent
+        self.param_step = self.indent if self.bny else self.indent * 2
+        self.reserved = RESERVED | BNY_RESERVED if self.bny else RESERVED
 
-def call_name(n):
-    """A call's name: `m::"Big Blend"` when what follows the module is not a chain of identifiers."""
-    module, sep, rest = n.partition("::")
-    if not sep or all(is_bare(part) for part in rest.split("::")):
+    def to_source(self, file):
+        head = render(line for u in sorted_uses(file.uses) for line in self.use(u))
+        return (head + "\n" if head else "") + "\n".join(render(self.graph(g)) for g in file.graphs)
+
+    def use(self, u):
+        """`use name as alias (a, b) from "source"`, one name per line when too long."""
+        tail = f' from {quote(u.source)}' if u.source is not None else ""
+        alias = f" as {u.alias}" if getattr(u, "alias", None) else ""
+        line = f"use {u.name}{alias}" + (f" ({', '.join(u.names)})" if u.names else "") + tail
+        if len(line) <= WIDTH or not u.names:
+            return [(u.line, line)]
+        return [(u.line, f"use {u.name}{alias} (")] + [(u.line, f"{self.indent}{n},") for n in u.names] + [(u.line, ")" + tail)]
+
+    def is_bare(self, n):
+        """A name written as it is: an identifier, and no word of the text's syntax."""
+        return n not in self.reserved and is_identifier(n)
+
+    def name(self, n):
+        """A declared name: bare when the lexer reads it back as that name (then it is its own key),
+        else quoted."""
+        return n if self.is_bare(n) else quote(n)
+
+    def label(self, n):
+        """An argument or socket name: bare when the lexer reads it back as that name, else quoted."""
+        return n if self.is_bare(n) else quote(n)
+
+    def key(self, n):
+        """A name only its key writes, bound or referred to: a .bn key that .bny keeps as a word,
+        `if` or `pass`, has no spelling there."""
+        if self.bny and n in BNY_RESERVED:
+            raise ValueError(f"'{n}' is a reserved word in .bny: rename it to write the text as .bny")
         return n
-    return f"{module}::{quote(rest)}"
 
+    def call_name(self, n):
+        """A call's name: `m::"Big Blend"` when what follows the module is not a chain of identifiers."""
+        module, sep, rest = n.partition("::")
+        if not sep or all(self.is_bare(part) for part in rest.split("::")):
+            return self.key(n)
+        return f"{module}::{quote(rest)}"
 
-def graph(g):
-    """A graph as (origin, text) lines; origin is the source line the printed line's code starts on."""
-    lines = header(g) + description(g)
-    for s in g.body:
-        lines += statement(s)
-    return lines + [(g.end, "}")]
+    def graph(self, g):
+        """A graph as (origin, text) lines; origin is the source line the printed line's code starts on."""
+        lines = self.header(g) + self.description(g)
+        for s in g.body:
+            lines += self.statement(s)
+        return lines + self.end(g.end, "")
 
+    def end(self, origin, pad):
+        """The line that closes a block: `}`, or none in .bny, whose indentation closes it."""
+        return [] if self.bny else [(origin, pad + "}")]
 
-def header(g):
-    lead = f"{g.kind}{f'({args(g.settings)})' if g.settings else ''} graph {name(g.name)}{type_params(g)}"
-    params = [param(p) for p in g.params]
-    if g.single_output:
-        outputs = g.outputs[0].type
-    else:
-        outputs = "(" + ", ".join(param(o) for o in g.outputs) + ")"
-    head = f"{lead}({', '.join(params)}) -> {outputs} {{"
-    # Panels always take one line per item, their contents one step further in
-    paneled = g.param_tree is not None, g.output_tree is not None
-    if len(head) <= WIDTH and not any(paneled):
-        return [(g.line, head)]
-    if params or paneled[0]:
-        ins = g.tree("INPUT")
-        lines = [(g.line, f"{lead}(")] + one_per_line(ins) + [(last_line(ins), f") -> {outputs} {{")]
-    else:
-        lines = [(g.line, f"{lead}() -> {outputs} {{")]
-    if (len(lines[-1][1]) <= WIDTH and not paneled[1]) or g.single_output:
-        return lines
-    # Outputs too long for the closing line: one per line as well
-    close = ") -> (" if len(lines) > 1 else f"{lead}() -> ("
-    outs = g.tree("OUTPUT")
-    return lines[:-1] + [(lines[-1][0], close)] + one_per_line(outs) + [(last_line(outs), ") {")]
-
-
-def type_params(g):
-    """`<T: Float | Vector, U: Int | Float>` of a template, nothing for a graph."""
-    if not g.type_params:
-        return ""
-    return "<" + ", ".join(f"{t.name}: {' | '.join(t.types)}" for t in g.type_params) + ">"
-
-
-def typed(e):
-    """A call's name, with the types it is called with when written: `attribute_or<Vector>`."""
-    type_args = getattr(e, "type_args", None)
-    name = call_name(e.name)
-    return f"{name}<{', '.join(type_args)}>" if type_args else name
-
-
-def callee(e):
-    """A call's name, its types and its settings, all before `(`: `Math[ADD]`, `f<Vector>`."""
-    return typed(e) + (f"[{settings(e.settings)}]" if e.settings else "")
-
-
-def settings(items):
-    return ", ".join(setting(s) for s in items)
-
-
-def setting(s):
-    return f"{s.name}: {expr(s.value)}" if s.name is not None else expr(s.value)
-
-
-def setting_lines(s, pad, tail):
-    """A setting on a line of its own at `pad`, laid out like any value."""
-    return layout(s.value, pad + (f"{s.name}: " if s.name is not None else ""), pad, tail, 0, s.line)
-
-
-def call_lines(lead, e, origin, pad, close):
-    """A call too long for its line, after `lead`, `close` after its last argument.
-
-    Its arguments spread, one per line. Its settings stay with its name while that first line
-    fits, else they spread first, one per line, the last one ending with `](`; the arguments then
-    follow on that line while they fit there, else they spread in turn."""
-    if not e.settings:
-        return spread(f"{lead}{typed(e)}(", e.args, origin, pad, close)
-    head = f"{lead}{callee(e)}("
-    if e.args and len(head) <= WIDTH:
-        return spread(head, e.args, origin, pad, close)
-    lines = spread(f"{lead}{typed(e)}[", e.settings, origin, pad, "](", setting_lines)
-    at, last = lines.pop()
-    flat = last + args(e.args) + close
-    if len(flat) <= WIDTH or not e.args:
-        return lines + [(at, flat)]
-    return lines + spread(last, e.args, at, pad, close)
-
-
-def one_per_line(items, pad=INDENT * 2):
-    """Params and panels one per line, separated by commas."""
-    lines = []
-    for i in items:
-        if isinstance(i, ast.Panel):
-            close = " {}," if not i.items else " {"
-            head = f"{pad}{quote(i.name)}{f'({args(i.options)})' if i.options else ''}{close}"
-            if len(head) > WIDTH and i.options:
-                lines += spread(f"{pad}{quote(i.name)}(", i.options, i.line, pad, ")" + close)
-            else:
-                lines.append((i.line, head))
-            if i.items:
-                lines += one_per_line(i.items, pad + INDENT * 2) + [(i.end, pad + "},")]
+    def header(self, g):
+        lead = f"{g.kind}{f'({self.args(g.settings)})' if g.settings else ''} graph {self.name(g.name)}{self.type_params(g)}"
+        params = [self.param(p) for p in g.params]
+        if g.single_output:
+            outputs = g.outputs[0].type
         else:
-            lines += param_lines(i, pad, ",")
-    if lines:
-        lines[-1] = (lines[-1][0], lines[-1][1][:-1])
-    return lines
+            outputs = "(" + ", ".join(self.param(o) for o in g.outputs) + ")"
+        head = f"{lead}({', '.join(params)}) -> {outputs}{self.opens}"
+        # Panels always take one line per item, their contents one step further in
+        paneled = g.param_tree is not None, g.output_tree is not None
+        if len(head) <= WIDTH and not any(paneled):
+            return [(g.line, head)]
+        if params or paneled[0]:
+            ins = g.tree("INPUT")
+            lines = [(g.line, f"{lead}(")] + self.one_per_line(ins) + [(self.last_line(ins), f") -> {outputs}{self.opens}")]
+        else:
+            lines = [(g.line, f"{lead}() -> {outputs}{self.opens}")]
+        if (len(lines[-1][1]) <= WIDTH and not paneled[1]) or g.single_output:
+            return lines
+        # Outputs too long for the closing line: one per line as well
+        close = ") -> (" if len(lines) > 1 else f"{lead}() -> ("
+        outs = g.tree("OUTPUT")
+        return lines[:-1] + [(lines[-1][0], close)] + self.one_per_line(outs) + [(self.last_line(outs), ")" + self.opens)]
 
+    def type_params(self, g):
+        """`<T: Float | Vector, U: Int | Float>` of a template, nothing for a graph."""
+        if not g.type_params:
+            return ""
+        return "<" + ", ".join(f"{t.name}: {' | '.join(t.types)}" for t in g.type_params) + ">"
 
-def last_line(items):
-    """Source line of the end of a list: its last param, or the brace closing its last panel."""
-    if not items:
-        return 0
-    last = items[-1]
-    return last.end if isinstance(last, ast.Panel) else last.line
+    def typed(self, e):
+        """A call's name, with the types it is called with when written: `attribute_or<Vector>`."""
+        type_args = getattr(e, "type_args", None)
+        name = self.call_name(e.name)
+        return f"{name}<{', '.join(type_args)}>" if type_args else name
 
+    def callee(self, e):
+        """A call's name, its types and its settings, all before `(`: `Math[ADD]`, `f<Vector>`."""
+        return self.typed(e) + (f"[{self.settings(e.settings)}]" if e.settings else "")
 
-def description(g):
-    return [(g.description_line, INDENT + quote(g.description))] if g.description is not None else []
+    def settings(self, items):
+        return ", ".join(self.setting(s) for s in items)
 
+    def setting(self, s):
+        return f"{s.name}: {self.expr(s.value)}" if s.name is not None else self.expr(s.value)
 
-def param(p):
-    return param_head(p) + (f"({args(p.options)})" if p.options else "") + param_rest(p)
+    def setting_lines(self, s, pad, tail):
+        """A setting on a line of its own at `pad`, laid out like any value."""
+        return self.layout(s.value, pad + (f"{s.name}: " if s.name is not None else ""), pad, tail, 0, s.line)
 
+    def call_lines(self, lead, e, origin, pad, close):
+        """A call too long for its line, after `lead`, `close` after its last argument.
 
-def param_head(p):
-    return name(p.name) + (f" as {p.alias}" if p.alias is not None else "") + f": {p.type}"
+        Its arguments spread, one per line. Its settings stay with its name while that first line
+        fits, else they spread first, one per line, the last one ending with `](`; the arguments then
+        follow on that line while they fit there, else they spread in turn."""
+        if not e.settings:
+            return self.spread(f"{lead}{self.typed(e)}(", e.args, origin, pad, close)
+        head = f"{lead}{self.callee(e)}("
+        if e.args and len(head) <= WIDTH:
+            return self.spread(head, e.args, origin, pad, close)
+        lines = self.spread(f"{lead}{self.typed(e)}[", e.settings, origin, pad, "](", self.setting_lines)
+        at, last = lines.pop()
+        flat = last + self.args(e.args) + close
+        if len(flat) <= WIDTH or not e.args:
+            return lines + [(at, flat)]
+        return lines + self.spread(last, e.args, at, pad, close)
 
+    def one_per_line(self, items, pad=None):
+        """Params and panels one per line, separated by commas."""
+        pad = self.param_step if pad is None else pad
+        lines = []
+        for i in items:
+            if isinstance(i, ast.Panel):
+                close = " {}," if not i.items else " {"
+                head = f"{pad}{quote(i.name)}{f'({self.args(i.options)})' if i.options else ''}{close}"
+                if len(head) > WIDTH and i.options:
+                    lines += self.spread(f"{pad}{quote(i.name)}(", i.options, i.line, pad, ")" + close)
+                else:
+                    lines.append((i.line, head))
+                if i.items:
+                    lines += self.one_per_line(i.items, pad + self.param_step) + [(i.end, pad + "},")]
+            else:
+                lines += self.param_lines(i, pad, ",")
+        if lines:
+            lines[-1] = (lines[-1][0], lines[-1][1][:-1])
+        return lines
 
-def param_lines(p, pad, tail=""):
-    """A param on a line of its own at `pad`; its options one per line when it is too long."""
-    flat = pad + param(p) + tail
-    if len(flat) <= WIDTH or not p.options:
-        return [(p.line, flat)]
-    return spread(f"{pad}{param_head(p)}(", p.options, p.line, pad, ")" + param_rest(p) + tail)
+    def last_line(self, items):
+        """Source line of the end of a list: its last param, or the brace closing its last panel."""
+        if not items:
+            return 0
+        last = items[-1]
+        return last.end if isinstance(last, ast.Panel) else last.line
 
+    def description(self, g):
+        if g.description is None:
+            return []
+        if not self.bny:
+            return [(g.description_line, self.indent + quote(g.description))]
+        # A docstring: its lines after the first at the body's indent, which reading takes off
+        first, *rest = docstring_quote(g.description).split("\n")
+        lines = [self.indent + '"""' + first] + [(self.indent + r if r else r) for r in rest]
+        lines[-1] += '"""'
+        return [(g.description_line, line) for line in lines]
 
-def param_rest(p):
-    """What follows a param's type and options: its default and its range."""
-    text = ""
-    if p.default is not None:
-        text += f" = {expr(p.default)}"
-    if p.range is not None:
-        lo, hi = (expr(b) if b is not None else "" for b in p.range)
-        text += f" in {lo}..{hi}"
-    return text
+    def param(self, p):
+        return self.param_head(p) + (f"({self.args(p.options)})" if p.options else "") + self.param_rest(p)
 
+    def param_head(self, p):
+        return self.name(p.name) + (f" as {p.alias}" if p.alias is not None else "") + f": {p.type}"
 
-def statement(s, pad=INDENT):
-    """A statement indented by `pad`; a frame with its body one step further in."""
-    if isinstance(s, ast.Frame):
-        head = frame_head(s)
-        if not s.body:
-            return [(s.line, f"{pad}{head}}}")]
-        lines = [(s.line, pad + head)]
-        for inner in s.body:
-            lines += statement(inner, pad + INDENT)
-        return lines + [(s.end, pad + "}")]
-    if isinstance(s, ast.Assign) and isinstance(s.value, ast.BODIES):
-        lines = body_head(s, pad)
-        for inner in s.value.body:
-            lines += statement(inner, pad + INDENT)
-        return lines + [(s.value.end, pad + "}")]
-    tail = f" {look_text(s.look)}" if s.look is not None else ""
-    if isinstance(s, ast.Assign):
-        return value(f"{pad}{s.name} = ", s.value, s.line, pad, tail)
-    if isinstance(s.value, ast.Record):
-        line = f"{pad}return ({args(s.value.fields)}){tail}"
-        if len(line) <= WIDTH or not s.value.fields:
+    def param_lines(self, p, pad, tail=""):
+        """A param on a line of its own at `pad`; its options one per line when it is too long."""
+        flat = pad + self.param(p) + tail
+        if len(flat) <= WIDTH or not p.options:
+            return [(p.line, flat)]
+        return self.spread(f"{pad}{self.param_head(p)}(", p.options, p.line, pad, ")" + self.param_rest(p) + tail)
+
+    def param_rest(self, p):
+        """What follows a param's type and options: its default and its range."""
+        text = ""
+        if p.default is not None:
+            text += f" = {self.expr(p.default)}"
+        if p.range is not None:
+            lo, hi = (self.expr(b) if b is not None else "" for b in p.range)
+            text += f" in {lo}..{hi}"
+        return text
+
+    def statement(self, s, pad=None):
+        """A statement indented by `pad`; a frame with its body one step further in."""
+        pad = self.indent if pad is None else pad
+        if isinstance(s, ast.Frame):
+            head = self.frame_head(s)
+            if not s.body:
+                return [(s.line, f"{pad}{head}{' pass' if self.bny else '}'}")]
+            lines = [(s.line, pad + head)]
+            for inner in s.body:
+                lines += self.statement(inner, pad + self.indent)
+            return lines + self.end(s.end, pad)
+        if isinstance(s, ast.Assign) and isinstance(s.value, ast.BODIES):
+            lines = self.body_head(s, pad)
+            for inner in s.value.body:
+                lines += self.statement(inner, pad + self.indent)
+            return lines + self.end(s.value.end, pad)
+        tail = f" {self.look_text(s.look)}" if s.look is not None else ""
+        if isinstance(s, ast.Assign):
+            return self.value(f"{pad}{self.key(s.name)} = ", s.value, s.line, pad, tail)
+        if isinstance(s.value, ast.Record):
+            line = f"{pad}return ({self.args(s.value.fields)}){tail}"
+            if len(line) <= WIDTH or not s.value.fields:
+                return [(s.line, line)]
+            return self.spread(f"{pad}return (", s.value.fields, s.line, pad, ")" + tail)
+        return self.value(f"{pad}return ", s.value, s.line, pad, tail)
+
+    def look_text(self, look):
+        """`@ "Label" #color hide mute`, each part only when there is one."""
+        return " ".join(["@"] + [part for part in (look.label is not None and quote(look.label), self.color(look.color))
+                                 if part] + look.flags)
+
+    def color(self, color):
+        """A frame's or a look's color: `#teal`, `#e73` in .bn; `teal`, `0xe73` in .bny. None for none."""
+        if color is None:
+            return None
+        text = color if isinstance(color, str) else "#" + colors.spell(color)
+        if not self.bny:
+            return text
+        word = text[1:]
+        # No CSS name is made of hex digits alone: `teal` stays a name, `e73` is digits
+        return "0x" + word if colors.HEX.fullmatch(word) else word
+
+    def body_head(self, s, pad):
+        """`name = call(argument, item: value, …) -> {`, one argument per line when too long."""
+        z = s.value
+        if isinstance(z, ast.NamelessGraph):
+            return self.nameless_head(s, pad)
+        arrow = ")" + (":" if self.bny else " -> {")
+        line = f"{pad}{self.key(s.name)} = {self.callee(z)}({self.args(z.args)}{arrow}"
+        if len(line) <= WIDTH or not z.args and not z.settings:
             return [(s.line, line)]
-        return spread(f"{pad}return (", s.value.fields, s.line, pad, ")" + tail)
-    return value(f"{pad}return ", s.value, s.line, pad, tail)
+        return self.call_lines(f"{pad}{self.key(s.name)} = ", z, s.line, pad, arrow)
 
+    def nameless_head(self, s, pad):
+        """`name = graph(x: Float, …) -> Float {`, one input per line when too long."""
+        c = s.value
+        outs = self.signature_outputs(c.outputs, c.single_output)
+        line = f"{pad}{self.key(s.name)} = graph({', '.join(self.param(p) for p in c.params)}) -> {outs}{self.opens}"
+        if len(line) <= WIDTH or not c.params:
+            return [(s.line, line)]
+        lines = [(s.line, f"{pad}{self.key(s.name)} = graph(")]
+        for p in c.params:
+            lines += self.param_lines(p, pad + self.indent, ",")
+        lines[-1] = (lines[-1][0], lines[-1][1][:-1])
+        return lines + [(c.params[-1].line, f"{pad}) -> {outs}{self.opens}")]
 
-def look_text(look):
-    """`@ "Label" #color hide mute`, each part only when there is one."""
-    color = look.color if look.color is None or isinstance(look.color, str) else "#" + colors.spell(look.color)
-    return " ".join(["@"] + [part for part in (look.label is not None and quote(look.label), color) if part]
-                    + look.flags)
+    def signature_outputs(self, outputs, single):
+        return outputs[0].type if single else "(" + ", ".join(self.param(o) for o in outputs) + ")"
 
+    def frame_head(self, f):
+        """`"Title" #color {`, each part only when there is one; `"Title" .. {` for more of a frame.
+        In .bny, `"Title" teal:`, and `"":` for a frame with no title."""
+        color = ".." if f.continued else self.color(f.color)
+        label = quote(f.label) if f.label is not None else '""' if self.bny else None
+        if self.bny:
+            return " ".join(part for part in (label, color) if part) + ":"
+        return "".join(part + " " for part in (label, color) if part) + "{"
 
-def body_head(s, pad):
-    """`name = call(argument, item: value, …) -> {`, one argument per line when too long."""
-    z = s.value
-    if isinstance(z, ast.NamelessGraph):
-        return nameless_head(s, pad)
-    line = f"{pad}{s.name} = {callee(z)}({args(z.args)}) -> {{"
-    if len(line) <= WIDTH or not z.args and not z.settings:
-        return [(s.line, line)]
-    return call_lines(f"{pad}{s.name} = ", z, s.line, pad, ") -> {")
+    def value(self, lead, e, origin, pad, tail=""):
+        """A statement's value after `lead`, `tail` (its look) at the end. A pipe always puts each
+        step on a line of its own; anything else stays on one line while it fits (`layout`)."""
+        if isinstance(e, ast.Pipe):
+            return self.piped(e, lead, pad, tail, origin)
+        return self.layout(e, lead, pad, tail, 0, origin)
 
+    def layout(self, e, lead, pad, tail="", outer=0, origin=0):
+        """`lead`, `e` and `tail` as lines no wider than WIDTH where they can be.
 
-def nameless_head(s, pad):
-    """`name = graph(x: Float, …) -> Float {`, one input per line when too long."""
-    c = s.value
-    outs = signature_outputs(c.outputs, c.single_output)
-    line = f"{pad}{s.name} = graph({', '.join(param(p) for p in c.params)}) -> {outs} {{"
-    if len(line) <= WIDTH or not c.params:
-        return [(s.line, line)]
-    lines = [(s.line, f"{pad}{s.name} = graph(")]
-    for p in c.params:
-        lines += param_lines(p, pad + INDENT, ",")
-    lines[-1] = (lines[-1][0], lines[-1][1][:-1])
-    return lines + [(c.params[-1].line, f"{pad}) -> {outs} {{")]
-
-
-def signature_outputs(outputs, single):
-    return outputs[0].type if single else "(" + ", ".join(param(o) for o in outputs) + ")"
-
-
-def frame_head(f):
-    """`"Title" #color {`, each part only when there is one; `"Title" .. {` for more of a frame."""
-    color = f.color if f.color is None or isinstance(f.color, str) else "#" + colors.spell(f.color)
-    if f.continued:
-        color = ".."
-    return "".join(part + " " for part in (f.label is not None and quote(f.label), color) if part) + "{"
-
-
-def value(lead, e, origin, pad, tail=""):
-    """A statement's value after `lead`, `tail` (its look) at the end. A pipe always puts each
-    step on a line of its own; anything else stays on one line while it fits (`layout`)."""
-    if isinstance(e, ast.Pipe):
-        return piped(e, lead, pad, tail, origin)
-    return layout(e, lead, pad, tail, 0, origin)
-
-
-def layout(e, lead, pad, tail="", outer=0, origin=0):
-    """`lead`, `e` and `tail` as lines no wider than WIDTH where they can be.
-
-    On one line when it fits; else the outermost structure spreads, one item per line one
-    indent further in than `pad` (the indent of the line it starts on), and each of those
-    lines follows the same rule. `outer` is the binding strength around `e`, as in `expr`."""
-    flat = lead + expr(e, outer) + tail
-    if len(flat) <= WIDTH:
+        On one line when it fits; else the outermost structure spreads, one item per line one
+        indent further in than `pad` (the indent of the line it starts on), and each of those
+        lines follows the same rule. `outer` is the binding strength around `e`, as in `expr`."""
+        flat = lead + self.expr(e, outer) + tail
+        if len(flat) <= WIDTH:
+            return [(origin, flat)]
+        if self.parenthesized(e, outer):
+            return self.layout(e, lead + "(", pad, ")" + tail, 0, origin)
+        inner = pad + self.indent
+        if isinstance(e, ast.Call) and (e.args or e.settings):
+            outputs = f" -> {self.signature_outputs(e.outputs, e.single_output)}" if e.outputs is not None else ""
+            lines = self.call_lines(lead, e, origin, pad, ")" + outputs + tail)
+            if len(lines[-1][1]) > WIDTH and e.outputs and not e.single_output:
+                # Declared outputs too long for the closing line: one per line as well
+                lines = self.call_lines(lead, e, origin, pad, ") -> (")
+                for i, o in enumerate(e.outputs):
+                    lines += self.param_lines(o, inner, ")" + tail if i == len(e.outputs) - 1 else ",")
+            return lines
+        if isinstance(e, ast.Tuple) and e.items:
+            lines = [(origin, lead + "(")]
+            for i, item in enumerate(e.items):
+                last = i == len(e.items) - 1
+                close = ("," if len(e.items) == 1 else "") + ")" + tail
+                lines += self.layout(item, inner, inner, close if last else ",", 0, item.line)
+            return lines
+        if isinstance(e, ast.Member):
+            return self.layout(e.target, lead, pad, f".{self.label(e.socket)}{tail}", 9, origin)
+        if isinstance(e, ast.Pipe):
+            return self.piped(e, lead, pad, tail, origin)
+        if isinstance(e, ast.BinOp):
+            return self.chained(e, lead, pad, tail, origin)
+        if isinstance(e, ast.Neg):
+            return self.layout(e.value, lead + "-", pad, tail, 9, origin)
+        if isinstance(e, ast.Not):
+            return self.layout(e.value, lead + "not ", pad, tail, PRECEDENCE["not"], origin)
+        if isinstance(e, ast.Cond):
+            if self.bny:
+                # The value after `lead`, then `if c` and `else b` each on a line of its own
+                lines = self.layout(e.then, lead, inner, "", 1, origin)
+                lines += self.layout(e.cond, f"{inner}if ", inner, "", 1, e.line)
+                return lines + self.layout(e.orelse, f"{inner}else ", inner, tail, 0, e.orelse.line)
+            # The condition after `lead`, then `? a` and `: b` each on a line of its own, like operators
+            lines = self.layout(e.cond, lead, inner, "", 1, origin)
+            lines += self.layout(e.then, f"{inner}? ", inner, "", 1, e.line)
+            return lines + self.layout(e.orelse, f"{inner}: ", inner, tail, 0, e.orelse.line)
         return [(origin, flat)]
-    if parenthesized(e, outer):
-        return layout(e, lead + "(", pad, ")" + tail, 0, origin)
-    inner = pad + INDENT
-    if isinstance(e, ast.Call) and (e.args or e.settings):
-        outputs = f" -> {signature_outputs(e.outputs, e.single_output)}" if e.outputs is not None else ""
-        lines = call_lines(lead, e, origin, pad, ")" + outputs + tail)
-        if len(lines[-1][1]) > WIDTH and e.outputs and not e.single_output:
-            # Declared outputs too long for the closing line: one per line as well
-            lines = call_lines(lead, e, origin, pad, ") -> (")
-            for i, o in enumerate(e.outputs):
-                lines += param_lines(o, inner, ")" + tail if i == len(e.outputs) - 1 else ",")
+
+    def parenthesized(self, e, outer):
+        """Whether `expr(e, outer)` puts `e` in parentheses."""
+        if isinstance(e, ast.Call):
+            return e.outputs is not None and outer >= 9
+        if isinstance(e, ast.Neg):
+            return outer > 8
+        if isinstance(e, ast.Not):
+            return outer > PRECEDENCE["not"]
+        if isinstance(e, ast.BinOp):
+            return PRECEDENCE[e.op] < outer
+        if isinstance(e, ast.Pipe):
+            return PRECEDENCE["|>"] < outer
+        if isinstance(e, ast.Cond):
+            return outer > 0
+        return False
+
+    def piped(self, e, lead, pad, tail, origin):
+        """The head of a pipe after `lead`, then each step on a line of its own, one indent further in;
+        a head too long for its line spreads one indent further in than the steps."""
+        pipes = []
+        while isinstance(e, ast.Pipe):
+            pipes.append(e)
+            e = e.left
+        p = PRECEDENCE["|>"]
+        # A head spread over lines goes one indent further in than the steps, which are not its own
+        lines = self.layout(e, lead, pad + self.indent, "", self.pipe_head(e), origin)
+        for i, step in enumerate(reversed(pipes)):
+            last = i == len(pipes) - 1
+            lines += self.layout(step.call, f"{pad}{self.indent}{self.pipe} ", pad + self.indent, tail if last else "",
+                                 p + 1, step.line)
         return lines
-    if isinstance(e, ast.Tuple) and e.items:
-        lines = [(origin, lead + "(")]
-        for i, item in enumerate(e.items):
-            last = i == len(e.items) - 1
-            close = ("," if len(e.items) == 1 else "") + ")" + tail
-            lines += layout(item, inner, inner, close if last else ",", 0, item.line)
+
+    def pipe_head(self, e):
+        """The binding strength around the value a pipe passes on. Python binds `>>` tighter than a
+        comparison, `not`, `and` and `or`: .bny writes their parentheses, `(a < b) >> f()`, so that
+        none reads it the other way."""
+        if self.bny and isinstance(e, (ast.BinOp, ast.Not)) and self.parenthesized(e, PRECEDENCE["+"]):
+            return PRECEDENCE["+"]
+        return PRECEDENCE["|>"]
+
+    def left_outer(self, e):
+        """The binding strength `expr` prints a BinOp's left operand with."""
+        p = PRECEDENCE[e.op]
+        mixed = isinstance(e.left, ast.BinOp) and e.left.op != e.op and {e.op, e.left.op} & {"⋅", "×", "xor"}
+        return p + 1 if p == PRECEDENCE["=="] or mixed else p
+
+    def chained(self, e, lead, pad, tail, origin):
+        """A chain of operators of one strength: its first operand after `lead`, then each operator
+        with its operand on a line of its own, one indent further in (`+ b`); a first operand too long
+        for its line spreads one indent further in than the operators."""
+        p = PRECEDENCE[e.op]
+        rest = []
+        while True:
+            rest.append(e)
+            if not (isinstance(e.left, ast.BinOp) and PRECEDENCE[e.left.op] == p and self.left_outer(e) == p):
+                break
+            e = e.left
+        lines = self.layout(e.left, lead, pad + self.indent, "", self.left_outer(e), origin)
+        for i, op in enumerate(reversed(rest)):
+            last = i == len(rest) - 1
+            lines += self.layout(op.right, f"{pad}{self.indent}{op.op} ", pad + self.indent, tail if last else "", p + 1, op.line)
         return lines
-    if isinstance(e, ast.Member):
-        return layout(e.target, lead, pad, f".{label(e.socket)}{tail}", 9, origin)
-    if isinstance(e, ast.Pipe):
-        return piped(e, lead, pad, tail, origin)
-    if isinstance(e, ast.BinOp):
-        return chained(e, lead, pad, tail, origin)
-    if isinstance(e, ast.Neg):
-        return layout(e.value, lead + "-", pad, tail, 9, origin)
-    if isinstance(e, ast.Not):
-        return layout(e.value, lead + "not ", pad, tail, PRECEDENCE["not"], origin)
-    if isinstance(e, ast.Cond):
-        # The condition after `lead`, then `? a` and `: b` each on a line of its own, like operators
-        lines = layout(e.cond, lead, inner, "", 1, origin)
-        lines += layout(e.then, f"{inner}? ", inner, "", 1, e.line)
-        return lines + layout(e.orelse, f"{inner}: ", inner, tail, 0, e.orelse.line)
-    return [(origin, flat)]
+
+    def spread(self, head, items, origin, pad, close=")", item=None):
+        """`head` then one argument (or what `item` lays out) per line one indent further in, the
+        last one ending with `close`."""
+        inner = pad + self.indent
+        lines = [(origin, head)]
+        for i, a in enumerate(items):
+            lines += (item or self.argument)(a, inner, close if i == len(items) - 1 else ",")
+        return lines
+
+    def argument(self, a, pad, tail):
+        """An argument on a line of its own at `pad`, laid out like any value."""
+        if a.name is None:
+            return self.layout(a.value, pad, pad, tail, 0, a.line)
+        options = (f" as {a.alias}" if a.alias else "") + (f"({self.args(a.options)})" if a.options else "")
+        typed = f"{a.type.type} = " if a.type is not None else ""
+        lead = f"{pad}{self.label(a.name)}{options}: {typed}"
+        if len(lead + self.expr(a.value) + tail) > WIDTH and a.options:
+            # Options first, one per line; the value after them, laid out from the line they end on
+            alias = f" as {a.alias}" if a.alias else ""
+            lines = self.spread(f"{pad}{self.label(a.name)}{alias}(", a.options, a.line, pad, f"): {typed}")
+            origin, last = lines.pop()
+            return lines + self.layout(a.value, last, pad + self.indent, tail, 0, origin)
+        return self.layout(a.value, lead, pad, tail, 0, a.line)
+
+    def args(self, items):
+        return ", ".join(self.arg(a) for a in items)
+
+    def arg(self, a):
+        if a.name is None:
+            return self.expr(a.value)
+        options = (f" as {a.alias}" if a.alias else "") + (f"({self.args(a.options)})" if a.options else "")
+        if a.type is not None:
+            return f"{self.label(a.name)}{options}: {a.type.type} = {self.expr(a.value)}"
+        return f"{self.label(a.name)}{options}: {self.expr(a.value)}"
+
+    def expr(self, e, outer=0):
+        if isinstance(e, ast.Number):
+            return str(int(e.value)) if e.is_int else repr(float(e.value))
+        if isinstance(e, ast.String):
+            return quote(e.value)
+        if isinstance(e, ast.Bool):
+            return ("True" if e.value else "False") if self.bny else ("true" if e.value else "false")
+        if isinstance(e, ast.Tuple):
+            # One item takes a comma, else it reads as the item alone: `(LEFT,)`
+            return "(" + ", ".join(self.expr(i) for i in e.items) + ("," if len(e.items) == 1 else "") + ")"
+        if isinstance(e, ast.Ref):
+            return self.key(e.name)
+        if isinstance(e, ast.Member):
+            return f"{self.expr(e.target, 9)}.{self.label(e.socket)}"
+        if isinstance(e, ast.Call):
+            if e.outputs is None:
+                return f"{self.callee(e)}({self.args(e.args)})"
+            text = f"{self.callee(e)}({self.args(e.args)}) -> {self.signature_outputs(e.outputs, e.single_output)}"
+            # Declared outputs end a call: picking one of them takes parentheses
+            return f"({text})" if outer >= 9 else text
+        if isinstance(e, ast.Neg):
+            text = "-" + self.expr(e.value, 9)
+            return f"({text})" if outer > 8 else text
+        if isinstance(e, ast.Not):
+            text = "not " + self.expr(e.value, PRECEDENCE["not"])
+            return f"({text})" if outer > PRECEDENCE["not"] else text
+        if isinstance(e, ast.Cond):
+            # A ternary as condition or as the first branch takes parentheses; as the last one it chains
+            if self.bny:
+                text = f"{self.expr(e.then, 1)} if {self.expr(e.cond, 1)} else {self.expr(e.orelse)}"
+            else:
+                text = f"{self.expr(e.cond, 1)} ? {self.expr(e.then, 1)} : {self.expr(e.orelse)}"
+            return f"({text})" if outer > 0 else text
+        if isinstance(e, (ast.BinOp, ast.Pipe)):
+            op = e.op if isinstance(e, ast.BinOp) else "|>"
+            p = PRECEDENCE[op]
+            right = e.right if isinstance(e, ast.BinOp) else e.call
+            # Comparisons do not chain: a comparison on the left takes parentheses. Neither do
+            # `⋅ ×` beside `* /` nor `xor` beside `or`, which would be hard to read: `(n ⋅ u) * 2.0`
+            mixed = isinstance(e.left, ast.BinOp) and e.left.op != op and {op, e.left.op} & {"⋅", "×", "xor"}
+            if isinstance(e, ast.Pipe):
+                left = self.expr(e.left, self.pipe_head(e.left))
+            else:
+                left = self.expr(e.left, p + 1 if p == PRECEDENCE["=="] or mixed else p)
+            text = f"{left} {self.pipe if op == '|>' else op} {self.expr(right, p + 1)}"
+            return f"({text})" if p < outer else text
+        raise TypeError(e)
 
 
-def parenthesized(e, outer):
-    """Whether `expr(e, outer)` puts `e` in parentheses."""
-    if isinstance(e, ast.Call):
-        return e.outputs is not None and outer >= 9
-    if isinstance(e, ast.Neg):
-        return outer > 8
-    if isinstance(e, ast.Not):
-        return outer > PRECEDENCE["not"]
-    if isinstance(e, ast.BinOp):
-        return PRECEDENCE[e.op] < outer
-    if isinstance(e, ast.Pipe):
-        return PRECEDENCE["|>"] < outer
-    if isinstance(e, ast.Cond):
-        return outer > 0
-    return False
+BN = Printer()
+BNY = Printer("bny")
+PRINTERS = {"bn": BN, "bny": BNY}
 
 
-def piped(e, lead, pad, tail, origin):
-    """The head of a pipe after `lead`, then each step on a line of its own, one indent further in;
-    a head too long for its line spreads one indent further in than the steps."""
-    pipes = []
-    while isinstance(e, ast.Pipe):
-        pipes.append(e)
-        e = e.left
-    p = PRECEDENCE["|>"]
-    # A head spread over lines goes one indent further in than the steps, which are not its own
-    lines = layout(e, lead, pad + INDENT, "", p, origin)
-    for i, step in enumerate(reversed(pipes)):
-        last = i == len(pipes) - 1
-        lines += layout(step.call, f"{pad}{INDENT}|> ", pad + INDENT, tail if last else "", p + 1, step.line)
-    return lines
+def to_source(file, syntax="bn"):
+    """The text of a tree: a .bn, or a .bny with `syntax="bny"`."""
+    return PRINTERS[syntax].to_source(file)
 
 
-def left_outer(e):
-    """The binding strength `expr` prints a BinOp's left operand with."""
-    p = PRECEDENCE[e.op]
-    mixed = isinstance(e.left, ast.BinOp) and e.left.op != e.op and {e.op, e.left.op} & {"⋅", "×", "xor"}
-    return p + 1 if p == PRECEDENCE["=="] or mixed else p
-
-
-def chained(e, lead, pad, tail, origin):
-    """A chain of operators of one strength: its first operand after `lead`, then each operator
-    with its operand on a line of its own, one indent further in (`+ b`); a first operand too long
-    for its line spreads one indent further in than the operators."""
-    p = PRECEDENCE[e.op]
-    rest = []
-    while True:
-        rest.append(e)
-        if not (isinstance(e.left, ast.BinOp) and PRECEDENCE[e.left.op] == p and left_outer(e) == p):
-            break
-        e = e.left
-    lines = layout(e.left, lead, pad + INDENT, "", left_outer(e), origin)
-    for i, op in enumerate(reversed(rest)):
-        last = i == len(rest) - 1
-        lines += layout(op.right, f"{pad}{INDENT}{op.op} ", pad + INDENT, tail if last else "", p + 1, op.line)
-    return lines
-
-
-def spread(head, items, origin, pad, close=")", item=None):
-    """`head` then one argument (or what `item` lays out) per line one indent further in, the
-    last one ending with `close`."""
-    inner = pad + INDENT
-    lines = [(origin, head)]
-    for i, a in enumerate(items):
-        lines += (item or argument)(a, inner, close if i == len(items) - 1 else ",")
-    return lines
-
-
-def argument(a, pad, tail):
-    """An argument on a line of its own at `pad`, laid out like any value."""
-    if a.name is None:
-        return layout(a.value, pad, pad, tail, 0, a.line)
-    options = (f" as {a.alias}" if a.alias else "") + (f"({args(a.options)})" if a.options else "")
-    typed = f"{a.type.type} = " if a.type is not None else ""
-    lead = f"{pad}{label(a.name)}{options}: {typed}"
-    if len(lead + expr(a.value) + tail) > WIDTH and a.options:
-        # Options first, one per line; the value after them, laid out from the line they end on
-        alias = f" as {a.alias}" if a.alias else ""
-        lines = spread(f"{pad}{label(a.name)}{alias}(", a.options, a.line, pad, f"): {typed}")
-        origin, last = lines.pop()
-        return lines + layout(a.value, last, pad + INDENT, tail, 0, origin)
-    return layout(a.value, lead, pad, tail, 0, a.line)
-
-
-def args(items):
-    return ", ".join(arg(a) for a in items)
-
-
-def arg(a):
-    if a.name is None:
-        return expr(a.value)
-    options = (f" as {a.alias}" if a.alias else "") + (f"({args(a.options)})" if a.options else "")
-    if a.type is not None:
-        return f"{label(a.name)}{options}: {a.type.type} = {expr(a.value)}"
-    return f"{label(a.name)}{options}: {expr(a.value)}"
-
-
-def expr(e, outer=0):
-    if isinstance(e, ast.Number):
-        return str(int(e.value)) if e.is_int else repr(float(e.value))
-    if isinstance(e, ast.String):
-        return quote(e.value)
-    if isinstance(e, ast.Bool):
-        return "true" if e.value else "false"
-    if isinstance(e, ast.Tuple):
-        # One item takes a comma, else it reads as the item alone: `(LEFT,)`
-        return "(" + ", ".join(expr(i) for i in e.items) + ("," if len(e.items) == 1 else "") + ")"
-    if isinstance(e, ast.Ref):
-        return e.name
-    if isinstance(e, ast.Member):
-        return f"{expr(e.target, 9)}.{label(e.socket)}"
-    if isinstance(e, ast.Call):
-        if e.outputs is None:
-            return f"{callee(e)}({args(e.args)})"
-        text = f"{callee(e)}({args(e.args)}) -> {signature_outputs(e.outputs, e.single_output)}"
-        # Declared outputs end a call: picking one of them takes parentheses
-        return f"({text})" if outer >= 9 else text
-    if isinstance(e, ast.Neg):
-        text = "-" + expr(e.value, 9)
-        return f"({text})" if outer > 8 else text
-    if isinstance(e, ast.Not):
-        text = "not " + expr(e.value, PRECEDENCE["not"])
-        return f"({text})" if outer > PRECEDENCE["not"] else text
-    if isinstance(e, ast.Cond):
-        # A ternary as condition or as the first branch takes parentheses; as the last one it chains
-        text = f"{expr(e.cond, 1)} ? {expr(e.then, 1)} : {expr(e.orelse)}"
-        return f"({text})" if outer > 0 else text
-    if isinstance(e, (ast.BinOp, ast.Pipe)):
-        op = e.op if isinstance(e, ast.BinOp) else "|>"
-        p = PRECEDENCE[op]
-        right = e.right if isinstance(e, ast.BinOp) else e.call
-        # Comparisons do not chain: a comparison on the left takes parentheses. Neither do
-        # `⋅ ×` beside `* /` nor `xor` beside `or`, which would be hard to read: `(n ⋅ u) * 2.0`
-        mixed = isinstance(e.left, ast.BinOp) and e.left.op != op and {op, e.left.op} & {"⋅", "×", "xor"}
-        left = expr(e.left, p + 1 if p == PRECEDENCE["=="] or mixed else p)
-        text = f"{left} {op} {expr(right, p + 1)}"
-        return f"({text})" if p < outer else text
-    raise TypeError(e)
+# The .bn spellings, for those who write a piece of a .bn text
+expr = BN.expr
+call_name = BN.call_name

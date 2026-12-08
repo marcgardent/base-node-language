@@ -24,7 +24,10 @@ base-node fmt file.bn
 base-node fmt --check file.bn
 base-node parse file.bn
 base-node ast file.bn
+base-node convert file.bn    # file.bny beside it; a .bny gives its .bn
 ```
+
+Each command reads a `.bny`, Base Node's Pythonic spelling, as it reads a `.bn`.
 
 A host library installed adds its commands: its distribution declares a module with
 `extend(subparsers, commands)` as an entry point of the group `base_node.cli`.
@@ -36,6 +39,8 @@ import base_node as bn  # the core: the text, knowing no destination
 
 ast = bn.parse(source)
 formatted = bn.format_source(source)
+tree = bn.parse(source, "f.bny", "bny")       # .bny: the same tree
+bny = bn.format_source(source, to="bny")      # and back with syntax="bny", to="bn"
 ```
 
 The language is described in the repository: <https://github.com/marcgardent/base-node-language>.
