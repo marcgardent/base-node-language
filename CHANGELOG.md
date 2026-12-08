@@ -5,22 +5,6 @@ What changed for a user of the Base Node language and its core, by version. The 
 [Semantic Versioning](https://semver.org/) as [`spec/versioning.md`](spec/versioning.md) says.
 Versions below 1.0.0 are pre-releases: the text format can change between them.
 
-## [Unreleased]
-
-### Language
-
-- Added: `.pybn`, a second syntax of the same syntax tree: Python's, read and never run
-  ([`docs/proposals/pybn.md`](docs/proposals/pybn.md)). A `.bn` text and its `.pybn` convert both
-  ways, comments kept; the limits of the reference apply to both. `.bn` does not change.
-
-### Core
-
-- Added: in Python, `base_node.pybn` (`parse_pybn`, `to_pybn`, `bn_to_pybn`, `pybn_to_bn`) and the
-  command `base-node convert`; `base-node parse` and `base-node ast` read a `.pybn` file too.
-- Added: in Rust, the module `pybn` with the same functions and `looks_like_pybn`, and `tokenize_pybn`, which gives the tokens of a `.pybn` text as `tokenize` gives those of `.bn` (to highlight it), `wasm32`-compatible.
-  Both write the same text and give the same errors.
-- Added: `conformance/*.pybn`, the twin of each conformance text.
-
 ## [1.0.0] - 2026-11-23
 
 ### Language
