@@ -1,17 +1,39 @@
-# `.bn` and `.pybn` side by side
+# Study: `.pybn`, Base Node in Python's syntax — a dead end
 
-`.bn` is the reference syntax of Base Node. `.pybn` writes the same syntax tree in Python's
-grammar, for those who come from Python: an IDE, a language model, a script. Both convert into each
-other with nothing lost: comments, names and layout come back. What is lost is readability.
+**State:** closed, 2026-12-08. Not kept: the author refuses to carry a second syntax. The work is
+kept on the branch `claude/pybn-complete` of this repository; nothing of it goes further.
+
+## The question
+
+Python is what Blender users, IDEs and language models already write. Could Base Node take
+Python's *syntax* without Python's *execution*: a `.pybn` text that every Python tool accepts, but
+that a reader turns into the very syntax tree of a `.bn`, never run?
+
+## What was built
+
+A reader and a printer, in Python and in Rust (wasm included), giving the same text and the same
+errors: about 6,400 lines of code, plus tests and a `.pybn` twin of each conformance text. Every
+`.bn` tree has its `.pybn` and comes back from it unchanged: 1,130 files of the corpus, examples
+and standard library round trip, comments and layout included. Technically, it works.
+
+## Why it is not kept
+
 Python has no block expression, no annotation after a value, no pipe of its own and no type
-arguments, so each of these becomes a helper of the `bn` toolbox (`bn.frame`, `bn.look`,
-`bn.typed`…), a decorator or a quoted string.
+arguments. Each of these becomes a helper of a `bn` toolbox (`bn.frame`, `bn.look`, `bn.typed`,
+`bn.declare`, `bn.item`, `bn.use`…), a decorator, a `with`, or a quoted string. The sections below
+show it form by form: the `.pybn` is always longer and reads as plumbing, the meaning of the graph
+hidden behind the helpers. And the cost does not stop at the code: every change to the grammar
+would need a `.pybn` form too, in two languages, for ever.
+
+A bridge that degrades every form is not worth a second language. If Base Node is to feel closer
+to Python, it should be in `.bn` itself, with no compromise on what `.bn` says well: a possible
+next study, not started.
+
+## Side by side
 
 Each section shows a short graph, taken from or modelled on the corpus, as `.bn` then as the
-`.pybn` the core prints, and says what the reader loses. The mapping itself is in
-[`proposals/pybn.md`](proposals/pybn.md).
-
-Every pair is what the core prints, both ways: the Python and the Rust tests check it.
+`.pybn` the branch prints, and says what the reader loses. Every pair is what the core prints,
+both ways: the Python and the Rust tests of the branch check it.
 
 ## A graph and its inputs
 

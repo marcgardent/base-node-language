@@ -305,9 +305,9 @@ def test_the_command_line_converts_both_ways(tmp_path, capsys):
 
 
 def comparison_pairs():
-    """The (.bn, .pybn) pairs of docs/pybn-compared.md, in order."""
+    """The (.bn, .pybn) pairs of docs/studies/pybn.md, in order."""
     import re
-    text = (ROOT / "docs" / "pybn-compared.md").read_text(encoding="utf-8")
+    text = (ROOT / "docs" / "studies" / "pybn.md").read_text(encoding="utf-8")
     return re.findall(r"```bn\n(.*?)```\n\n```python\n(.*?)```", text, re.S)
 
 

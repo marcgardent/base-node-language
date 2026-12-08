@@ -17,7 +17,7 @@ Versions below 1.0.0 are pre-releases: the text format can change between them.
   one line; a look on a return is `return bn.look(value, "Label")`; a graph of a module by a name
   that is no Python name is `getattr(m, "a b")(…)`; panels take `at=`, their rank, when their
   inputs do not place them.
-- Added: [`docs/pybn-compared.md`](docs/pybn-compared.md), `.bn` and `.pybn` side by side, form by
+- Added: [`docs/studies/pybn.md`](docs/studies/pybn.md), `.bn` and `.pybn` side by side, form by
   form, and what `.pybn` loses: `.bn` stays the reference, `.pybn` is a bridge from Python.
 
 ### Core

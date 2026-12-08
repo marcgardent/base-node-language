@@ -477,10 +477,10 @@ fn a_socket_named_by_a_keyword_takes_a_trailing_underscore() {
     );
 }
 
-/// The (.bn, .pybn) pairs of docs/pybn-compared.md, as the core prints them both ways
+/// The (.bn, .pybn) pairs of docs/studies/pybn.md, as the core prints them both ways
 #[test]
 fn the_comparison_shows_what_the_core_prints() {
-    let text = fs::read_to_string("../docs/pybn-compared.md").unwrap();
+    let text = fs::read_to_string("../docs/studies/pybn.md").unwrap();
     let mut pairs = 0;
     for chunk in text.split("```bn\n").skip(1) {
         let (bn, rest) = chunk.split_once("```\n\n```python\n").unwrap();

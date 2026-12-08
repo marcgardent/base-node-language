@@ -19,7 +19,7 @@ geometry graph relief(geometry: Geometry, height: Float = 0.4 in 0.0..2.0) -> Ge
 
 The same tree has a second syntax, `.pybn`: Python's, read and never run. The core converts
 between the two, comments kept ([proposal](docs/proposals/pybn.md),
-[side by side](docs/pybn-compared.md)):
+[side by side](docs/studies/pybn.md)):
 
 ```python
 from math import bump

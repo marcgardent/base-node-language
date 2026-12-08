@@ -1,6 +1,7 @@
 # `.pybn`: Base Node in Python's syntax, read and never run — proposal
 
-**State:** third version, 2026-12-07. Marc accepted the principle (one syntax tree, several
+**State:** rejected, 2026-12-08: the author does not keep a second syntax; see the study
+[`../studies/pybn.md`](../studies/pybn.md). Before that, third version, 2026-12-07. Marc accepted the principle (one syntax tree, several
 syntaxes, as .NET has C# and VB). The reader and the printer are written in Python
 (`python/base_node/pybn.py`) and in Rust (`rust/src/pybn/`), and `base-node convert` converts a
 file. The `.bn` language and its parser do not change; `conformance/` gains a `.pybn` twin of each
@@ -8,7 +9,7 @@ file. The `.bn` language and its parser do not change; `conformance/` gains a `.
 
 **Role.** `.bn` stays the reference, the syntax the documentation and the examples are written in.
 `.pybn` is a bridge for those who come from Python (an IDE, a language model, a script): every
-tree, both ways, but less readable. [`../pybn-compared.md`](../pybn-compared.md) shows the two
+tree, both ways, but less readable. [`../studies/pybn.md`](../studies/pybn.md) shows the two
 side by side, form by form, and what `.pybn` loses (2026-12-08, Marc).
 
 **Question.** Python is what Blender users and language models already write. Can Base Node take
