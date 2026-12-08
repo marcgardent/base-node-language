@@ -228,6 +228,8 @@ pub fn format_source_with(
 
     let mut own = Vec::new();
     let mut trailing: HashMap<usize, Vec<String>> = HashMap::new();
+    // A .bny writes no closing brace: a comment after one ends the block it closed, on a line of its own
+    let mut closing: HashMap<usize, Vec<String>> = HashMap::new();
     let code = |t: &Option<String>| t.as_ref().is_some_and(|t| !t.is_empty());
 
     let uses_end = file.graphs.first().map_or(rows.len() + 1, |g| g.line);
@@ -251,6 +253,16 @@ pub fn format_source_with(
                 .map(|u| u.line)
                 .filter(|&l| l <= c.line && c.line < uses_end)
                 .max();
+            let ended = printed
+                .iter()
+                .enumerate()
+                .filter(|(_, (o, t, _))| *o == c.line && t.is_none())
+                .map(|(k, _)| k)
+                .next_back();
+            if let (Some(k), None) = (ended, on) {
+                closing.entry(k).or_default().push(text);
+                continue;
+            }
             let at = if let Some(k) = on {
                 k
             } else if let Some(l) = within {
@@ -297,6 +309,9 @@ pub fn format_source_with(
             };
             emit(*line, format!("{}{}", pad, comment), true, None);
             j += 1;
+        }
+        for comment in closing.get(&k).into_iter().flatten() {
+            emit(origin, format!("{}{}", ends[&k], comment), false, None);
         }
         let Some(text) = text else { continue };
         let line_text = if let Some(tr) = trailing.get(&k) {

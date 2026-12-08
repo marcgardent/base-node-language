@@ -110,3 +110,14 @@ fn test_syntax_of() {
     assert_eq!(Syntax::of("a/b.bny"), Syntax::Bny);
     assert_eq!(Syntax::of("a/b.bn"), Syntax::Bn);
 }
+
+#[test]
+fn test_a_comment_after_a_brace_ends_its_block() {
+    let bn = "geometry graph g(x: Float) -> Float {\n  \"Block\" #teal {\n    k = x * 2.0\n    // end of the frame\n  }  // after its brace\n  r = repeat(3, g: x) -> {\n    return (g: g)\n  }  // zone\n  return k  // ret\n}  // graph end\n";
+    let text = bn_to_bny(bn, "g.bn");
+    assert_eq!(
+        text,
+        "geometry graph g(x: Float) -> Float:\n    \"Block\" teal:\n        k = x * 2.0\n        # end of the frame\n        # after its brace\n    r = repeat(3, g: x):\n        return (g: g)\n        # zone\n    return k  # ret\n    # graph end\n"
+    );
+    assert_eq!(bny(&text, "g.bny"), text);
+}

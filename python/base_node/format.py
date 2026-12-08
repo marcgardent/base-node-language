@@ -93,6 +93,8 @@ def _format(source, filename, edit, syntax, to):
         close(g.end, "")
 
     own, trailing = [], {}
+    # A .bny writes no closing brace: a comment after one ends the block it closed, on a line of its own
+    closing = {}
     uses_end = file.graphs[0].line if file.graphs else len(rows) + 1
     for c in comments:
         text = c.text.rstrip()
@@ -103,6 +105,10 @@ def _format(source, filename, edit, syntax, to):
             # (its own line first: sorted uses are printed out of order)
             on = [k for k, (o, t, _s) in enumerate(printed) if o == c.line and t]
             within = [u.line for u in file.uses if u.line <= c.line < uses_end]
+            ended = [k for k, (o, t, _s) in enumerate(printed) if o == c.line and t is None]
+            if ended and not on:
+                closing.setdefault(max(ended), []).append(text)
+                continue
             if on:
                 at = max(on)
             elif within:
@@ -132,6 +138,8 @@ def _format(source, filename, edit, syntax, to):
             line, comment = own[j]
             emit(line, (ends[k] if text is None else indent(text, printer.indent)) + comment, True)
             j += 1
+        for comment in closing.get(k, []):
+            emit(origin, ends[k] + comment, False)
         if text is not None:
             emit(origin, "  ".join([text] + trailing.get(k, [])), starts, gap.get(k))
     for line, comment in own[j:]:

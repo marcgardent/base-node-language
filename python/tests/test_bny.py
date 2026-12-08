@@ -115,3 +115,25 @@ def test_the_printer_keeps_its_functions_of_1_0():
     assert printer.INDENT == "  "
     assert printer.expr(parse("geometry graph g(x: Float) -> Float {\n  return x ? 1.0 : 2.0\n}\n")
                         .graphs[0].body[0].value, 0) == "x ? 1.0 : 2.0"
+
+
+BRACE_COMMENTS = """geometry graph g(x: Float) -> Float {
+  "Block" #teal {
+    k = x * 2.0
+    // end of the frame
+  }  // after its brace
+  r = repeat(3, g: x) -> {
+    return (g: g)
+  }  // zone
+  return k  // ret
+}  // graph end
+"""
+
+
+def test_a_comment_after_a_brace_ends_its_block():
+    """A .bny has no closing brace: the comment after one is the last line of the block it closed."""
+    bny = format_source(BRACE_COMMENTS, "g.bn", to="bny")
+    assert bny == ('geometry graph g(x: Float) -> Float:\n    "Block" teal:\n        k = x * 2.0\n'
+                   "        # end of the frame\n        # after its brace\n    r = repeat(3, g: x):\n"
+                   "        return (g: g)\n        # zone\n    return k  # ret\n    # graph end\n")
+    assert format_source(bny, "g.bny", syntax="bny") == bny
