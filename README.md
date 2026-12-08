@@ -17,20 +17,6 @@ geometry graph relief(geometry: Geometry, height: Float = 0.4 in 0.0..2.0) -> Ge
 }
 ```
 
-The same tree has a second syntax, `.pybn`: Python's, read and never run. The core converts
-between the two, comments kept ([proposal](docs/proposals/pybn.md)):
-
-```python
-from math import bump
-
-
-@geometry
-def relief(geometry: Geometry, height: Float[0.0:2.0] = 0.4) -> Geometry:
-    """Displaces vertices along Z using a radial bump"""
-    h = bump(length(Position()) / 3.0, 0.5, 0.2) * height
-    return SetPosition(geometry, offset=CombineXYZ(z=h))
-```
-
 To the core, `geometry`, `SetPosition` and `Geometry` are names. They mean something to a host:
 [Base Node for Blender](https://github.com/marcgardent/base-node-for-blender), the host of Blender's
 node trees, gives them Blender's nodes (site: https://blender.basenode.ludopant.com/).
@@ -39,9 +25,9 @@ node trees, gives them Blender's nodes (site: https://blender.basenode.ludopant.
 
 | Path | Holds |
 |---|---|
-| [`python/`](python/) | The Python package `base-node`: `base_node` (lexer, parser, printer, formatter, head of a file, `pybn`: the `.pybn` reader and printer), `base_node_cli` (the `base-node` command line) |
-| [`rust/`](rust/) | The crate `base-node`, `wasm32`-compatible: the same parser, printer and formatter, and `pybn` |
-| [`conformance/`](conformance/) | `.bn` cases and their expected syntax trees, and the `.pybn` twin of each `.bn`, read by the Python and the Rust tests |
+| [`python/`](python/) | The Python package `base-node`: `base_node` (lexer, parser, printer, formatter, head of a file), `base_node_cli` (the `base-node` command line) |
+| [`rust/`](rust/) | The crate `base-node`, `wasm32`-compatible: the same parser, printer and formatter |
+| [`conformance/`](conformance/) | `.bn` cases and their expected syntax trees, read by the Python and the Rust tests |
 | [`spec/`](spec/) | The language: [`reference.md`](spec/reference.md), [`versioning.md`](spec/versioning.md) |
 | [`editors/`](editors/) | [`textmate/`](editors/textmate/): the TextMate grammar of `.bn`, for GitHub, VS Code and other highlighters |
 | [`tools/`](tools/) | `bump.py` (writes the version everywhere it is written), `identifiers.py` (the characters of an identifier, from Unicode), `textmate.py` (the TextMate grammar) |
@@ -84,10 +70,6 @@ import base_node as bn
 ast = bn.parse(source)                  # raises bn.BnError, its .diagnostics at their line and column
 formatted = bn.format_source(source)    # the canonical layout, comments kept
 head = bn.header(source)                # @module, @version, @edition, @target, @title, @author, @license
-
-from base_node.pybn import bn_to_pybn, parse_pybn, pybn_to_bn
-py = bn_to_pybn(source)                 # the .pybn text, comments kept
-tree = parse_pybn(py)                   # the same syntax tree as parse(source)
 ```
 
 ```bash
@@ -95,7 +77,6 @@ base-node fmt file.bn
 base-node fmt --check file.bn
 base-node parse file.bn
 base-node ast file.bn
-base-node convert file.bn               # prints the .pybn; a .pybn file prints as .bn
 base-node --version
 ```
 
@@ -111,12 +92,10 @@ base-node = { git = "https://github.com/marcgardent/base-node-language.git", bra
 ```
 
 ```rust
-use base_node::{bn_to_pybn, format_source, parse, parse_pybn, pybn_to_bn};
+use base_node::{format_source, parse};
 
 let file = parse(src, "example.bn")?;
 let formatted = format_source(src, "example.bn")?;
-let py = bn_to_pybn(src, "example.bn")?;        // and back: pybn_to_bn(&py, "example.pybn")
-let same = parse_pybn(&py, "example.pybn")?;
 ```
 
 ## A host
@@ -152,8 +131,7 @@ this repository as a git submodule.
 its expected syntax tree (`<name>.json`); the `*-cases.json` files hold texts, each with how it prints
 back or the error that refuses it, at its line and column. The Python tests
 (`python/tests/test_conformance.py`) and the Rust tests (`rust/tests/conformance.rs`) read the same
-files: both implementations agree on every case. Each `.bn` there has its `.pybn` twin, which both
-printers write and both readers read into the `.bn`'s tree.
+files: both implementations agree on every case.
 
 ## License
 

@@ -4,9 +4,6 @@ The commands of the language:
   base-node fmt [--check] <files.bn>
   base-node parse <files.bn>
   base-node ast <file.bn>
-  base-node convert <file.bn | file.pybn> [-o <out>]
-
-`parse` and `ast` read a `.pybn` file too, by its extension.
 
 A host library adds its own commands, and options to these: it is a module with
 `extend(subparsers, commands)`, declared by its distribution as an entry point of the group
@@ -24,7 +21,6 @@ from pathlib import Path
 from typing import Any
 
 from base_node import EDITION, BnError, __version__, format_source, parse
-from base_node.pybn import bn_to_pybn, parse_pybn, pybn_to_bn
 
 # The entry points of the host libraries installed: each names a module with
 # extend(subparsers, commands), `commands` the parsers of the commands above by name
@@ -83,30 +79,6 @@ def cmd_fmt(args: argparse.Namespace) -> int:
     return exit_code
 
 
-def read(content: str, p: Path):
-    """The syntax tree of a text: `.pybn` by its extension, else `.bn`."""
-    return parse_pybn(content, p.name) if p.suffix == ".pybn" else parse(content, p.name)
-
-
-def cmd_convert(args: argparse.Namespace) -> int:
-    """A `.bn` text as `.pybn`, or a `.pybn` text as `.bn`, its comments kept."""
-    p = Path(args.file)
-    if not p.is_file():
-        print(f"Error: file not found '{args.file}'", file=sys.stderr)
-        return 1
-    try:
-        content = p.read_text(encoding="utf-8")
-        text = pybn_to_bn(content, p.name) if p.suffix == ".pybn" else bn_to_pybn(content, p.name)
-    except BnError as err:
-        print(f"Syntax error in '{args.file}':\n{err}", file=sys.stderr)
-        return 1
-    if args.output:
-        Path(args.output).write_text(text, encoding="utf-8")
-    else:
-        sys.stdout.write(text)
-    return 0
-
-
 def cmd_parse(args: argparse.Namespace) -> int:
     """Parse .bn files syntax."""
     exit_code = 0
@@ -118,7 +90,7 @@ def cmd_parse(args: argparse.Namespace) -> int:
             continue
         try:
             content = p.read_text(encoding="utf-8")
-            file_ast = read(content, p)
+            file_ast = parse(content, p.name)
             count = len(file_ast.graphs)
             print(f"Valid syntax: {path_str} ({count} graph{'s' if count > 1 else ''})")
         except BnError as err:
@@ -138,7 +110,7 @@ def cmd_ast(args: argparse.Namespace) -> int:
         return 1
     try:
         content = p.read_text(encoding="utf-8")
-        file_ast = read(content, p)
+        file_ast = parse(content, p.name)
         data = _serialize_ast(file_ast)
         print(json.dumps(data, indent=2, ensure_ascii=False))
         return 0
@@ -187,13 +159,7 @@ def main(argv: list[str] | None = None, plugins: list | None = None) -> int:
     parser_ast.add_argument("file", help=".bn file to export")
     parser_ast.set_defaults(func=cmd_ast)
 
-    # convert
-    parser_convert = subparsers.add_parser("convert", help="Write a .bn file as .pybn, or a .pybn file as .bn")
-    parser_convert.add_argument("file", help=".bn or .pybn file to convert")
-    parser_convert.add_argument("-o", "--output", help="the file to write, instead of the standard output")
-    parser_convert.set_defaults(func=cmd_convert)
-
-    commands = {"fmt": parser_fmt, "parse": parser_parse, "ast": parser_ast, "convert": parser_convert}
+    commands = {"fmt": parser_fmt, "parse": parser_parse, "ast": parser_ast}
     for plugin in installed_plugins() if plugins is None else plugins:
         plugin.extend(subparsers, commands)
 

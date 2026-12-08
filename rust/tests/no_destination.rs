@@ -31,24 +31,14 @@ fn named(file: &str, text: &str) -> Vec<String> {
         .collect()
 }
 
-/// The files of a folder and of the folders in it
-fn files(dir: &Path) -> Vec<std::path::PathBuf> {
-    let mut out = Vec::new();
-    for e in fs::read_dir(dir).unwrap().flatten() {
-        let path = e.path();
-        if path.is_dir() {
-            out.extend(files(&path));
-        } else {
-            out.push(path);
-        }
-    }
-    out
-}
-
 #[test]
 fn the_core_knows_no_destination() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut sources = files(&root.join("src"));
+    let mut sources: Vec<_> = fs::read_dir(root.join("src"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
     sources.sort();
     assert!(
         sources
@@ -86,7 +76,12 @@ fn plugin_files(root: &Path) -> Vec<String> {
     let folder = concat!("plugins", "/");
     let mut paths = vec![root.join("Cargo.toml")];
     for dir in ["src", "tests"] {
-        paths.extend(files(&root.join(dir)));
+        paths.extend(
+            fs::read_dir(root.join(dir))
+                .unwrap()
+                .flatten()
+                .map(|e| e.path()),
+        );
     }
     paths.sort();
     let mut found = Vec::new();
