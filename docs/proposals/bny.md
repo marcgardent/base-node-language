@@ -114,7 +114,7 @@ Trimmed from `sdf_collision.bn` (Cartesian Caramel's Everyday Nodes, CC0), where
 opened twice. Plus a frame with no title and a note, the two other frame forms.
 
 ```bn
-geometry graph "SDF Collision"(geometry: Geometry, Normal: Vector, Friction: Float = 0.5) -> Geometry {
+geometry graph "SDF Collision"(geometry: Geometry, Normal: Vector, Friction: Float) -> Geometry {
   velocity = NamedAttribute(name: "velocity", data_type: FLOAT_VECTOR)
   "New Velocity" {
     v = velocity.attribute + Normal @ hide
@@ -140,7 +140,7 @@ geometry graph "SDF Collision"(geometry: Geometry, Normal: Vector, Friction: Flo
 ```
 
 ```python
-geometry graph "SDF Collision"(geometry: Geometry, Normal: Vector, Friction: Float = 0.5) -> Geometry:
+geometry graph "SDF Collision"(geometry: Geometry, Normal: Vector, Friction: Float) -> Geometry:
     velocity = NamedAttribute(name: "velocity", data_type: FLOAT_VECTOR)
     "New Velocity":
         v = velocity.attribute + Normal @ hide
