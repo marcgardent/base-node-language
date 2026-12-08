@@ -1,7 +1,7 @@
 # Study: `.pybn`, Base Node in Python's syntax — a dead end
 
 **State:** closed, 2026-12-08. Not kept: the author refuses to carry a second syntax. The work is
-kept on the branch `claude/pybn-complete` of this repository; nothing of it goes further.
+kept on the branch `experimental/pybn` of this repository; nothing of it goes further.
 
 ## The question
 
