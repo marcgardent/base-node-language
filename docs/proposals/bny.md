@@ -18,7 +18,7 @@ Python's *look* where Python's look costs nothing:
 | `c ? a : b` | `a if c else b` | Python's conditional expression |
 | `true`, `false` | `True`, `False` | Python's booleans |
 | `"Note" #tomato {}` | `"Note" tomato: pass` | Python's empty block |
-| `#teal`, `#e07030` (frames, looks) | `teal`, `rgb(224, 112, 48)` | `#` now starts a comment; CSS's `rgb()` |
+| `#teal`, `#e07030` (frames, looks) | `teal`, `rgb(0.878, 0.439, 0.188)` | `#` now starts a comment; 0..1 as Blender's color fields |
 
 Everything else is written as in `.bn`, unchanged: `name: value` for named arguments, `@` for looks,
 `in 2..` for bounds, `[…]` for settings, `<T>` for templates, `::` for modules, `.` for outputs,
@@ -96,7 +96,7 @@ geometry graph "tuple tiles"(count: Int = 14 in 2.., phase: Float = 0.0 in 0.0..
         shade = Mix(factor: Clamp(value: r * 0.42 - 0.1), a: tint, b: (0.04, 0.05, 0.08, 1.0))
     # Tall in the middle, flat around: a Vector Switch
     size = (0.2, 0.2, 0.5) if r < 1.15 else (0.24, 0.24, 0.08)
-    lift = sin(phase * 6.283185 - r * 2.6) * 0.12 @ "Lift" rgb(224, 112, 48)
+    lift = sin(phase * 6.283185 - r * 2.6) * 0.12 @ "Lift" rgb(0.878, 0.439, 0.188)
     return Grid(size_x: 3.9, size_y: 3.9, vertices_x: count, vertices_y: count)
         >> StoreNamedAttribute[FLOAT_COLOR](name: "tint", value: shade)
         >> SetPosition(offset: CombineXYZ(z: lift))
@@ -364,11 +364,16 @@ module is a tree, whichever spelling it is written in.
 
 ### Colors
 
-A frame's or a look's color is a named color, bare, or `rgb(r, g, b)`, three integers from 0 to
-255, as CSS writes it: `#teal` → `teal`, `#e07030` → `rgb(224, 112, 48)`. `rgb` is a word only there,
-after a frame's title or in a look, never a call. There is no `rgba`: a frame or a look has no alpha.
-A short `#e73` reads as `rgb(238, 119, 51)`, which `.bn` prints back as `#ee7733`, the same color.
-An editor's color picker writes `rgb(…)` for the author.
+A frame's or a look's color is a named color, bare, or `rgb(r, g, b)`, three numbers from 0 to 1,
+as Blender's color field shows them: `#teal` → `teal`, `#e07030` → `rgb(0.878, 0.439, 0.188)`. They are
+the values of the node's color as Blender stores it (`n / 255` of the hex), a display color that no
+color management touches: no linear conversion. `rgb` is a word only there, after a frame's title
+or in a look, never a call. There is no `rgba`: a frame or a look has no alpha.
+
+The printer writes 3 decimals, enough for the 256 steps of the hex (one step is 0.0039): any `.bn`
+color comes back as written, a short `#e73` as `#ee7733`, the same color. The reader rounds each
+number to the nearest step, so `rgb(0.5, 0.5, 0.5)` is `#808080`. An editor's color picker writes
+`rgb(…)` for the author.
 
 ### Precedence
 
@@ -415,7 +420,8 @@ Each of these was weighed and left out, because it would hide what the graph say
 Taken by the author on 2026-12-08.
 
 1. The extension is `.bny`.
-2. A color is a bare name (`teal`) or `rgb(r, g, b)` from 0 to 255; no `#`, no `color(…)`, no `rgba`.
+2. A color is a bare name (`teal`) or `rgb(r, g, b)` from 0 to 1, Blender's display values, not
+   linear; no `#`, no `color(…)`, no `rgba`.
 3. A frame with no title is `"":`.
 4. Panels keep their braces inside the signature.
 5. `a if c else b` replaces `c ? a : b`.
