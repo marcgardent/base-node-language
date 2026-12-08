@@ -1,6 +1,6 @@
 # Proposal: `.bny`, Base Node with a Pythonic layout
 
-**State:** draft, 2026-12-08, for the author's review. Nothing is implemented.
+**State:** accepted by the author, 2026-12-08 (decisions below). Nothing is implemented yet.
 
 ## The idea
 
@@ -17,8 +17,8 @@ Python's *look* where Python's look costs nothing:
 | `"doc"` first statement | `"""doc"""` | Python's docstring, multi-line when needed |
 | `c ? a : b` | `a if c else b` | Python's conditional expression |
 | `true`, `false` | `True`, `False` | Python's booleans |
-| `"Note" #tomato {}` | `"Note" color(tomato): pass` | Python's empty block |
-| `#teal`, `#e07030` (frames, looks) | `color(teal)`, `color("#e07030")` | `#` now starts a comment |
+| `"Note" #tomato {}` | `"Note" tomato: pass` | Python's empty block |
+| `#teal`, `#e07030` (frames, looks) | `teal`, `rgb(224, 112, 48)` | `#` now starts a comment; CSS's `rgb()` |
 
 Everything else is written as in `.bn`, unchanged: `name: value` for named arguments, `@` for looks,
 `in 2..` for bounds, `[…]` for settings, `<T>` for templates, `::` for modules, `.` for outputs,
@@ -86,7 +86,7 @@ geometry graph "tuple tiles"(count: Int = 14 in 2.., phase: Float = 0.0 in 0.0..
     # A checker of cells, by the index of each point of the Grid
     cell = mod(Index(), count) + floor(Index() / count)
     r = length(CombineXYZ(x: p.x, y: p.y))
-    "Colours" color(teal):
+    "Colours" teal:
         tint = IndexSwitch(
             mod(cell, 4.0),
             (1.0, 0.3, 0.04, 1.0),
@@ -96,7 +96,7 @@ geometry graph "tuple tiles"(count: Int = 14 in 2.., phase: Float = 0.0 in 0.0..
         shade = Mix(factor: Clamp(value: r * 0.42 - 0.1), a: tint, b: (0.04, 0.05, 0.08, 1.0))
     # Tall in the middle, flat around: a Vector Switch
     size = (0.2, 0.2, 0.5) if r < 1.15 else (0.24, 0.24, 0.08)
-    lift = sin(phase * 6.283185 - r * 2.6) * 0.12 @ "Lift" color("#e07030")
+    lift = sin(phase * 6.283185 - r * 2.6) * 0.12 @ "Lift" rgb(224, 112, 48)
     return Grid(size_x: 3.9, size_y: 3.9, vertices_x: count, vertices_y: count)
         >> StoreNamedAttribute[FLOAT_COLOR](name: "tint", value: shade)
         >> SetPosition(offset: CombineXYZ(z: lift))
@@ -146,7 +146,7 @@ geometry graph "SDF Collision"(geometry: Geometry, Normal: Vector, Friction: Flo
         v = velocity.attribute + Normal @ hide
     "Tangent Impulse":
         impulse = length(v) * Friction @ hide
-    "Tangent" color(teal):
+    "Tangent" teal:
         tangent = normalize(v - Normal) @ hide
     "Tangent Impulse" ..:
         push = tangent * impulse @ hide
@@ -154,7 +154,7 @@ geometry graph "SDF Collision"(geometry: Geometry, Normal: Vector, Friction: Flo
         out = v - push @ hide
     "":
         lifted = out * 2.0
-    "Check the scale" color(tomato): pass
+    "Check the scale" tomato: pass
     return geometry >> StoreNamedAttribute(name: "velocity", value: lifted, data_type: FLOAT_VECTOR)
 ```
 
@@ -338,7 +338,7 @@ module is a tree, whichever spelling it is written in.
 - **Blocks.** A graph, a frame, a call with a body and a nameless graph open a block with a `:` at
   the end of their line. Its body is the lines that follow, indented one level further; the block
   ends at the first line back at the opener's level or less. An empty block is `pass`, written on the
-  opener's line (a note: `"To Adjust" color(tomato): pass`).
+  opener's line (a note: `"To Adjust" tomato: pass`).
 - **Indentation.** 4 spaces a level. A tab is refused (`indent with spaces`), and so is an indent
   that matches no open level (`unindent does not match any outer level`, Python's message).
 - **Continuation.** Inside `(…)`, `[…]`, `{…}` and `<…>`, line breaks and indentation mean nothing, as
@@ -364,9 +364,11 @@ module is a tree, whichever spelling it is written in.
 
 ### Colors
 
-A frame's or a look's color is `color(name)` or `color("#rgb")` / `color("#rrggbb")`: `#teal` →
-`color(teal)`, `#e07030` → `color("#e07030")`. `color` is a word only there: after a frame's title or
-in a look, never a call.
+A frame's or a look's color is a named color, bare, or `rgb(r, g, b)`, three integers from 0 to
+255, as CSS writes it: `#teal` → `teal`, `#e07030` → `rgb(224, 112, 48)`. `rgb` is a word only there,
+after a frame's title or in a look, never a call. There is no `rgba`: a frame or a look has no alpha.
+A short `#e73` reads as `rgb(238, 119, 51)`, which `.bn` prints back as `#ee7733`, the same color.
+An editor's color picker writes `rgb(…)` for the author.
 
 ### Precedence
 
@@ -408,26 +410,16 @@ Each of these was weighed and left out, because it would hide what the graph say
 | `0 < x < 1` chains | Python reads `and`; `.bn` refuses it; adding it would be a new form of the tree |
 | `@` at line start (decorators) | `@` is the look, after a value; a decorator has nothing to decorate in a graph |
 
-## Open questions
+## Decisions
 
-1. **Extension `.bny`?** Recommended: yes (only clash: a dead Apple II format).
-2. **Hex colors: `color("#e07030")`, `color(0xe07030)` or `color(e07030)`?** Recommended: the string,
-   which reads like `.bn` and CSS; `0x…` is Python but loses the short `#e73`, and a bare `e07030`
-   breaks on a color starting with a digit.
-3. **Frame with no title: `"":`, or a word `frame:`?** Recommended: `"":`, no new word, and it is
-   what Blender shows (a frame with an empty label). 20 texts of the corpus have one.
-4. **Panels: keep `{ }` inside the signature, or indent them there?** Recommended: keep the braces.
-   Inside parentheses, Python gives layout no meaning either; an indented panel would make `.bny` read
-   indentation inside brackets, the one place where Python does not, and drop the commas of some
-   parameters but not others.
-5. **`a if c else b` instead of `c ? a : b`?** Recommended: yes, it is Python's and reads as English;
-   but it moves the condition to the middle, where `.bn` (and a Switch node) puts it first. Judge on
-   the `rest` and `blended` samples above.
-6. **Parentheses around a comparison piped with `>>`**, which Python would group the other way?
-   Recommended: the printer always writes them, `(a < b) >> f()`, so that no Python reader misreads
-   it; the reader still takes `.bn`'s precedence.
-7. **`True`/`False` with `true`/`false` refused?** Recommended: yes, one spelling.
-8. **4 spaces and 100 columns?** Recommended: 4 spaces (PEP 8, and the indentation is now the block,
-   it must be seen), 100 columns as `.bn`, so that both spellings break the same lines.
-9. **Docstring only in `"""…"""`?** Recommended: yes, and only the docstring; a description in
-   options stays a one-line string, with `\n`.
+Taken by the author on 2026-12-08.
+
+1. The extension is `.bny`.
+2. A color is a bare name (`teal`) or `rgb(r, g, b)` from 0 to 255; no `#`, no `color(…)`, no `rgba`.
+3. A frame with no title is `"":`.
+4. Panels keep their braces inside the signature.
+5. `a if c else b` replaces `c ? a : b`.
+6. The printer writes parentheses around a comparison piped with `>>`: `(a < b) >> f()`.
+7. `True` and `False` only; `true` and `false` are refused.
+8. 4 spaces a level, 100 columns.
+9. `"""…"""` is the docstring's spelling, and only the docstring's.
