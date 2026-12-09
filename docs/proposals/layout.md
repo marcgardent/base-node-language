@@ -86,9 +86,11 @@ not a layout: it would need its own format, later if ever.
 2. **Apart.** The graph's text does not change: no coordinate in a statement, no new form in an
    expression. The section comes after the last graph, the formatter keeps it there, an editor
    folds it, and a tool removes it or moves it to a file of its own in one step.
-3. **Never an error.** A layout entry that names no node of the text (the text was edited since) is a
-   warning, and the entry is dropped. A node with no entry is placed by the host, near the nodes
-   that have one. A section may give the place of three nodes and leave the rest to the host.
+3. **Kept by the tools, never by a person.** Programs write the section and keep it true to the
+   text: the exporter, the formatter, an editor. Nobody is ever asked to fix it. An entry that no
+   longer fits the text is dropped without a word to the user, a node with no entry is placed by the
+   host near the nodes that have one, and the next write of the section has neither. See
+   [Who keeps the section true](#who-keeps-the-section-true).
 4. **Addressed by the text.** An entry names its node the way the text reaches it: by the name of
    its statement, then by the argument it is written in. No hidden numbering: an edit to one
    statement leaves the entries of the others valid.
@@ -149,8 +151,8 @@ The steps follow the text as it is written:
 - a ternary is a call of its condition and branches, 0, 1, 2;
 - an access the host makes a node of (`Position().z`) is a call of one argument: in
   `top = Position().z >= sum`, `top/0` is the Separate XYZ, `top/0/0` the Position;
-- a step that reaches no node (a name, a literal, an input of the graph) is an address of nothing: a
-  warning.
+- a step that reaches no node (a name, a literal, an input of the graph) is an address of nothing:
+  the entry is dropped.
 
 An entry for a node that has a statement could have been written `node h`; an inline node has no
 other address than its path. A deep path (`h/0/0/1/0`) is the price of a graph text that is not
@@ -238,7 +240,7 @@ draws one link of the text: its source, written as the text writes a value (`h`,
 `velocity.attribute`, an input's name), the points it goes through, and the input it ends at, the
 address of a node then the key of its socket in parentheses. A reroute that feeds several inputs is
 in several wires; the first one says where it comes from. A wire must agree with the text: if the
-text has no such link, the wire is a warning and is dropped. A reroute in no wire is a reroute with
+text has no such link, the wire is dropped. A reroute in no wire is a reroute with
 no input.
 
 `wire muted` is a link the text does not have, and the evaluation does not read: its source and its
@@ -312,18 +314,61 @@ layout ripples:
 - **Export.** The exporter writes the section with the graph, an entry for every node it places,
   whole numbers. What it still cannot write stays a warning, as today.
 - **Import.** The builder places each node the section names, then arranges the others around them.
-  An entry that names nothing is a warning, never a failure.
+  An entry that names nothing is dropped, never a failure.
 - **Rebuild in the same file.** As today, a node already in the tree keeps its place (the user just
   moved it); the section places the nodes the tree does not have yet. The next export writes the
   section anew.
-- **Formatter.** `fmt` keeps the section last and prints it in its own order: graph, inputs, nodes in
-  text order, output, frames, reroutes, wires. `fmt --layout strip` removes it, `fmt --layout split`
+- **Formatter.** `fmt` keeps the section last, cleans it (see below) and prints it in its own order:
+  graph, inputs, nodes in text order, output, frames, reroutes, wires. `fmt --layout strip` removes it, `fmt --layout split`
   moves it to a file beside the text (see the questions).
 - **Diffs.** Moving a node changes one line of the section, and only there: the graph's text is the
   same, so a review of the graph reads the graph.
 - **Versions.** The section is new syntax, a minor version of the specification: a reader before it
   refuses the file at `layout`. A text meant for every reader is written without it, or with it
   beside the text.
+
+## Who keeps the section true
+
+The section is the tools' business. A person may read it, may even edit it, but is never asked to:
+no message, no warning in the editor, no failed build because of it. What does not fit is cleaned
+up by the program that meets it.
+
+**The tree is the truth.** Each export writes the section anew from the tree, whole: it never
+patches an old section. After a round trip through Blender, the section holds exactly what the
+canvas shows, whatever it held before.
+
+**Reading never fails because of it.** The section's grammar is read line by line. A line that does
+not read (a typo, an attribute cut in half, an unclosed parenthesis) is dropped alone; a section
+whose braces do not close ends at the end of the file. Whatever is wrong in the section, the graphs
+read as if it were not there. What is dropped goes to the tool's debug log, nowhere the user looks.
+
+**The formatter cleans.** Every `fmt`, and every save in an editor that formats, rewrites the
+section without what no longer fits:
+
+| What | What `fmt` does |
+|---|---|
+| A line that does not read | Removed |
+| An address that names no node (the statement was removed or renamed) | Moved to the new address when one is certain (below), else removed |
+| A wire the text no longer has | Removed; a reroute it was the only wire of goes too |
+| A wire through a reroute that does not exist | The missing point is skipped |
+| Two entries for the same node, frame or input copy | The last one kept |
+| A `shows (…)` or `hides (…)` key the node no longer has | The key removed |
+| A frame title the text no longer has | Removed |
+| A reroute or input copy named like a statement of the graph | Renamed (`r1` → `r1_2`) and its wires with it |
+| An attribute no host knows | Kept: another host may read it |
+
+**Following an edit.** When a statement is renamed or an argument moves, its entries would be
+lost. Two things keep them:
+
+- A tool that makes the edit updates the section in the same step: a rename in an editor that knows
+  `.bn` (the language server, the Blender add-on) renames the addresses too.
+- An edit made in a plain editor is caught by the next `fmt`: an entry whose address names nothing
+  moves to an address that names nothing in the section, when exactly one such node calls the same
+  node type (the `SetPosition` once at `out/0` is now at `out/1`). When two candidates or none
+  fit, the entry is removed and the host places the node.
+
+The worst a stale section can do is put a node in an old place. It never changes a value, never
+stops a build and never needs a person.
 
 ## Not adopted
 
@@ -353,4 +398,4 @@ layout ripples:
    ships as it is.
 7. **Paths.** `h/0/0/1/0` is exact but hard to read. Allow a callee's name as a step when it is the
    only one of its name among the arguments (`h/sin/…`)? I recommend not for now: one form of address,
-   the exporter writes it, and a person who edits the layout by hand names the node in the text.
+   the exporter writes it and the formatter keeps it true.
