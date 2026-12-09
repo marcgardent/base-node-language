@@ -99,7 +99,7 @@ Blender 5.3.1 (`bpy.types.Node`, `NodeFrame`, `NodeReroute`, `NodeSocket`, `Node
 | The tree's color tag | `NodeTree.color_tag` | Not written |
 | Default width of its group nodes | `NodeTree.default_group_node_width` | Not written |
 
-### Left out on purpose, and proposed to stay so
+### Left out on purpose, and proposed to stay so (see the questions)
 
 The editor's state, not the graph's: the selection (`select`), the active node, the view's center
 and zoom. A `.blend` keeps them, but in a text they would change at every click and fill every diff.
@@ -237,7 +237,7 @@ it: the exporter writes it, the formatter keeps it true.
 | `options off` | `show_options` | the node's settings hidden |
 | `preview`, `texture` | `show_preview`, `show_texture` | |
 | `warnings NONE` | `warning_propagation` | `ALL`, `ERRORS_AND_WARNINGS`, `ERRORS`, `NONE`: the host's values |
-| `name "Math.001"` | `name` | the host's name of a node the text does not name |
+| `name "Math.001"` | `name` | the host's name of every node the text does not name (parity) |
 
 A node's label, color, collapse and mute stay where they are, in its `@` look in the `.bn`: the text
 already holds them, and a node with a look gets a statement. The `.bnl` gives a look only to what
@@ -276,7 +276,7 @@ frame with no title). Two frames of the same title in the same place are told ap
 | `at (x, y)`, `size (w, h)` | `location_absolute`, `width`, `height` | A note, or a frame that does not shrink: a frame around nodes takes the box of its nodes |
 | `free` | `shrink` off | |
 | `label_size n` | `label_size` | |
-| `text "…"` | `text` | The name of the Text datablock shown in the frame (see the questions) |
+| `text "…"` | `text` | The Text datablock shown in the frame (see the questions: its content too?) |
 
 ### Reroutes and wires
 
@@ -473,17 +473,27 @@ for every graph of the conformance corpus:
 | A JSON or binary `.bnl` | A merge by lines needs one fact per line; and the code inside it should stay `.bn`, readable as it is |
 | Blender's node names as addresses | Only Blender has them, and a text read again makes new ones; the tree's own names are the ones every host shares |
 
+## Decisions
+
+Taken by the author on 2026-12-09, besides those at the top.
+
+1. The code in the `.bnl` is canonical `.bn`, whatever the view.
+2. The add-on's "Copy as text" offers the three formats: `.bn`, `.bny`, `.bnl`.
+3. **Parity:** the `.bnl` is made to hold everything. A tree opened from a `.bnl` is the tree that
+   was saved, property for property: every node's `name` is written (`name "Math.001"`), not only
+   those a driver names.
+4. Muted links go in the layout (`wire … muted`).
+5. The format is specified in `spec/bnl.md`, with its own version (`bnl 1`); the `.bn` reference is
+   untouched. The attributes are the host's: the spec gives the format, the addresses and the
+   cleaning rules, and one table of attributes per host (Blender's first).
+
 ## Questions
 
-1. **The code in the `.bnl`: `.bn` always?** I recommend yes, canonical `.bn` whatever the view: one
-   hash, one format to read, and a `.bny` project loses nothing.
-2. **What Blender's "Copy as text" copies.** I recommend the `.bn`, the code to read; and "Save" in
-   the add-on writes the pair. Sharing the canvas is sharing the `.bnl`, which is whole.
-3. **A frame's Text datablock.** Its name only, or its content too? I recommend the name only: the
-   content is a datablock of its own, which the text does not carry for images or materials either.
-4. **Node names (`name "Math.001"`).** They matter to drivers and scripts, not to the canvas. I
-   recommend writing them only for a node something outside the tree names (a driver).
-5. **Muted links.** In the layout (`wire … muted`), as proposed, or in the code as a form of its own?
-   I recommend the layout: the evaluation does not read them.
-6. **Where the `.bnl` format is specified.** I recommend `spec/bnl.md` in this repository, a format of
-   its own with its own version (`bnl 1`), the `.bn` reference untouched.
+1. **A frame's text.** A frame in Blender can show the content of a Text datablock (the Text
+   editor's) instead of its label (`NodeFrame.text`). Write its name only, or its content too? With
+   parity (decision 3), I recommend the content too, in the `.bnl`: otherwise a frame opened
+   elsewhere shows nothing.
+2. **The editor's state.** Parity raises it again: the selection, the active node, the view's center
+   and zoom, the tree's annotation (a Grease Pencil drawing over the canvas). I recommend keeping
+   them out: they change at every click and would fill every diff and merge of the `.bnl`, for no
+   use to the graph.
