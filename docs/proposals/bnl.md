@@ -1,13 +1,11 @@
 # Proposal: `.bnl`, the whole graph beside its `.bn`
 
-**State:** proposal, 2026-12-09. Nothing implemented. Decided by the author on 2026-12-09:
+**State:** proposal, 2026-12-09. Nothing implemented. Every question is decided. Decided by the author on 2026-12-09:
 
 1. The layout never goes in the `.bn`. A twin file, `.bnl`, stores the whole graph, its code and its
    layout; the `.bn` is the coders' view of it.
 2. The `.bnl` is to the `.bn` what the `.pyc` is to the `.py`.
 3. One `.bnl` for `.bn` and `.bny` alike: there is no `.bnyl`.
-
-Open questions at the end.
 
 ## The question
 
@@ -99,7 +97,7 @@ Blender 5.3.1 (`bpy.types.Node`, `NodeFrame`, `NodeReroute`, `NodeSocket`, `Node
 | The tree's color tag | `NodeTree.color_tag` | Not written |
 | Default width of its group nodes | `NodeTree.default_group_node_width` | Not written |
 
-### Left out on purpose, and proposed to stay so (see the questions)
+### Left out on purpose (decision 7)
 
 The editor's state, not the graph's: the selection (`select`), the active node, the view's center
 and zoom. A `.blend` keeps them, but in a text they would change at every click and fill every diff.
@@ -488,10 +486,6 @@ Taken by the author on 2026-12-09, besides those at the top.
    cleaning rules, and one table of attributes per host (Blender's first).
 6. A frame that shows a Text datablock (`NodeFrame.text`, an edge case) has its name and its
    content written in the `.bnl`, so that the frame shows the same text wherever it is opened.
-
-## Questions
-
-1. **The editor's state.** Parity raises it again: the selection, the active node, the view's center
-   and zoom, the tree's annotation (a Grease Pencil drawing over the canvas). I recommend keeping
-   them out: they change at every click and would fill every diff and merge of the `.bnl`, for no
-   use to the graph.
+7. The editor's state stays out of the `.bnl`: the selection, the active node, the view's center and
+   zoom, the tree's annotation. They change at every click and would fill every diff and merge, for
+   no use to the graph.
