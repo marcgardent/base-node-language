@@ -276,7 +276,7 @@ frame with no title). Two frames of the same title in the same place are told ap
 | `at (x, y)`, `size (w, h)` | `location_absolute`, `width`, `height` | A note, or a frame that does not shrink: a frame around nodes takes the box of its nodes |
 | `free` | `shrink` off | |
 | `label_size n` | `label_size` | |
-| `text "…"` | `text` | The Text datablock shown in the frame (see the questions: its content too?) |
+| `text "…"` | `text` | The Text datablock shown in the frame: its name, and its content as a string (decision 6) |
 
 ### Reroutes and wires
 
@@ -486,14 +486,12 @@ Taken by the author on 2026-12-09, besides those at the top.
 5. The format is specified in `spec/bnl.md`, with its own version (`bnl 1`); the `.bn` reference is
    untouched. The attributes are the host's: the spec gives the format, the addresses and the
    cleaning rules, and one table of attributes per host (Blender's first).
+6. A frame that shows a Text datablock (`NodeFrame.text`, an edge case) has its name and its
+   content written in the `.bnl`, so that the frame shows the same text wherever it is opened.
 
 ## Questions
 
-1. **A frame's text.** A frame in Blender can show the content of a Text datablock (the Text
-   editor's) instead of its label (`NodeFrame.text`). Write its name only, or its content too? With
-   parity (decision 3), I recommend the content too, in the `.bnl`: otherwise a frame opened
-   elsewhere shows nothing.
-2. **The editor's state.** Parity raises it again: the selection, the active node, the view's center
+1. **The editor's state.** Parity raises it again: the selection, the active node, the view's center
    and zoom, the tree's annotation (a Grease Pencil drawing over the canvas). I recommend keeping
    them out: they change at every click and would fill every diff and merge of the `.bnl`, for no
    use to the graph.
