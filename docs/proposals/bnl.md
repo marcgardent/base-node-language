@@ -1,8 +1,13 @@
 # Proposal: `.bnl`, the whole graph beside its `.bn`
 
-**State:** proposal, 2026-12-09. Nothing implemented. Decided so far (2026-12-09): the layout never
-goes in the `.bn`; a twin file, `.bnl`, stores the whole graph, its code and its layout, and the
-`.bn` is the coders' view of it. Open questions at the end.
+**State:** proposal, 2026-12-09. Nothing implemented. Decided by the author on 2026-12-09:
+
+1. The layout never goes in the `.bn`. A twin file, `.bnl`, stores the whole graph, its code and its
+   layout; the `.bn` is the coders' view of it.
+2. The `.bnl` is to the `.bn` what the `.pyc` is to the `.py`.
+3. One `.bnl` for `.bn` and `.bny` alike: there is no `.bnyl`.
+
+Open questions at the end.
 
 ## The question
 
