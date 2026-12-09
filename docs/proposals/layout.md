@@ -363,7 +363,7 @@ lost. Two things keep them:
 - A tool that makes the edit updates the section in the same step: a rename in an editor that knows
   `.bn` (the language server, the Blender add-on) renames the addresses too.
 - An edit made in a plain editor is caught by the next `fmt`: an entry whose address names nothing
-  moves to an address that names nothing in the section, when exactly one such node calls the same
+  moves to a node that has no entry yet, when exactly one such node calls the same
   node type (the `SetPosition` once at `out/0` is now at `out/1`). When two candidates or none
   fit, the entry is removed and the host places the node.
 
