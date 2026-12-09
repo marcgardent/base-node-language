@@ -443,6 +443,22 @@ So a merge stops only where two people changed the same code in the `.bn`, never
 shows the `.bn`. A change of code shows in both files, once readable in the `.bn` and once folded in
 the `.bnl`.
 
+## Tests
+
+The code's round trip is already held to pixel parity: a tree exported to `.bn` and built again
+renders the same pixels (author's report, 2026-12-09). The `.bnl` adds three checks on top of it,
+for every graph of the conformance corpus:
+
+1. **Blind to evaluation.** The tree built from the `.bn` alone and the tree opened from the `.bnl`
+   render the same pixels. A difference is a bug in the `.bnl`: something the evaluation reads went
+   into the layout.
+2. **Layout round trip.** Tree → `.bnl` → tree → `.bnl` gives the same `.bnl`, byte for byte, and the
+   two trees have every node, reroute and frame at the same place, the same width, the same hidden
+   sockets.
+3. **Carried over.** A set of edits made to the `.bn` by hand (a rename, an argument moved, a
+   statement split, one removed, one added): after the hash check, every node the edit did not touch
+   keeps its place, and no line of the `.bnl` names a node that is gone.
+
 ## Not adopted
 
 | Form | Why not |
