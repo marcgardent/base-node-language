@@ -539,6 +539,11 @@ def to_source(file, syntax="bn"):
     return PRINTERS[syntax].to_source(file)
 
 
-# The .bn spellings, for those who write a piece of a .bn text
+# The .bn spellings, for those who write a piece of a .bn text: a host's error messages and
+# its own layout of comments
+INDENT = BN.indent
 expr = BN.expr
 call_name = BN.call_name
+callee = BN.callee
+name = BN.name
+label = BN.name  # an argument or socket name: spelled as any name
