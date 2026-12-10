@@ -1,6 +1,13 @@
 # Proposal: `.bnl`, the whole graph beside its `.bn`
 
-**State:** proposal, 2026-12-09. Nothing implemented. Every question is decided. Decided by the author on 2026-12-09:
+**State:** decided 2026-12-09; implemented 2026-12-10 in base-node-for-blender (export, import,
+Copy as .bnl, a `.bnl` next to a `.bn`). The format is specified in [spec/bnl.md](../../spec/bnl.md),
+which supersedes the line syntax sketched below: one `node` line kind for everything (Group Inputs are
+`<input>`, `<input>~2`, the Group Output `<output>`, reroutes `<reroute>`, a zone's input
+`<zone>::<input>`), an access `p.x` addressed after its value (`h/0.x`), sockets by identifier, and
+the lines of the code's nodes in the order of the tree. Carrying the layout over to an edited `.bn` is
+done by address for now; the matching by diff described here comes later. Decided by the author on
+2026-12-09:
 
 1. The layout never goes in the `.bn`. A twin file, `.bnl`, stores the whole graph, its code and its
    layout; the `.bn` is the coders' view of it.
