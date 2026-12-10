@@ -29,6 +29,12 @@ def render(lines):
     return "".join(text + "\n" for _origin, text in lines)
 
 
+def escaped(c):
+    """A character as a string writes it: `"` and `\\` escaped, a control character by its escape,
+    `\\n` or `\\u{1b}`."""
+    return ESCAPED.get(c) or (f"\\u{{{ord(c):x}}}" if c < " " or c == "\x7f" else c)
+
+
 def docstring_quote(s):
     """The text of a .bny docstring, between its triple quotes: a string's escapes, but its line
     breaks as they are, and a quote escaped only where it would end the docstring."""
@@ -39,14 +45,13 @@ def docstring_quote(s):
         elif c == "\n":
             out.append(c)
         else:
-            out.append(ESCAPED.get(c) or (f"\\u{{{ord(c):x}}}" if c < " " or c == "\x7f" else c))
+            out.append(escaped(c))
     return "".join(out)
 
 
 def quote(s):
-    r"""A string of the text, any string read back as it is: `"` and `\` escaped, the line breaks,
-    the tabs and the other control characters by their escape, `\n` or `\u{1b}`."""
-    return '"' + "".join(ESCAPED.get(c) or (f"\\u{{{ord(c):x}}}" if c < " " or c == "\x7f" else c) for c in s) + '"'
+    """A string of the text, any string read back as it is."""
+    return '"' + "".join(escaped(c) for c in s) + '"'
 
 
 class Printer:
@@ -82,12 +87,8 @@ class Printer:
         return n not in self.reserved and is_identifier(n)
 
     def name(self, n):
-        """A declared name: bare when the lexer reads it back as that name (then it is its own key),
-        else quoted."""
-        return n if self.is_bare(n) else quote(n)
-
-    def label(self, n):
-        """An argument or socket name: bare when the lexer reads it back as that name, else quoted."""
+        """A declared, argument or socket name: bare when the lexer reads it back as that name, else
+        quoted."""
         return n if self.is_bare(n) else quote(n)
 
     def key(self, n):
@@ -358,7 +359,7 @@ class Printer:
                 lines += self.layout(item, inner, inner, close if last else ",", 0, item.line)
             return lines
         if isinstance(e, ast.Member):
-            return self.layout(e.target, lead, pad, f".{self.label(e.socket)}{tail}", 9, origin)
+            return self.layout(e.target, lead, pad, f".{self.name(e.socket)}{tail}", 9, origin)
         if isinstance(e, ast.Pipe):
             return self.piped(e, lead, pad, tail, origin)
         if isinstance(e, ast.BinOp):
@@ -420,7 +421,9 @@ class Printer:
         return PRECEDENCE["|>"]
 
     def left_outer(self, e):
-        """The binding strength `expr` prints a BinOp's left operand with."""
+        """The binding strength `expr` prints a BinOp's left operand with. Comparisons do not chain:
+        a comparison on the left takes parentheses. Neither do `⋅ ×` beside `* /` nor `xor` beside
+        `or`, which would be hard to read: `(n ⋅ u) * 2.0`."""
         p = PRECEDENCE[e.op]
         mixed = isinstance(e.left, ast.BinOp) and e.left.op != e.op and {e.op, e.left.op} & {"⋅", "×", "xor"}
         return p + 1 if p == PRECEDENCE["=="] or mixed else p
@@ -452,16 +455,13 @@ class Printer:
         return lines
 
     def argument(self, a, pad, tail):
-        """An argument on a line of its own at `pad`, laid out like any value."""
+        """An argument on a line of its own at `pad`, laid out like any value; its options one per
+        line first when it is too long, the value laid out from the line they end on."""
         if a.name is None:
             return self.layout(a.value, pad, pad, tail, 0, a.line)
-        options = (f" as {a.alias}" if a.alias else "") + (f"({self.args(a.options)})" if a.options else "")
-        typed = f"{a.type.type} = " if a.type is not None else ""
-        lead = f"{pad}{self.label(a.name)}{options}: {typed}"
+        lead = pad + self.arg_head(a)
         if len(lead + self.expr(a.value) + tail) > WIDTH and a.options:
-            # Options first, one per line; the value after them, laid out from the line they end on
-            alias = f" as {a.alias}" if a.alias else ""
-            lines = self.spread(f"{pad}{self.label(a.name)}{alias}(", a.options, a.line, pad, f"): {typed}")
+            lines = self.spread(f"{pad}{self.arg_name(a)}(", a.options, a.line, pad, f"): {self.arg_type(a)}")
             origin, last = lines.pop()
             return lines + self.layout(a.value, last, pad + self.indent, tail, 0, origin)
         return self.layout(a.value, lead, pad, tail, 0, a.line)
@@ -472,10 +472,18 @@ class Printer:
     def arg(self, a):
         if a.name is None:
             return self.expr(a.value)
-        options = (f" as {a.alias}" if a.alias else "") + (f"({self.args(a.options)})" if a.options else "")
-        if a.type is not None:
-            return f"{self.label(a.name)}{options}: {a.type.type} = {self.expr(a.value)}"
-        return f"{self.label(a.name)}{options}: {self.expr(a.value)}"
+        return self.arg_head(a) + self.expr(a.value)
+
+    def arg_head(self, a):
+        """What comes before a named argument's value: `name as key(options): Type = `."""
+        options = f"({self.args(a.options)})" if a.options else ""
+        return f"{self.arg_name(a)}{options}: {self.arg_type(a)}"
+
+    def arg_name(self, a):
+        return self.name(a.name) + (f" as {a.alias}" if a.alias else "")
+
+    def arg_type(self, a):
+        return f"{a.type.type} = " if a.type is not None else ""
 
     def expr(self, e, outer=0):
         if isinstance(e, ast.Number):
@@ -490,7 +498,7 @@ class Printer:
         if isinstance(e, ast.Ref):
             return self.key(e.name)
         if isinstance(e, ast.Member):
-            return f"{self.expr(e.target, 9)}.{self.label(e.socket)}"
+            return f"{self.expr(e.target, 9)}.{self.name(e.socket)}"
         if isinstance(e, ast.Call):
             if e.outputs is None:
                 return f"{self.callee(e)}({self.args(e.args)})"
@@ -514,13 +522,8 @@ class Printer:
             op = e.op if isinstance(e, ast.BinOp) else "|>"
             p = PRECEDENCE[op]
             right = e.right if isinstance(e, ast.BinOp) else e.call
-            # Comparisons do not chain: a comparison on the left takes parentheses. Neither do
-            # `⋅ ×` beside `* /` nor `xor` beside `or`, which would be hard to read: `(n ⋅ u) * 2.0`
-            mixed = isinstance(e.left, ast.BinOp) and e.left.op != op and {op, e.left.op} & {"⋅", "×", "xor"}
-            if isinstance(e, ast.Pipe):
-                left = self.expr(e.left, self.pipe_head(e.left))
-            else:
-                left = self.expr(e.left, p + 1 if p == PRECEDENCE["=="] or mixed else p)
+            outer_left = self.pipe_head(e.left) if isinstance(e, ast.Pipe) else self.left_outer(e)
+            left = self.expr(e.left, outer_left)
             text = f"{left} {self.pipe if op == '|>' else op} {self.expr(right, p + 1)}"
             return f"({text})" if p < outer else text
         raise TypeError(e)

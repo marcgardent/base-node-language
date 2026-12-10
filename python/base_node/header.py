@@ -109,17 +109,7 @@ def read_head(source, filename="<text>", targets=(), extra=(), syntax="bn"):
     def error(line, col, message):
         diags.append(Diagnostic(filename, line, col, message))
 
-    written = {}
-    for name, value, line, col in directives(source, syntax):
-        if name not in KNOWN and name not in extra:
-            continue
-        if name in written:
-            error(line, col, f"@{name} is already set on line {written[name][1]}")
-            continue
-        written[name] = (value, line, col)
-        h.lines[name] = line
-        if not value:
-            error(line, col, f"@{name} needs a value")
+    written = written_once(directives(source, syntax), KNOWN | set(extra), h.lines, error)
 
     def get(name):
         value, line, col = written.get(name, ("", 0, 0))
@@ -133,28 +123,57 @@ def read_head(source, filename="<text>", targets=(), extra=(), syntax="bn"):
         error(line, col, unknown_edition(h.edition))
     value, line, col = get("target")
     if value is not None:
-        known, at = targets, col
-        for part in value.split(","):
-            word = " ".join(unquoted(part.strip()).split())
-            where = at + len(part) - len(part.lstrip())
-            at += len(part) + 1
-            if callable(known):
-                why = known(word)
-            else:
-                why = f"one of {', '.join(known)}" if known and word not in known else None
-            if why is not None:
-                error(line, where, f"@target '{word}': {why}")
-            elif word not in h.target:
-                h.target.append(word)
+        h.target = target_names(value, line, col, targets, error)
     value, line, col = get("module")
     if value is not None:
-        name = unquote(value)
-        if name is None or not is_bare(name):
-            error(line, col, f"@module '{value}': a module is named by an identifier "
-                             "(letters, digits, _), its file being <name>.bn")
-        else:
-            h.module = name
+        h.module = module_name(value, line, col, error)
     return h, get, diags
+
+
+def written_once(found, names, lines, error):
+    """{name: (value, line, col)} of the directives of `names` in `found`, each the first written:
+    a second one, or one with no value, is an error. `lines` gets the line of each."""
+    written = {}
+    for name, value, line, col in found:
+        if name not in names:
+            continue
+        if name in written:
+            error(line, col, f"@{name} is already set on line {written[name][1]}")
+            continue
+        written[name] = (value, line, col)
+        lines[name] = line
+        if not value:
+            error(line, col, f"@{name} needs a value")
+    return written
+
+
+def target_names(value, line, col, known, error):
+    """The names of `@target a, b`, each once, those `known` refuses left out with an error."""
+    out = []
+    at = col
+    for part in value.split(","):
+        word = " ".join(unquoted(part.strip()).split())
+        where = at + len(part) - len(part.lstrip())
+        at += len(part) + 1
+        if callable(known):
+            why = known(word)
+        else:
+            why = f"one of {', '.join(known)}" if known and word not in known else None
+        if why is not None:
+            error(line, where, f"@target '{word}': {why}")
+        elif word not in out:
+            out.append(word)
+    return out
+
+
+def module_name(value, line, col, error):
+    """The name of `@module name`, or None with an error when it is no identifier."""
+    name = unquote(value)
+    if name is None or not is_bare(name):
+        error(line, col, f"@module '{value}': a module is named by an identifier "
+                         "(letters, digits, _), its file being <name>.bn")
+        return None
+    return name
 
 
 def header(source, filename="<text>", targets=(), syntax="bn"):

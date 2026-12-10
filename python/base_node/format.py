@@ -26,117 +26,142 @@ def _format(source, filename, edit, syntax, to):
     file = parse(source, filename, syntax)
     if edit is not None:
         edit(file)
-    rows = source.split("\n")
-    printer = PRINTERS[to]
+    return Layout(source, filename, syntax, to).text(file)
 
-    comments = [respell(c, syntax, to) for c in tokenize(source, filename, strict=False, syntax=syntax)
-                if c.kind == "COMMENT"]
-    alone = {c.line for c in comments if not rows[c.line - 1][:c.col - 1].strip()}
 
-    # (origin, text, starts): `starts` marks a line that may follow a kept blank line. The end of a
-    # .bny block is no line: its text is None, and `ends` keeps the indent of the block it closes
-    printed = []
-    ends = {}
+class Layout:
+    """The printed lines of a file, then its comments put back where they were.
 
-    def close(origin, pad, empty=False):
+    `printed` holds (origin, text, starts): the source line the code comes from, the line, and
+    whether it may follow a kept blank line. The end of a .bny block is no line: its text is None,
+    and `ends` keeps the indent of the block it closes."""
+
+    def __init__(self, source, filename, syntax, to):
+        self.rows = source.split("\n")
+        self.printer = PRINTERS[to]
+        self.comments = [respell(c, syntax, to) for c in tokenize(source, filename, strict=False, syntax=syntax)
+                         if c.kind == "COMMENT"]
+        self.alone = {c.line for c in self.comments if not self.rows[c.line - 1][:c.col - 1].strip()}
+        self.printed = []
+        self.ends = {}
+        self.gap = {}  # index into printed -> a blank line before it, in place of the source's
+        self.moved = set()  # the lines of the comments printed with their use
+        self.last_printed = {}  # use line -> index of the last printed line of that use
+
+    def text(self, file):
+        self.uses(file)
+        self.graphs(file)
+        own, trailing = self.place_comments(file)
+        return self.emit(own, trailing)
+
+    def add(self, lines):
+        """Lines of one piece of code: only its first may follow a kept blank line."""
+        self.printed.extend((o, t, k == 0) for k, (o, t) in enumerate(lines))
+
+    def close(self, origin, pad, empty=False):
+        printer = self.printer
         if not printer.bny:
-            printed.append((origin, pad + "}", False))
+            self.printed.append((origin, pad + "}", False))
         elif empty:
-            # An empty frame holding comments: `pass` after them
-            printed.append((origin, pad + printer.indent + "pass", False))
+            self.printed.append((origin, pad + printer.indent + "pass", False))
         else:
-            ends[len(printed)] = pad + printer.indent
-            printed.append((origin, None, False))
+            self.ends[len(self.printed)] = pad + printer.indent
+            self.printed.append((origin, None, False))
 
-    def walk(statements, pad):
+    def statements(self, statements, pad):
+        printer = self.printer
         for s in statements:
-            # An empty frame holding comments keeps its braces apart, around them
-            if isinstance(s, ast.Frame) and (s.body or any(s.line < n < s.end for n in alone)):
-                printed.append((s.line, pad + printer.frame_head(s), True))
-                walk(s.body, pad + printer.indent)
-                close(s.end, pad, not s.body)
+            if isinstance(s, ast.Frame) and (s.body or any(s.line < n < s.end for n in self.alone)):
+                # An empty frame holding comments keeps its braces apart, around them
+                self.printed.append((s.line, pad + printer.frame_head(s), True))
+                self.statements(s.body, pad + printer.indent)
+                self.close(s.end, pad, not s.body)
             elif isinstance(s, ast.Assign) and isinstance(s.value, ast.BODIES):
-                printed.extend((o, t, k == 0) for k, (o, t) in enumerate(printer.body_head(s, pad)))
-                walk(s.value.body, pad + printer.indent)
-                close(s.value.end, pad)
+                self.add(printer.body_head(s, pad))
+                self.statements(s.value.body, pad + printer.indent)
+                self.close(s.value.end, pad)
             else:
-                printed.extend((o, t, k == 0) for k, (o, t) in enumerate(printer.statement(s, pad)))
+                self.add(printer.statement(s, pad))
 
-    # Sorted, each use keeps its own line, and so its trailing comment. The comments on their own
-    # lines between two uses go with the use under them; the ones above the first use stay at the
-    # head of the file. The blank lines between uses stay where they were: the n-th use printed
-    # follows a blank line when the n-th use of the source did, but comments brought up first
-    # keep a blank line from the head comments of the file.
-    gap = {}  # index into printed -> a blank line before it, in place of the source's
-    moved = set()  # the lines of the comments printed with their use
-    last_printed = {}  # use line -> index of the last printed line of that use
-    in_order = sorted(file.uses, key=lambda u: u.line)
-    above = {u.line: [] for u in in_order}
-    for prev, u in zip(in_order, in_order[1:]):
-        above[u.line] = [c for c in comments if c.line in alone and prev.line < c.line < u.line]
-        moved.update(c.line for c in above[u.line])
-    for n, u in enumerate(sorted_uses(file.uses)):
-        gap[len(printed)] = (n == 0 and bool(above[u.line])) or blank(
-            rows, (above[in_order[n].line] or [in_order[n]])[0].line - 1)
-        printed.extend((c.line, c.text.rstrip(), True) for c in above[u.line])
-        printed.extend((o, t, k == 0) for k, (o, t) in enumerate(printer.use(u)))
-        last_printed[u.line] = len(printed) - 1
-    if file.uses:
-        printed.append((max(u.line for u in file.uses), "", False))
+    def uses(self, file):
+        """Sorted, each use keeps its own line, and so its trailing comment. The comments on their
+        own lines between two uses go with the use under them; the ones above the first use stay at
+        the head of the file. The n-th use printed follows a blank line when the n-th use of the
+        source did, but comments brought up first keep a blank line from the head comments."""
+        in_order = sorted(file.uses, key=lambda u: u.line)
+        above = {u.line: [] for u in in_order}
+        for prev, u in zip(in_order, in_order[1:]):
+            above[u.line] = [c for c in self.comments if c.line in self.alone and prev.line < c.line < u.line]
+            self.moved.update(c.line for c in above[u.line])
+        for n, u in enumerate(sorted_uses(file.uses)):
+            self.gap[len(self.printed)] = (n == 0 and bool(above[u.line])) or blank(
+                self.rows, (above[in_order[n].line] or [in_order[n]])[0].line - 1)
+            self.printed.extend((c.line, c.text.rstrip(), True) for c in above[u.line])
+            self.add(self.printer.use(u))
+            self.last_printed[u.line] = len(self.printed) - 1
+        if file.uses:
+            self.printed.append((max(u.line for u in file.uses), "", False))
 
-    for i, g in enumerate(file.graphs):
-        if i:
-            printed.append((file.graphs[i - 1].end, "", False))
-        printed.extend((o, t, k == 0) for k, (o, t) in enumerate(printer.header(g)))
-        printed.extend((o, t, True) for o, t in printer.description(g))
-        walk(g.body, printer.indent)
-        close(g.end, "")
+    def graphs(self, file):
+        printer = self.printer
+        for i, g in enumerate(file.graphs):
+            if i:
+                self.printed.append((file.graphs[i - 1].end, "", False))
+            self.add(printer.header(g))
+            self.printed.extend((o, t, True) for o, t in printer.description(g))
+            self.statements(g.body, printer.indent)
+            self.close(g.end, "")
 
-    own, trailing = [], {}
-    uses_end = file.graphs[0].line if file.graphs else len(rows) + 1
-    for c in comments:
-        text = c.text.rstrip()
-        if c.line in moved:
-            continue
-        if c.line not in alone:
-            # After code: at the end of the printed line that code went to
-            # (its own line first: sorted uses are printed out of order)
-            on = [k for k, (o, t, _s) in enumerate(printed) if o == c.line and t]
-            within = [u.line for u in file.uses if u.line <= c.line < uses_end]
-            if on:
-                at = max(on)
-            elif within:
-                # On a later line of a use split over several: at the end of that use
-                at = last_printed[max(within)]
+    def place_comments(self, file):
+        """(own, trailing): the comments on lines of their own, (line, text), and those after code,
+        by the index of the printed line they end."""
+        own, trailing = [], {}
+        uses_end = file.graphs[0].line if file.graphs else len(self.rows) + 1
+        for c in self.comments:
+            if c.line in self.moved:
+                continue
+            if c.line in self.alone:
+                own.append((c.line, c.text.rstrip()))
             else:
-                at = max(k for k, (o, t, _s) in enumerate(printed) if o <= c.line and t)
-            trailing.setdefault(at, []).append(text)
-        else:
-            own.append((c.line, text))
+                trailing.setdefault(self.trailing_at(file, c, uses_end), []).append(c.text.rstrip())
+        return own, trailing
 
-    out = []
+    def trailing_at(self, file, c, uses_end):
+        """The printed line a comment after code goes to the end of: that of its code (its own line
+        first: sorted uses are printed out of order), the end of a use split over several lines, or
+        the last line printed before it."""
+        on = [k for k, (o, t, _s) in enumerate(self.printed) if o == c.line and t]
+        if on:
+            return max(on)
+        within = [u.line for u in file.uses if u.line <= c.line < uses_end]
+        if within:
+            return self.last_printed[max(within)]
+        return max(k for k, (o, t, _s) in enumerate(self.printed) if o <= c.line and t)
 
-    opener = ":" if printer.bny else "{"
+    def emit(self, own, trailing):
+        """The text: each comment on its own line before the first line whose code came after it."""
+        out = []
+        opener = ":" if self.printer.bny else "{"
 
-    def emit(origin, text, starts, after_blank=None):
-        if after_blank is None:
-            after_blank = blank(rows, origin - 1)
-        if starts and out and out[-1] and not out[-1].endswith(opener) and after_blank:
-            out.append("")
-        out.append(text)
+        def line(origin, text, starts, after_blank=None):
+            if after_blank is None:
+                after_blank = blank(self.rows, origin - 1)
+            if starts and out and out[-1] and not out[-1].endswith(opener) and after_blank:
+                out.append("")
+            out.append(text)
 
-    j = 0
-    for k, (origin, text, starts) in enumerate(printed):
-        # A comment on its own line goes before the first line whose code came after it
-        while j < len(own) and own[j][0] < origin:
-            line, comment = own[j]
-            emit(line, (ends[k] if text is None else indent(text, printer.indent)) + comment, True)
-            j += 1
-        if text is not None:
-            emit(origin, "  ".join([text] + trailing.get(k, [])), starts, gap.get(k))
-    for line, comment in own[j:]:
-        emit(line, comment, True)
-    return "\n".join(out) + "\n"
+        j = 0
+        for k, (origin, text, starts) in enumerate(self.printed):
+            while j < len(own) and own[j][0] < origin:
+                at, comment = own[j]
+                pad = self.ends[k] if text is None else indent(text, self.printer.indent)
+                line(at, pad + comment, True)
+                j += 1
+            if text is not None:
+                line(origin, "  ".join([text] + trailing.get(k, [])), starts, self.gap.get(k))
+        for at, comment in own[j:]:
+            line(at, comment, True)
+        return "\n".join(out) + "\n"
 
 
 def indent(text, step):

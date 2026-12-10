@@ -135,6 +135,10 @@ class Cond:
     col: int
 
 
+# The words of a node's look after `@`, in the order they are printed
+LOOK_FLAGS = ("hide", "mute")
+
+
 @dataclass
 class Look:
     """`@ "Label" #color hide mute` after a statement: how the node it makes is shown in the editor."""

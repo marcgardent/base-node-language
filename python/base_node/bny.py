@@ -8,10 +8,9 @@ that layout into the braces, arrows and colors of a .bn text, each token at its 
 .bny text: the parser reads the result as it reads a .bn, and its errors point into the .bny.
 """
 
+from .ast import LOOK_FLAGS
 from .errors import BnError, Diagnostic
 from .lexer import Token
-
-LOOK_FLAGS = ("hide", "mute")
 OPEN = ("(", "[", "{")
 CLOSE = (")", "]", "}")
 # What a line that goes on with the statement above starts with: a pipe, an operator, the branches of
