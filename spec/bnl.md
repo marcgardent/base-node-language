@@ -49,7 +49,7 @@ A `.bnl` alone is complete: its code is built, then its layout applied.
 - `kind`: `graph`, `node`, `frame` or `wire`.
 - `place`: the address of what the line places (below); for a wire, its points ` -> ` apart.
 - Each attribute is a word, followed by its value, except for a flag, which stands alone:
-  `collapsed`, `free`, `mute`, `preview`, `texture`.
+  `collapsed`, `custom_color`, `free`, `mute`, `preview`, `texture`.
 - A value is a number (`140`, `-12.5`), a string in `.bn`'s quotes (`"Math.001"`), a bare word
   (`GEOMETRY`, `off`), an address (`ripples::"Waves"`), or a tuple of them in parentheses,
   `, ` apart (`(-200, 40)`, `("Socket_2", "Name")`).
@@ -175,17 +175,20 @@ The attributes are the host's. Blender's, as the add-on writes and reads them:
 | Attribute | Blender | Written |
 |---|---|---|
 | `at (x, y)` | `Node.location_absolute` | always |
-| `width` | `Node.width` | always, but on a reroute |
+| `width` | `Node.width` | always, but on a reroute; Blender sets no width under the node type's least, which a node of an old file may have: it comes back at that least |
+| `height` | `Node.height` | when not 100, but on a frame (its `size`): no editor draws it since 2.8, old files keep their own |
 | `name` | `Node.name` | always |
 | `hide_in (…)`, `hide_out (…)` | `NodeSocket.hide` | the hidden sockets |
-| `pins (…)` | `NodeSocket.pin_gizmo` | the pinned inputs |
+| `expand_in (…)`, `expand_out (…)` | `NodeSocket.show_expanded` | the unfolded sockets |
+| `pins (…)`, `pins_out (…)` | `NodeSocket.pin_gizmo` | the pinned inputs, outputs |
 | `options off` | `Node.show_options` | when off |
-| `preview`, `texture` | `Node.show_preview`, `show_texture` | when on |
+| `preview`, `texture` | `Node.show_preview`, `show_texture` | when on; off when the line has no such word, though a new node of the type shows it (Render Layers) |
 | `panels (…)` | `Node.panel_states[i].is_collapsed` | `open` or `closed`, each panel of the node |
 | `active_index`, `active_input_index`, `active_output_index`, `active_generation_index`, `active_main_index` | the same | the row of an item list shown as active, when not the first |
 | `warnings` | `Node.warning_propagation` | when not `ALL` |
+| `color (r, g, b)` | `Node.color` | exact, when used or when not a new node's (0.608 each): the code's `#rrggbb` has 8 bits a channel |
 | `parent` | `Node.parent` | the frame's address, or `none`, when it is not the frame the code puts the node in |
-| `label`, `color (r, g, b)`, `collapsed`, `mute` | `label`, `color`, `hide`, `mute` | only for what the code has no statement for (Group Inputs, reroutes, zone inputs): a node of the code has them in its `@` look |
+| `label`, `custom_color`, `collapsed`, `mute` | `label`, `use_custom_color`, `hide`, `mute` | only for what the code has no statement for (Group Inputs, reroutes, zone inputs): a node of the code has them in its `@` look |
 
 ### `frame`
 
@@ -197,12 +200,15 @@ The attributes are the host's. Blender's, as the add-on writes and reads them:
 | `label_size` | `NodeFrame.label_size` | when not 20 |
 | `text`, `text_body` | `NodeFrame.text` | the Text datablock the frame shows: its name and its content. A file that has a text of that name keeps its own |
 
-A frame the code makes and the layout leaves empty is removed: the tree had none there.
+A frame the code makes and the layout leaves empty is removed: the tree had none there. So is a
+Group Input the code makes that no line places and that the wires leave with nothing coming out: the
+tree had none there.
 
 ### Left out
 
 The editor's state: the selection, the active node, the view's center and zoom, the tree's
-annotation.
+annotation, a String node's text box (`textbox_state`: how far it is scrolled and how many lines it
+shows, which the editor sets as it draws and Python cannot write).
 
 ## Git
 
