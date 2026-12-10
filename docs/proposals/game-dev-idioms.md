@@ -70,7 +70,7 @@ today and which structure or sugar of sections 3 and 4 helps it.
 | I4 | **Events are values.** A collision, a key pressed, a message is a `Bool` this tick or a list of what happened; reacting is choosing a value | `hit ? lives - 1 : lives` | a list of events of several kinds has no type | `enum` with payload (D3), lists (D4) |
 | I5 | **Commands out.** Spawn, play a sound, go to a scene: data returned by the tick, applied by the host after it, in order | one named output per kind of command | the outputs grow with every new command | `enum` with payload (D3), lists (D4) |
 | I6 | **Entities as a table.** Enemies, bullets, pickups: one row per entity, one column per component; a system is a function over every row | points of a `Geometry` with named attributes (`StoreNamedAttribute`, `NamedAttribute`), `DeleteGeometry` to despawn, `JoinGeometry` to spawn | attribute names as strings, types repeated at each read | `record` as a table schema (D6) |
-| I7 | **Previous value and timers.** "Pressed this tick but not the last", cooldowns, tweens, springs | a field of the state; a graph that compares | nothing serious: library work | stdlib module `live` (section 6) |
+| I7 | **Previous value and timers.** "Pressed this tick but not the last", cooldowns, tweens, springs | a field of the state; a graph that compares | nothing serious: library work | stdlib module `tick` (section 6) |
 | I8 | **Deterministic random.** Same inputs, same game, for replay | `RandomValue(seed: …, id: …)`, `HashValue` with the tick index | none | nothing to add |
 
 Two more are already well served and need nothing: **behaviours as closures** (an enemy's AI is a
@@ -188,7 +188,7 @@ targets (4.5, 5.2, 5.3).
 
 ### Small structures: library, not language
 
-The standard library module `live` (section 6) steps them. Its first version, written before
+The standard library module `tick` (section 6) steps them. Its first version, written before
 any sugar, takes each field as an input and gives it back as an output: `timer`, `cooldown`,
 `pulse`, `approach`, `damp`, `spring`, `tween`, `random float`, `chance`, `rising`, `falling`,
 `toggle`, overlaps. Once `record` exists, the same graphs take records instead: `Timer` (left,
@@ -319,7 +319,7 @@ per command; the nodes it builds are the same.
 | Grammar of S1–S8, their syntax tree, printer and formatter, conformance cases | the core (this repository), a 1.x minor, Python and Rust together |
 | What they build in Blender: Bundle, Menu or Int, List, attributes, Grid, by version | base-node-for-blender, its checker and translator |
 | What they build in Blade; the `logic` kind, input, collision and command nodes | Blade, its `blade` target |
-| `timer`, `cooldown`, `pulse`, `approach`, `damp`, `spring`, `tween`, `random float`, `chance`, `rising`, `falling`, `toggle`, overlaps | the standard library module `live`, written in `.bn`: in base-node-for-blender for Blender, and the same text as a Blade plugin, as it uses arithmetic, comparisons and Random Value only |
+| `timer`, `cooldown`, `pulse`, `approach`, `damp`, `spring`, `tween`, `random float`, `chance`, `rising`, `falling`, `toggle`, overlaps | the standard library module `tick`, written in `.bn`: in base-node-for-blender for Blender, and the same text as a Blade plugin, as it uses arithmetic, comparisons and Random Value only |
 
 ## 7. Recommendation and lots
 
@@ -332,7 +332,7 @@ behind it (Blade's Interactive Scene lot 1 gives the first ones):
    point; it may ship as `get(xs, i)` first.
 3. **`??` and map literals** (S7, S8), only if texts ask for them.
 
-The stdlib module `live` needed no new syntax and is written: base-node-for-blender, branch
+The stdlib module `tick` needed no new syntax and is written: base-node-for-blender, branch
 `claude/project-thread-1zsk4m`, 18 graphs, 43 values checked in Blender 4.5, 5.2 and 5.3. It is
 meant to serve as a Blade plugin too. Rewriting it with `record` and `enum` is how lot 1 of the
 sugar gets tested.
@@ -349,5 +349,5 @@ sugar gets tested.
 5. Indexing `xs[i]`, which shares `[` with settings: ship it, or `get(xs, i)` only? *Recommended:
    try it in lot 2 against the conformance suite, fall back to `get` if it is fragile.*
 6. When to start the grammar: now, or after the Interactive Scene's first game texts?
-   *Decided 2026-12-05: the stdlib module now (named `live`, also a Blade plugin), the
+   *Decided 2026-12-05: the stdlib module now (named `tick`, also a Blade plugin), the
    grammar after, tested by rewriting that module.*
