@@ -34,9 +34,25 @@ ignores it.
 ### In step or not
 
 A tool that reads a `.bnl` beside a `.bn` compares the hash of the head with the hash of the `.bn`'s
-code. Same hash: the `.bnl` is read as it is. Another hash: the `.bn` was edited since and wins; the
-layout lines are applied to the `.bn`'s code by their addresses (below), those that name nothing in it
-are dropped, and the host arranges what has no line. Nobody is asked anything.
+code. Same hash: the `.bnl` is read as it is. Another hash: the `.bn` was edited since and wins; its
+layout is carried over from the `.bnl`'s code to the `.bn`'s, and the host arranges what has no line.
+Nobody is asked anything.
+
+Carrying over pairs the nodes of the old code with those of the new one, as a diff does, then moves
+each line from the old node's address to its partner's. Two nodes pair, the most certain first, when:
+
+1. they compute the same thing: the same node (callee or operator, settings) fed by the same
+   inputs, a name standing for the expression it is bound to, so that a statement renamed, inlined or
+   split still pairs;
+2. the same, but for the values of their literals;
+3. they are of one kind and most of the nodes that feed them or that they feed are paired together;
+4. they are of one kind at the same address;
+5. each is the one node of its kind left in its graph.
+
+A graph keeps its name; when one graph of each code is left unpaired, they are the same one renamed.
+A line that names a node with no partner is dropped. A line that names no node of the code (a Group
+Input, a reroute, a frame, a graph) keeps its place, the scope it sits in moved with its node. A
+code that does not parse is matched by address alone.
 
 A `.bnl` alone is complete: its code is built, then its layout applied.
 

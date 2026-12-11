@@ -5,6 +5,15 @@ What changed for a user of the Base Node language and its core, by version. The 
 [Semantic Versioning](https://semver.org/) as [`spec/versioning.md`](spec/versioning.md) says.
 Versions below 1.0.0 are pre-releases: the text format can change between them.
 
+## [Unreleased]
+
+### Language
+
+- Added: [`spec/bnl.md`](spec/bnl.md), the `.bnl` format, version 1: the whole graph beside its `.bn`
+  (or `.bny`), its code then one line per thing its canvas shows, each line addressed by the syntax
+  tree; a `.bn` edited since takes its layout carried over node by node, as a diff does. The language
+  itself does not change.
+
 ## [1.1.0-rc.1] - 2026-12-08
 
 ### Language
