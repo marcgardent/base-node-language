@@ -17,8 +17,6 @@ from .lexer import WORD_NUMBERS, lex, tokenize
 COMPARE = ("<", "<=", ">", ">=", "==", "!=")
 WORDS = {"dot": "⋅", "cross": "×", "·": "⋅"}
 
-# The words of a node's look after `@`, in the order they are printed
-LOOK_FLAGS = ("hide", "mute")
 
 # The names each zone gives its body, beside its items: they hold a value there, so `iteration < n`
 # compares (spec/reference.md, 6). The same whatever the version of the host and the settings
@@ -101,6 +99,13 @@ class Parser:
             self.not_reserved()
         self.fail(f"expected {what or text or kind}, found {describe(self.tok)}")
 
+    def ends_list(self, close, what=None):
+        """After an item of a list: True when no comma follows, its closing token then consumed."""
+        if self.accept(","):
+            return False
+        self.expect(close, what=what)
+        return True
+
     def not_reserved(self, tok=None):
         """Refuses a reserved word where a name is written: `inf = 1.0`, `f(true: x)`."""
         tok = tok or self.tok
@@ -159,8 +164,7 @@ class Parser:
             names = []
             while not self.accept(")"):
                 names.append(self.expect("IDENT", what="graph name").text)
-                if not self.accept(","):
-                    self.expect(")")
+                if self.ends_list(")"):
                     break
             if not names:
                 self.fail("empty list: write use " + name.text + " for the whole module", t)
@@ -220,8 +224,7 @@ class Parser:
             while self.accept("|"):
                 types.append(self.expect("IDENT", what="type after '|'").text)
             out.append(ast.TypeParam(t.text, types, t.line, t.col))
-            if not self.accept(","):
-                self.expect(">", what="'>' after the type parameters")
+            if self.ends_list(">", what="'>' after the type parameters"):
                 return out
 
     def at_type_args(self, name):
@@ -252,40 +255,47 @@ class Parser:
                 if not header:
                     self.fail("panels can only be defined in the header of a named graph")
                 items.append(self.panel())
-                if not self.accept(","):
-                    self.expect(close)
-                    break
-                continue
-            name = self.accept("STRING") or self.expect("IDENT", what="name")
-            alias = None
-            if self.at("IDENT", "as"):
-                self.not_reserved(self.peek())
-            if self.at("IDENT", "as") and self.peek().kind == "IDENT":
-                if not header:
-                    self.fail("'as' can only be used in the header of a named graph")
-                self.advance()
-                alias = self.advance().text
-            self.expect(":")
-            t = self.expect("IDENT", what="type")
-            p = ast.Param(name.text, t.text, name.line, name.col, alias=alias)
-            if self.accept("("):
-                p.options = self.args(named_only=True)
-            if self.accept("="):
-                p.default = self.unary()
-            if self.at("IDENT", "in") and self.peek().kind != ":":
-                # Either side may be left open: `in 0.0..`, `in ..1.0`
-                self.advance()
-                lo = None if self.at("..") else self.unary()
-                self.expect("..", what="'..' between min and max")
-                hi = self.unary() if self.tok.kind in ("NUMBER", "-") else None
-                if lo is None and hi is None:
-                    self.fail("empty range: specify at least min or max")
-                p.range = (lo, hi)
-            items.append(p)
-            if not self.accept(","):
-                self.expect(close)
+            else:
+                items.append(self.param(header))
+            if self.ends_list(close):
                 break
         return items
+
+    def param(self, header):
+        """`name as key: Type(options) = default in lo..hi`, all but `name: Type` optional."""
+        name = self.accept("STRING") or self.expect("IDENT", what="name")
+        alias = self.param_alias(header)
+        self.expect(":")
+        t = self.expect("IDENT", what="type")
+        p = ast.Param(name.text, t.text, name.line, name.col, alias=alias)
+        if self.accept("("):
+            p.options = self.args(named_only=True)
+        if self.accept("="):
+            p.default = self.unary()
+        if self.at("IDENT", "in") and self.peek().kind != ":":
+            self.advance()
+            p.range = self.param_range()
+        return p
+
+    def param_alias(self, header):
+        """The key after `as`, or None."""
+        if self.at("IDENT", "as"):
+            self.not_reserved(self.peek())
+        if not (self.at("IDENT", "as") and self.peek().kind == "IDENT"):
+            return None
+        if not header:
+            self.fail("'as' can only be used in the header of a named graph")
+        self.advance()
+        return self.advance().text
+
+    def param_range(self):
+        """`lo..hi` after `in`: either side may be left open, `0.0..`, `..1.0`."""
+        lo = None if self.at("..") else self.unary()
+        self.expect("..", what="'..' between min and max")
+        hi = self.unary() if self.tok.kind in ("NUMBER", "-") else None
+        if lo is None and hi is None:
+            self.fail("empty range: specify at least min or max")
+        return lo, hi
 
     def panel(self):
         t = self.advance()
@@ -341,12 +351,12 @@ class Parser:
         label = self.accept("STRING") if self.tok.line == at.line else None
         color = self.accept("COLOR") if self.tok.line == at.line else None
         flags = []
-        while self.at("IDENT") and self.tok.text in LOOK_FLAGS and self.tok.line == at.line:
+        while self.at("IDENT") and self.tok.text in ast.LOOK_FLAGS and self.tok.line == at.line:
             if self.tok.text in flags:
                 self.fail(f"'{self.tok.text}' given twice")
             flags.append(self.advance().text)
         if label is None and color is None and not flags:
-            self.fail(f"after @ on the same line: a \"label\", a #color, {', '.join(LOOK_FLAGS)}")
+            self.fail(f"after @ on the same line: a \"label\", a #color, {', '.join(ast.LOOK_FLAGS)}")
         return ast.Look(flags, at.line, at.col, label and label.text, color and color.text)
 
     def frame(self):
@@ -602,7 +612,7 @@ class Parser:
         if self.at("KEYWORD", "graph"):
             self.fail("a graph with no name is the value of an assignment: f = graph(x: Float) -> Float { … }")
         if self.at("KEYWORD", "xor") and self.peek().kind == "(":
-            # The function form, kept from before `xor` was an operator
+            # `xor(a, b)`: the function form of the operator
             self.advance()
             self.advance()
             args = self.args()
@@ -690,8 +700,7 @@ class Parser:
                     self.fail("positional argument after named argument")
                 args.append(ast.Arg(None, self.expr(), t.line, t.col))
             height = max(height, self.height)
-            if not self.accept(","):
-                self.expect(")")
+            if self.ends_list(")"):
                 break
         self.leave()
         self.height = height
@@ -719,8 +728,7 @@ class Parser:
                     self.fail("positional setting after named setting")
                 out.append(ast.Setting(None, self.setting_value(), t.line, t.col))
             height = max(height, self.height)
-            if not self.accept(","):
-                self.expect("]", what="',' or ']' after a setting")
+            if self.ends_list("]", what="',' or ']' after a setting"):
                 break
         self.leave()
         self.height = height
@@ -784,8 +792,7 @@ class Parser:
                 self.fail("positional argument after named argument")
             args.append(ast.Arg(name, self.setting_value(), t.line, t.col))
             height = max(height, self.height)
-            if not self.accept(","):
-                self.expect(")")
+            if self.ends_list(")"):
                 break
         self.leave()
         self.height = height
