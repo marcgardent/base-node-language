@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 
-__version__ = "1.2.0rc1"
+__version__ = "1.2.0"
 
 from .errors import BnError, Diagnostic
 from .format import format_source
