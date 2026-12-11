@@ -1,6 +1,6 @@
 # Base Node (`.bn`) Language Reference
 
-Language Edition 2026 · Specification Version 1.2.0-rc.1 (the LTS).  
+Language Edition 2026 · Specification Version 1.2.0 (the LTS).  
 See [Versioning Specification](versioning.md) for stability policies and release lifecycles.
 
 This reference is the language: how a text is read, printed and formatted. It names no destination.
