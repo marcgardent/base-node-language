@@ -1,7 +1,7 @@
 # Writing games in Base Node: idioms, data structures and syntactic sugar — proposal
 
-**State:** proposal, second version, 2026-12-05, for Marc to decide. Nothing in the language, the
-parsers or the conformance suite changes with this document.
+**State:** decided 2026-12-11 (section 8). Lot 1 of the grammar (`record`, `enum`, `with`,
+`match`) is implemented on its own branch; this document changes nothing in the language by itself.
 
 **History.**
 
@@ -124,8 +124,7 @@ targets (4.5, 5.2, 5.3).
   `match c { Spawn(object, at): …, Quit: … }` takes it apart (S4).
 - **Blender.** A `Bundle` with an `Int` item `case` and the case's fields (`CombineBundle`);
   `match` is an `IndexSwitch` on `case` and `GetBundleItem` per field (5.2+).
-- **Choice.** One word, `enum`, for both D2 and D3 (as Rust and Swift do), or a second word,
-  `variant`, for D3 (question 2).
+- **Decided.** One word, `enum`, for both D2 and D3, as Rust and Swift do (section 8).
 
 ### D4. List: an ordered sequence of one type
 
@@ -323,8 +322,8 @@ per command; the nodes it builds are the same.
 
 ## 7. Recommendation and lots
 
-No reserved word. Add the sugar in three minors, each once the one before has real game texts
-behind it (Blade's Interactive Scene lot 1 gives the first ones):
+No reserved word. Add the sugar in three minors, lot 1 now (section 8), the next ones once game
+texts ask for them:
 
 1. **`record`, `enum` (with payload), `with`, `match`** (S1–S4): the structures every tick uses
    (D1–D3, D6). Blender 4.5+ for records and enums, 5.2+ for field-by-path updates.
@@ -332,22 +331,22 @@ behind it (Blade's Interactive Scene lot 1 gives the first ones):
    point; it may ship as `get(xs, i)` first.
 3. **`??` and map literals** (S7, S8), only if texts ask for them.
 
-The stdlib module `tick` needed no new syntax and is written: base-node-for-blender, branch
-`claude/project-thread-1zsk4m`, 18 graphs, 43 values checked in Blender 4.5, 5.2 and 5.3. It is
+The stdlib module `tick` needed no new syntax and is written: base-node-for-blender, `stdlib/tick.bn`
+(merged in its PR 32), 18 graphs, 43 values checked in Blender 4.5, 5.2 and 5.3. It is
 meant to serve as a Blade plugin too. Rewriting it with `record` and `enum` is how lot 1 of the
 sugar gets tested.
 
-## 8. Questions for Marc
+## 8. Decisions
 
-1. Sugar instead of reserved words, contextual and in 1.x minors: agreed? *Recommended: yes.*
-2. Events and commands: one word `enum` for plain cases and cases with fields, or `enum` and a
-   second word `variant`? *Recommended: one word, `enum`.*
-3. Entities as tables of points (D6, `Geometry(record: Enemy)`): the main way to hold many
-   entities? *Recommended: yes, it is what Blender and Blade run fast.*
-4. The list type: `[Command]`, or keep `Command(structure_type: LIST)` and add only the literal?
-   *Recommended: `[Command]`, it is what a reader expects.*
-5. Indexing `xs[i]`, which shares `[` with settings: ship it, or `get(xs, i)` only? *Recommended:
-   try it in lot 2 against the conformance suite, fall back to `get` if it is fragile.*
-6. When to start the grammar: now, or after the Interactive Scene's first game texts?
-   *Decided 2026-12-05: the stdlib module now (named `tick`, also a Blade plugin), the
-   grammar after, tested by rewriting that module.*
+Marc settled every question on 2026-12-11, each with the recommended option:
+
+1. **Sugar, not reserved words.** Every form is contextual and comes in a 1.x minor.
+2. **One word, `enum`,** for plain cases and cases with fields. No `variant`.
+3. **Entities are tables of points,** `Geometry(record: Enemy)` (D6): the main way to hold many
+   entities, as Blender and Blade run them fast.
+4. **The list type is written `[Command]`,** not `Command(structure_type: LIST)`.
+5. **Indexing `xs[i]` is tried in lot 2** against the conformance suite, with `get(xs, i)` as the
+   fallback if it proves fragile.
+6. **The grammar starts now,** without waiting for the Interactive Scene's first game texts (this
+   replaces the 2026-12-05 decision to wait). Lot 1 (S1–S4) is tested by rewriting the stdlib
+   module `tick` with it.
