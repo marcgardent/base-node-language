@@ -1,6 +1,6 @@
 # Base Node (`.bn`) Language Reference
 
-Language Edition 2026 · Specification Version 1.1.0-rc.1 (the LTS).  
+Language Edition 2026 · Specification Version 1.2.0-rc.1 (the LTS).  
 See [Versioning Specification](versioning.md) for stability policies and release lifecycles.
 
 This reference is the language: how a text is read, printed and formatted. It names no destination.
@@ -18,7 +18,7 @@ A `.bn` file is UTF-8 text containing:
    - `use curves2d (ring_2d)` imports selected symbols into local scope (`ring_2d(...)`).
    - `use math from "lib/math.bn"` imports from a file, by a path the host resolves. A source is a file, never a URL: reading a `.bn` makes no network request.
    - Without `from`, the host finds the module, in an order of its own.
-2. One or more `graph` declarations.
+2. One or more `graph`, `record` and `enum` declarations, in any order ([3](#3-graph-declaration), [3.5](#35-records-and-enums)). A file of records and enums alone is a module of types.
 
 `//` starts a line comment. Whitespace and newlines are not significant outside literals; a statement ends when the next token cannot continue the current expression.
 
@@ -65,7 +65,7 @@ A directive written twice or without a value, a `@module` that is not an identif
 - **Quoted name**: `"Point Count"`. Referenced in expressions by its `snake_case` key (`point_count`), or given an explicit key via `as`: `"Scale" as random_scale: Float`. The key of a name that is not a bare identifier is the name lowercased, each run of characters an identifier does not hold made one `_` and those at its ends dropped, a `_` before it when it does not start as an identifier and after it when it is a reserved word: `"x²"` is `x`, `"2D"` is `_2d`, `"Rotation °"` is `rotation`, `"not"` is `not_`. A key is always a bare identifier, its own key. A graph of a module is called by its name quoted after the module when that name is not identifiers joined by `::`: `c2::"parallel contour 2d"(…)`; `m::"a::b"` is the name `m::a::b`, written so.
 - **String**: `"…"` on one line, its characters as written but for `\`, which starts an escape: `\"`, `\\`, `\n` (a line feed), `\t`, `\r`, and `\u{…}`, any character by its code in 1 to 6 hex digits (`\u{1F600}`), a Unicode scalar value (at most `10ffff`, no surrogate). Another escape is an error at its `\` (`unknown escape '\q': a string's escapes are \", \\, \n, \t, \r and \u{…}, a character's code in 1 to 6 hex digits`), and so is a line break inside a string (`unclosed string`), written `\n`. A quoted name, a description, a frame's title, a look's label and the file of a `use` are strings. The printer writes `\"`, `\\`, `\n`, `\t`, `\r`, every other control character (U+0000 to U+001F, U+007F) as `\u{…}` in lowercase hex without leading zeros (`\u{1b}`), and any other character as itself: any string reads back as it was.
 - **Reserved words**: `graph`, `return`, `true`, `false`, `and`, `or`, `xor`, `not`, `dot`, `cross`, `inf`, `nan`. `inf` and `nan` are floats, infinity and not a number, written so wherever a number is ([5](#5-expressions)): `-inf` is the negation of `inf` as `-1.0` is of `1.0`, a NaN of any sign is written `nan`, and `inf_x`, `Inf` are names. A reserved word names nothing: `inf = 1.0`, an input, an item or a type parameter of that name is refused at the word (`'inf' is a reserved word: choose another name`). A socket a host names like a reserved word takes a trailing `_` as its key (`not_`, `inf_`), and a label or a name that is one is written quoted (`."inf"`).
-- **Contextual keywords**: `use`, `from`, `_`. The calls that take a body are no words of the language: `repeat`, `simulate` and `foreach` are names a host gives to such calls ([6](#6-calls-with-a-body-and-nameless-graphs)), and may name a state, a local or a graph. The parser knows the names each of them gives its body, which hold a value there: `iteration` in a `repeat`, `delta_time` in a `simulate`, `index` and `element` in a `foreach`, whatever the host's version and the call's settings ([3.4](#34-templates)).
+- **Contextual keywords**: `use`, `from`, `_`; `record` and `enum` at the start of a declaration, before its name ([3.5](#35-records-and-enums)); `with` after a value, before `(`, and `match` before a subject and `{` ([5.2](#52-with-and-match)). Anywhere else each is a name: `record graph g(with: Float)` is a graph of kind `record` with an input `with`, `match(m)` a call. The calls that take a body are no words of the language: `repeat`, `simulate` and `foreach` are names a host gives to such calls ([6](#6-calls-with-a-body-and-nameless-graphs)), and may name a state, a local or a graph. The parser knows the names each of them gives its body, which hold a value there: `iteration` in a `repeat`, `delta_time` in a `simulate`, `index` and `element` in a `foreach`, whatever the host's version and the call's settings ([3.4](#34-templates)).
 - **Enum values**: an identifier in a call's settings is an enum value, or a template's type: `Math[POWER]`, `StoreNamedAttribute[domain: FACE]` ([5](#5-expressions)). A value that is no bare identifier, `_`, or a name that holds a value there is written as a string: `NoiseTexture[noise_dimensions: "3D"]`, `AlignEulerToVector["X"](…)` in a graph with an input `X`; so is a value named like a reserved word (`"inf"`).
 
 ## 3. Graph Declaration
@@ -158,6 +158,48 @@ grammar refuses. Before LTS this is a minor version of the specification (0.11.0
 Python and Rust packages with it ([versioning, 3](versioning.md#3-lifecycle--stability-policy-pre-lts-vs-lts)).
 A text using templates is not read by a toolchain before 0.12.0: it is refused there at the `<`.
 
+### 3.5 Records and Enums
+
+*Since the specification version 1.2.0. The Python and Rust parsers read and print them; what a
+record, an enum and their values build, and which types their fields may have, are the host's.*
+
+A **record** is a type with named fields; an **enum**, a type of named cases, each with fields of
+its own or none. Both are declared at the top of a file, beside the graphs, and are types wherever a
+type is written ([3.1](#31-types)).
+
+```bn
+record Player(position: Vector, lives: Int = 3, cooldown: Float = 0.0 in 0.0..)
+enum Mode(Idle, Walk, Dash, Dead)
+enum Command(Spawn(object: String, at: Vector), Sound(name: String), Quit)
+
+logic graph hurt(player: Player, mode: Mode) -> Player {
+  lives = mode == Mode.Dead ? 0 : player.lives - 1
+  return player with (lives: lives)
+}
+```
+
+- **A record's fields** are written as a graph's inputs are ([3.2](#32-parameters)): a name, a type,
+  its options, a default and a range, but no panel and no `as` key. A record has one field at least
+  (`a record has fields: record Player(value: Float)`).
+- **An enum's cases** are names, separated by commas; a case with fields writes them in
+  parentheses, as a record's (`Spawn(object: String, at: Vector)`), and a case with none writes no
+  parentheses (`a case with no fields writes no parentheses: Quit`). An enum has one case at least.
+- **Values** need no syntax of their own: `Player(position: p)` builds a record (a call), `p.lives`
+  reads a field (an output access), `Mode.Dead` is a case (an output access) and
+  `Command::Spawn(object: "Bullet", at: p)` a case with its fields (a qualified call). `with` copies a
+  value with fields changed and `match` chooses by case ([5.2](#52-with-and-match)).
+- **A table of entities** is a type with a record as its option: `enemies: Geometry(record: Enemy)`
+  (an option, [3](#3-graph-declaration)), its columns read as fields, `enemies.hp`, and written with
+  `with`. What it builds is the host's.
+- **Order**: the declarations of a file, graphs, records and enums, keep the order they are written
+  in; a record or an enum may name a type declared after it.
+
+**Edition and versions.** The syntax is added to Edition 2026: every text valid before reads as before,
+as `record Player(` and `enum Mode(` at the top of a file were syntax errors, and so were `with (` after
+a value and `match m {`. It is a minor version of the specification (1.1 → 1.2) and of the Python and
+Rust packages with it ([versioning, 3](versioning.md#3-lifecycle--stability-policy-pre-lts-vs-lts)). A
+text using them is refused by a toolchain before 1.2.0.
+
 ## 4. Statements
 
 | Syntax | Meaning |
@@ -231,7 +273,7 @@ a = NamedAttribute[T](name: name)        // T, a template's type, as a setting's
 - **Inputs**: in parentheses, by position or by name (`socket: value`, the key of the socket), those by position first (`positional argument after named argument`). Which values go by position in the canonical form is the host's.
 - **Output access**: `node.output_name`, and `v.x`, `v.y`, `v.z` as any name after the dot.
 - **Pipe**: `a |> f(b)` is `f(a, b)`: `a` is the value that goes first unnamed. The value passed on may be one output of a call of several: `mesh |> SeparateGeometry(selection: s).selection |> SetPosition(…)` is `SetPosition(SeparateGeometry(mesh, selection: s).selection)`. Its canonical layout is in [5.1](#51-canonical-layout)
-- **Operators**: `+`, `-`, `*`, `/`, the comparisons `<`, `<=`, `>`, `>=`, `==`, `!=`, the logical `and`, `or`, `xor`, `not`, and the products of two vectors, `u ⋅ v` (`u dot v`, `u·v`) and `u × v` (`u cross v`). Loosest first: `? :`, `|>`, `or xor`, `and`, `not`, comparisons, `+ -`, `* / ⋅ ×`, unary `-`, then `.socket`. What each builds is the host's.
+- **Operators**: `+`, `-`, `*`, `/`, the comparisons `<`, `<=`, `>`, `>=`, `==`, `!=`, the logical `and`, `or`, `xor`, `not`, and the products of two vectors, `u ⋅ v` (`u dot v`, `u·v`) and `u × v` (`u cross v`). Loosest first: `? :`, `|>` and `with` ([5.2](#52-with-and-match)), `or xor`, `and`, `not`, comparisons, `+ -`, `* / ⋅ ×`, unary `-`, then `.socket`. What each builds is the host's.
 - **Ternary**: `cond ? a : b` is `a` where the condition holds, `b` elsewhere. It binds loosest, looser than `|>`: its branches are whole expressions (`big ? mesh |> SubdivideMesh() : mesh`), the last one may be a ternary again (`a > b ? 1.0 : a < 0.0 ? 2.0 : 3.0` reads `a > b ? 1.0 : (a < 0.0 ? 2.0 : 3.0)`), and it takes parentheses as a condition, as the first branch, as an operand (`(on ? a : b) * 2.0`) and before a pipe (`(on ? fine : coarse) |> SetShadeSmooth()`). What it builds is the host's.
 - **Functions**: a call of a name the host gives a meaning of its own, as `sin(x)`, `max(a, b)`, `smooth_min(d1, d2, 0.1)`, is written as any call.
 
@@ -274,7 +316,52 @@ The formatter and the printer print one layout, set by a width of 100 characters
     |> SetShadeSmooth()
 ```
 
+- **Records and enums** follow a graph's header: on one line while it fits, else one field or case
+  per line, four spaces in, and `)` alone on the last line; a case with fields too long for its line
+  has its fields one per line, four spaces further in. Two declarations of types that follow each
+  other stay together, a blank line between them where the source had one; a graph has a blank line
+  before and after it.
+- **`with`** spreads as a call does: the value and `with (` stay on the line, each field on a line of
+  its own, the `)` after the last one.
+- **`match`** spreads with `match subject {` on the line, each case on a line of its own one indent
+  further in, a comma after each but the last, and `}` alone on the last line, at the indent of the
+  line the match starts on.
+
 The layout depends on the syntax tree alone: printing the parse of a printed text gives the same text.
+
+### 5.2 `with` and `match`
+
+*Since the specification version 1.2.0 ([3.5](#35-records-and-enums)).*
+
+```
+with_expr  := operand 'with' '(' IDENT ':' expr (',' IDENT ':' expr)* ','? ')'
+match_expr := 'match' subject '{' case ':' expr (',' case ':' expr)* ','? '}'
+subject    := IDENT (('.' | '::') (IDENT | STRING))*
+case       := IDENT | IDENT '(' IDENT (',' IDENT)* ')' | '_'
+```
+
+```bn
+next = player with (position: player.position + move * dt, lives: player.lives - 1)
+speed = match mode { Walk: 4.0, Dash: 8.0, _: 0.0 }
+x = match command { Spawn(object, at): at.x, Sound(name): 0.0, Quit: 1.0 }
+```
+
+- **`with`** copies a value with the fields it names changed, by name only (`a field of with is
+  written name: value`, and none is refused: `with changes fields: p with (lives: 2)`). It is as
+  strong as `|>`, and chains with it left to right: `p with (lives: 2) |> f()` pipes the copy,
+  `g |> f() with (lives: 3)` changes what `f` gives. It is looser than every operator: as an operand
+  it takes parentheses, `(p with (lives: 2)).lives`. On a record it makes a record; on a table, it
+  writes its columns; what it builds is the host's.
+- **`match`** is a value: the value of the case the subject is in. The subject is a name, or a name
+  and its outputs (`match player.mode {`), written without parentheses, as `match(m) {}` is a call and
+  a frame with no title; a subject that is anything else is bound to a name first. A case is a case's
+  name, `_` for the cases left, or a case's name and the fields it binds, by name: in its value they
+  hold a value (`Spawn(object, at): at.x`), so a `<` after them compares. A match has one case at
+  least. Which cases a subject has, and whether a match handles every one of them or writes `_`, the
+  host says.
+- `with` and `match` are words only there: `with` stays a name where no `(` follows it after a value,
+  and `match` where no subject and `{` follow it, or where the word after it goes on with a value
+  named `match` (`match dot n`, a product; `in`, `as`, `with`).
 
 ## 6. Calls with a Body, and Nameless Graphs
 
@@ -302,8 +389,8 @@ A `.bn` text may come from anyone. Reading one ends with a tree or an error, nev
 | Limit | Value | What counts |
 |---|---|---|
 | Source size | 4 MiB | The bytes of the text, in UTF-8 |
-| Nesting | 32 | What is open at once: `(…)`, the arguments or options of a call, a `{…}` block (frame, panel, the body of a call or of a nameless graph), each prefix `-` or `not`, and the branches of each `? :` (a chain `a ? x : b ? y : …` opens one per `?`) |
-| Expression height | 256 | The nodes one inside another in an expression: a name or a literal is 1, and each operator, call, tuple or `.socket` is one more than the tallest of what it holds. A chain counts for its length: `a + b + c` is 3, and so is a pipe of two steps |
+| Nesting | 32 | What is open at once: `(…)`, the arguments or options of a call, a `{…}` block (frame, panel, the body of a call or of a nameless graph, the cases of a `match`), each prefix `-` or `not`, and the branches of each `? :` (a chain `a ? x : b ? y : …` opens one per `?`) |
+| Expression height | 256 | The nodes one inside another in an expression: a name or a literal is 1, and each operator, call, tuple, `.socket`, `with` or `match` is one more than the tallest of what it holds. A chain counts for its length: `a + b + c` is 3, and so is a pipe of two steps |
 | Integer | 2⁶³ − 1 | The digits of an integer literal; a float literal written with digits must be finite (`1e999` is refused), infinity is written `inf` |
 
 A host that reads the file a `use` names reads a regular file no larger than a source, inside the roots the modules resolve in (§1).
@@ -324,7 +411,7 @@ A `.bny` file is a Base Node text with Python's layout. It is not Python: it rea
 | `"description"`, first statement | `"""description"""`, first line of the graph's body, on several lines when it holds line breaks |
 | `#teal`, `#e07030`, `#e73` (frame, look) | `teal`, `0xe07030`, `0xe73` |
 
-Kept as in `.bn`: `name: value`, `@` looks, `in 2..` bounds, `[…]` settings, `<T>` templates, panels and their braces in a signature, `use`, `graph`, `return`, `_`, and the precedence: `a < b >> f()` is `(a < b) >> f()`, and the printer writes these parentheses.
+Kept as in `.bn`: `name: value`, `@` looks, `in 2..` bounds, `[…]` settings, `<T>` templates, panels and their braces in a signature, `use`, `graph`, `return`, `_`, `record` and `enum` declarations, `with (…)`, `match subject { … }` and its braces, and the precedence: `a < b >> f()` is `(a < b) >> f()`, and the printer writes these parentheses.
 
 **Layout.** A graph, a frame, a call with a body and a nameless graph open a block with `:`; its body is the lines indented further, to the first line back at the opener's level or less. An empty block is `pass` on the opener's line, or alone in the body. Indentation is spaces (a tab is refused); a line indented to no open level is refused (`unindent does not match any outer level`). Inside `(…)`, `[…]` and `{…}`, line breaks and indentation mean nothing. Outside them, a line indented further than a statement that opened no block continues it when it starts with `>>`, an operator (`+ - * / ⋅ × < <= > >= == != and or xor dot cross`), `if`, `else` or `@`; any other is refused (`unexpected indent`).
 

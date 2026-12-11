@@ -254,6 +254,43 @@ pub struct Cond {
     pub col: usize,
 }
 
+/// `p with (lives: 2)`: a copy of a value with fields changed; on a table, its columns written.
+/// It chains with `|>`, left to right. `line` and `col` are those of `with`. What it builds is the
+/// host's.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct With {
+    pub target: Box<Expr>,
+    /// All named
+    pub fields: Vec<Arg>,
+    pub line: usize,
+    pub col: usize,
+}
+
+/// `Walk: 4.0`, `Spawn(object, at): at.x` or `_: 0.0` in a `match`: a case, the fields it binds,
+/// its value.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MatchCase {
+    /// `_` for the other cases
+    pub name: String,
+    /// The fields it binds, by name; None when it writes no parentheses
+    pub bindings: Option<Vec<String>>,
+    pub value: Expr,
+    pub line: usize,
+    pub col: usize,
+}
+
+/// `match mode { Walk: 4.0, _: 0.0 }`: a value chosen by the case of the subject. Which cases
+/// there are, and whether every one is handled, the host says.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Match {
+    pub subject: Box<Expr>,
+    pub cases: Vec<MatchCase>,
+    pub line: usize,
+    pub col: usize,
+    /// Line of the closing brace
+    pub end: usize,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Expr {
     Number(Number),
@@ -268,6 +305,8 @@ pub enum Expr {
     Neg(Neg),
     Not(Not),
     Cond(Cond),
+    With(With),
+    Match(Match),
 }
 
 impl Expr {
@@ -285,6 +324,8 @@ impl Expr {
             Expr::Neg(e) => e.line,
             Expr::Not(e) => e.line,
             Expr::Cond(e) => e.line,
+            Expr::With(e) => e.line,
+            Expr::Match(e) => e.line,
         }
     }
 
@@ -302,6 +343,8 @@ impl Expr {
             Expr::Neg(e) => e.col,
             Expr::Not(e) => e.col,
             Expr::Cond(e) => e.col,
+            Expr::With(e) => e.col,
+            Expr::Match(e) => e.col,
         }
     }
 }
@@ -538,8 +581,111 @@ pub struct Use {
     pub col: usize,
 }
 
+/// `record Player(position: Vector, lives: Int = 3)`: a type with named fields, beside the graphs.
+/// Its fields are written as a graph's inputs are. `Player(position: p)` builds one, `p.lives`
+/// reads a field, `p with (lives: 2)` copies it with a change: what each builds is the host's.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RecordType {
+    pub name: String,
+    pub fields: Vec<Param>,
+    pub line: usize,
+    pub col: usize,
+    /// Line of the closing parenthesis
+    pub end: usize,
+}
+
+/// `Idle`, or `Spawn(object: String, at: Vector)`: a case of an enum and its fields, if any.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EnumCase {
+    pub name: String,
+    /// None for a case with no fields
+    pub fields: Option<Vec<Param>>,
+    pub line: usize,
+    pub col: usize,
+}
+
+/// `enum Mode(Idle, Walk)`, `enum Command(Spawn(at: Vector), Quit)`: a type of named cases.
+/// `Mode.Walk` is a case, `Command::Spawn(at: p)` builds one with its fields, `match` chooses by
+/// case: what each builds is the host's.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EnumType {
+    pub name: String,
+    pub cases: Vec<EnumCase>,
+    pub line: usize,
+    pub col: usize,
+    /// Line of the closing parenthesis
+    pub end: usize,
+}
+
+/// A type a file declares beside its graphs.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum TypeDecl {
+    Record(RecordType),
+    Enum(EnumType),
+}
+
+impl TypeDecl {
+    pub fn name(&self) -> &str {
+        match self {
+            TypeDecl::Record(r) => &r.name,
+            TypeDecl::Enum(e) => &e.name,
+        }
+    }
+
+    pub fn line(&self) -> usize {
+        match self {
+            TypeDecl::Record(r) => r.line,
+            TypeDecl::Enum(e) => e.line,
+        }
+    }
+
+    pub fn end(&self) -> usize {
+        match self {
+            TypeDecl::Record(r) => r.end,
+            TypeDecl::Enum(e) => e.end,
+        }
+    }
+}
+
+/// A graph or a type of the top of a file.
+#[derive(Clone, Copy, Debug)]
+pub enum Declaration<'a> {
+    Graph(&'a Graph),
+    Type(&'a TypeDecl),
+}
+
+impl Declaration<'_> {
+    pub fn line(&self) -> usize {
+        match self {
+            Declaration::Graph(g) => g.line,
+            Declaration::Type(t) => t.line(),
+        }
+    }
+
+    pub fn end(&self) -> usize {
+        match self {
+            Declaration::Graph(g) => g.end,
+            Declaration::Type(t) => t.end(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct File {
     pub uses: Vec<Use>,
     pub graphs: Vec<Graph>,
+    /// `record` and `enum` declarations, in source order
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub types: Vec<TypeDecl>,
+}
+
+impl File {
+    /// Its graphs and its types in source order; a type first, of two built on one line.
+    pub fn declarations(&self) -> Vec<Declaration<'_>> {
+        let mut out: Vec<Declaration> = self.types.iter().map(Declaration::Type).collect();
+        out.extend(self.graphs.iter().map(Declaration::Graph));
+        // Stable: of two on one line, the type stays first
+        out.sort_by_key(|d| d.line());
+        out
+    }
 }

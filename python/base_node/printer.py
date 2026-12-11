@@ -13,8 +13,8 @@ BNY_RESERVED = {"True", "False", "if", "else", "pass"}
 WIDTH = 100
 
 # Binding strength, for parentheses: unary minus is 4, `.socket` is 9. `cond ? a : b` binds loosest:
-# it takes parentheses wherever the strength around it is 1 or more
-PRECEDENCE = {"|>": 1, "or": 2, "xor": 2, "and": 3, "not": 4, "<": 5, "<=": 5, ">": 5, ">=": 5, "==": 5, "!=": 5,
+# it takes parentheses wherever the strength around it is 1 or more. `with` is as strong as `|>`
+PRECEDENCE = {"|>": 1, "with": 1, "or": 2, "xor": 2, "and": 3, "not": 4, "<": 5, "<=": 5, ">": 5, ">=": 5, "==": 5, "!=": 5,
               "+": 6, "-": 6, "*": 7, "/": 7, "⋅": 7, "×": 7}
 
 
@@ -71,7 +71,50 @@ class Printer:
 
     def to_source(self, file):
         head = render(line for u in sorted_uses(file.uses) for line in self.use(u))
-        return (head + "\n" if head else "") + "\n".join(render(self.graph(g)) for g in file.graphs)
+        out, before = head, None
+        for d in file.declarations():
+            if out and not (isinstance(before, ast.TYPES) and isinstance(d, ast.TYPES)):
+                out += "\n"
+            out += render(self.declaration(d))
+            before = d
+        return out
+
+    def declaration(self, d):
+        """A graph, a record or an enum of the top of a file, as (origin, text) lines."""
+        if isinstance(d, ast.RecordType):
+            return self.record_type(d)
+        if isinstance(d, ast.EnumType):
+            return self.enum_type(d)
+        return self.graph(d)
+
+    def record_type(self, r):
+        """`record Player(position: Vector, lives: Int = 3)`, one field per line when too long, as a
+        graph's inputs."""
+        line = f"record {r.name}({', '.join(self.param(f) for f in r.fields)})"
+        if len(line) <= WIDTH:
+            return [(r.line, line)]
+        return [(r.line, f"record {r.name}(")] + self.one_per_line(r.fields) + [(r.end, ")")]
+
+    def enum_type(self, e):
+        """`enum Mode(Idle, Walk)`, one case per line when too long; a case too long for its line
+        has its fields one per line, one step further in."""
+        line = f"enum {e.name}({', '.join(self.case(c) for c in e.cases)})"
+        if len(line) <= WIDTH:
+            return [(e.line, line)]
+        lines = [(e.line, f"enum {e.name}(")]
+        for c in e.cases:
+            flat = f"{self.param_step}{self.case(c)},"
+            if len(flat) <= WIDTH or not c.fields:
+                lines.append((c.line, flat))
+            else:
+                lines += [(c.line, f"{self.param_step}{c.name}(")] + \
+                    self.one_per_line(c.fields, self.param_step * 2) + [(c.fields[-1].line, f"{self.param_step}),")]
+        lines[-1] = (lines[-1][0], lines[-1][1][:-1])
+        return lines + [(e.end, ")")]
+
+    def case(self, c):
+        """`Idle`, or `Spawn(object: String, at: Vector)`: a case of an enum."""
+        return c.name + (f"({', '.join(self.param(f) for f in c.fields)})" if c.fields else "")
 
     def use(self, u):
         """`use name as alias (a, b) from "source"`, one name per line when too long."""
@@ -362,6 +405,18 @@ class Printer:
             return self.layout(e.target, lead, pad, f".{self.name(e.socket)}{tail}", 9, origin)
         if isinstance(e, ast.Pipe):
             return self.piped(e, lead, pad, tail, origin)
+        if isinstance(e, ast.With):
+            # The value, then its fields one per line, as a call's arguments
+            lines = self.layout(e.target, lead, pad, " with (", PRECEDENCE["with"], origin)
+            at, last = lines.pop()
+            return lines + self.spread(last, e.fields, at, pad, ")" + tail)
+        if isinstance(e, ast.Match):
+            # The subject on the line, then each case on a line of its own, the brace on its own line
+            lines = [(origin, f"{lead}match {self.expr(e.subject, 9)} {{")]
+            for i, c in enumerate(e.cases):
+                close = "" if i == len(e.cases) - 1 else ","
+                lines += self.layout(c.value, f"{inner}{self.case_head(c)}: ", inner, close, 0, c.line)
+            return lines + [(e.end, f"{pad}}}{tail}")]
         if isinstance(e, ast.BinOp):
             return self.chained(e, lead, pad, tail, origin)
         if isinstance(e, ast.Neg):
@@ -390,7 +445,7 @@ class Printer:
             return outer > PRECEDENCE["not"]
         if isinstance(e, ast.BinOp):
             return PRECEDENCE[e.op] < outer
-        if isinstance(e, ast.Pipe):
+        if isinstance(e, (ast.Pipe, ast.With)):
             return PRECEDENCE["|>"] < outer
         if isinstance(e, ast.Cond):
             return outer > 0
@@ -469,6 +524,10 @@ class Printer:
     def args(self, items):
         return ", ".join(self.arg(a) for a in items)
 
+    def case_head(self, c):
+        """`Walk`, `Spawn(object, at)` or `_`: a case of a match and the fields it binds."""
+        return c.name + (f"({', '.join(self.key(b) for b in c.bindings)})" if c.bindings else "")
+
     def arg(self, a):
         if a.name is None:
             return self.expr(a.value)
@@ -518,6 +577,13 @@ class Printer:
             else:
                 text = f"{self.expr(e.cond, 1)} ? {self.expr(e.then, 1)} : {self.expr(e.orelse)}"
             return f"({text})" if outer > 0 else text
+        if isinstance(e, ast.With):
+            p = PRECEDENCE["with"]
+            text = f"{self.expr(e.target, p)} with ({self.args(e.fields)})"
+            return f"({text})" if p < outer else text
+        if isinstance(e, ast.Match):
+            cases = ", ".join(f"{self.case_head(c)}: {self.expr(c.value)}" for c in e.cases)
+            return f"match {self.expr(e.subject, 9)} {{ {cases} }}"
         if isinstance(e, (ast.BinOp, ast.Pipe)):
             op = e.op if isinstance(e, ast.BinOp) else "|>"
             p = PRECEDENCE[op]

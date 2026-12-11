@@ -1,0 +1,212 @@
+// Base Node Standard Library — Module tick, with records and enums
+// @module tick
+// @version 2.0.0
+// @target blender
+// @edition 2026
+// @description Pure per-tick helpers for Simulation zones and interactive logic (secondary motion, emitters, games): edges of a button, timers and cooldowns, smoothing, springs and tweens that do not depend on the frame rate, seeded random, overlap tests
+
+// The module tick of Base Node for Blender (stdlib/tick.bn, version 1.1.0) written again with the
+// records and enums of the language (docs/proposals/game-dev-idioms.md, lot 1): the first test of
+// that grammar on real code. Each graph is still one step of a pure function called once per tick,
+// with the time step dt; what it remembers from tick to tick is now one record, taken whole and
+// given back whole (`timer with (left: …)`), instead of each of its fields as an input and an
+// output. An easing is an enum, chosen with match. The graphs that remember nothing (approach,
+// damp) are those of version 1.1.0.
+
+record Button(now: Bool, before: Bool = false)
+record Timer(left: Float = 0.0, duration: Float = 1.0 in 0.0..)
+record Cooldown(left: Float = 0.0, period: Float = 0.25 in 0.0..)
+record Pulse(phase: Float = 0.0, period: Float = 1.0 in 0.001..)
+record Spring(
+    value: Float,
+    velocity: Float = 0.0,
+    stiffness: Float = 100.0 in 0.0..,
+    damping: Float = 10.0 in 0.0..
+)
+record SpringVector(
+    value: Vector,
+    velocity: Vector = (0.0, 0.0, 0.0),
+    stiffness: Float = 100.0 in 0.0..,
+    damping: Float = 10.0 in 0.0..
+)
+enum Easing(Linear, Smooth, In, Out)
+record Tween(
+    from: Float,
+    to: Float,
+    elapsed: Float = 0.0,
+    duration: Float = 1.0 in 0.001..,
+    easing: Easing = Easing.Smooth
+)
+record Rng(seed: Int, tick: Int = 0)
+record Circle(center: Vector, radius: Float = 1.0 in 0.0..)
+record Box(min: Vector, max: Vector)
+
+// ---- Edges: a button this tick against the last one ----
+
+geometry graph press(button: Button, now: Bool) -> Button {
+  "The button at the next tick: down or up now, and what it was at this one"
+  return button with (now: now, before: button.now)
+}
+
+geometry graph rising(button: Button) -> Bool {
+  "True on the tick a button goes down: down now, up at the last tick"
+  return button.now and not button.before
+}
+
+geometry graph falling(button: Button) -> Bool {
+  "True on the tick a button goes up: up now, down at the last tick"
+  return button.before and not button.now
+}
+
+geometry graph toggle(on: Bool, button: Button) -> Bool {
+  "Flips a switch each time a button goes down; keep the result as the next tick's on"
+  return rising(button) ? not on : on
+}
+
+// ---- Timers: time left, counted down by dt ----
+
+geometry graph timer(timer: Timer, dt: Float, start: Bool = false) -> (timer: Timer, done: Bool) {
+  "Counts down to zero; done on the tick it gets there. start sets it to its duration again"
+  next = max(timer.left - dt, 0.0)
+  return (
+    timer: timer with (left: start ? timer.duration : next),
+    done: not start and timer.left > 0.0 and next <= 0.0)
+}
+
+geometry graph cooldown(
+    cooldown: Cooldown,
+    dt: Float,
+    request: Bool = false
+) -> (cooldown: Cooldown, fired: Bool) {
+  "Lets an action happen at most once per period: fired when requested and the cooldown is over"
+  fired = request and cooldown.left <= 0.0
+  return (
+    cooldown: cooldown with (left: fired ? cooldown.period : max(cooldown.left - dt, 0.0)),
+    fired: fired)
+}
+
+geometry graph pulse(pulse: Pulse, dt: Float) -> (pulse: Pulse, beat: Bool) {
+  "Beats once every period, whatever the frame rate; phase is the time since the last beat"
+  t = pulse.phase + dt
+  return (pulse: pulse with (phase: mod(t, pulse.period)), beat: t >= pulse.period)
+}
+
+// ---- Smoothing: towards a target, the same at any frame rate ----
+
+geometry graph approach(
+    value: Float,
+    target: Float,
+    speed: Float = 1.0 in 0.0..,
+    dt: Float = 0.0
+) -> Float {
+  "Moves towards target at a constant speed, in units per second, and stops on it"
+  step = speed * dt
+  return min(max(target, value - step), value + step)
+}
+
+geometry graph "approach vector"(
+    value: Vector,
+    target: Vector,
+    speed: Float = 1.0 in 0.0..,
+    dt: Float = 0.0
+) -> Vector {
+  "Moves a vector towards target at a constant speed, in units per second, and stops on it"
+  gap = target - value
+  d = length(gap)
+  return d <= speed * dt ? target : value + gap * (speed * dt / d)
+}
+
+geometry graph damp(
+    value: Float,
+    target: Float,
+    half_life: Float = 0.1 in 0.001..,
+    dt: Float = 0.0
+) -> Float {
+  "Closes half the gap to target every half_life seconds, the same at any frame rate"
+  return target + (value - target) * pow(0.5, dt / half_life)
+}
+
+geometry graph "damp vector"(
+    value: Vector,
+    target: Vector,
+    half_life: Float = 0.1 in 0.001..,
+    dt: Float = 0.0
+) -> Vector {
+  "Closes half the gap to target every half_life seconds, the same at any frame rate"
+  return target + (value - target) * pow(0.5, dt / half_life)
+}
+
+geometry graph spring(spring: Spring, target: Float, dt: Float = 0.0) -> Spring {
+  "A damped spring pulling its value to target (semi-implicit Euler)"
+  v = spring.velocity
+    + ((target - spring.value) * spring.stiffness - spring.velocity * spring.damping) * dt
+  return spring with (value: spring.value + v * dt, velocity: v)
+}
+
+geometry graph "spring vector"(
+    spring: SpringVector,
+    target: Vector,
+    dt: Float = 0.0
+) -> SpringVector {
+  "A damped spring pulling a vector to target (semi-implicit Euler)"
+  v = spring.velocity
+    + ((target - spring.value) * spring.stiffness - spring.velocity * spring.damping) * dt
+  return spring with (value: spring.value + v * dt, velocity: v)
+}
+
+geometry graph ease(easing: Easing, t: Float) -> Float {
+  "t from 0 to 1, eased: Smooth is smoothstep, In starts slow, Out ends slow"
+  return match easing { Linear: t, Smooth: t * t * (3.0 - 2.0 * t), In: t * t, Out: t * (2.0 - t) }
+}
+
+geometry graph tween(tween: Tween, dt: Float) -> (tween: Tween, value: Float, done: Bool) {
+  "From from to to over duration seconds, eased; the tween keeps the time spent"
+  elapsed = tween.elapsed + dt
+  t = min(max(elapsed / tween.duration, 0.0), 1.0)
+  return (
+    tween: tween with (elapsed: elapsed),
+    value: tween.from + (tween.to - tween.from) * ease(tween.easing, t),
+    done: elapsed >= tween.duration)
+}
+
+// ---- Random: seeded by the tick, so a session replays ----
+
+geometry graph advance(rng: Rng) -> Rng {
+  "The generator at the next tick"
+  return rng with (tick: rng.tick + 1)
+}
+
+geometry graph "random float"(rng: Rng, id: Int = 0, min: Float = 0.0, max: Float = 1.0) -> Float {
+  "A number between min and max, the same for the same seed, tick and id"
+  return RandomValue[FLOAT](min: min, max: max, id: rng.tick, seed: rng.seed + id * 7919)
+}
+
+geometry graph chance(rng: Rng, id: Int = 0, probability: Float = 0.5 in 0.0..1.0) -> Bool {
+  "True with the given probability, the same for the same seed, tick and id"
+  return RandomValue[BOOLEAN](probability: probability, id: rng.tick, seed: rng.seed + id * 7919)
+}
+
+// ---- Space: overlaps and wrapping ----
+
+geometry graph "circles overlap"(a: Circle, b: Circle) -> Bool {
+  "True where two circles (or spheres) touch"
+  return distance(a.center, b.center) <= a.radius + b.radius
+}
+
+geometry graph "boxes overlap"(a: Box, b: Box) -> Bool {
+  "True where two axis-aligned boxes touch"
+  x = a.min.x <= b.max.x and b.min.x <= a.max.x
+  y = a.min.y <= b.max.y and b.min.y <= a.max.y
+  z = a.min.z <= b.max.z and b.min.z <= a.max.z
+  return x and y and z
+}
+
+geometry graph "wrap position"(
+    position: Vector,
+    area: Box = Box(min: (0.0, 0.0, 0.0), max: (1.0, 1.0, 1.0))
+) -> Vector {
+  "Brings a position leaving the area back in on the other side, as in a screen that wraps"
+  size = area.max - area.min
+  offset = position - area.min
+  return area.min + offset - size * floor(offset / size)
+}

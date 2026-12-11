@@ -50,7 +50,7 @@ class Layout:
 
     def text(self, file):
         self.uses(file)
-        self.graphs(file)
+        self.declarations(file)
         own, trailing = self.place_comments(file)
         return self.emit(own, trailing)
 
@@ -102,11 +102,19 @@ class Layout:
         if file.uses:
             self.printed.append((max(u.line for u in file.uses), "", False))
 
-    def graphs(self, file):
+    def declarations(self, file):
+        """The graphs and the types, in source order: a blank line around each graph, and between two
+        types where the source has one."""
         printer = self.printer
-        for i, g in enumerate(file.graphs):
-            if i:
-                self.printed.append((file.graphs[i - 1].end, "", False))
+        before = None
+        for d in file.declarations():
+            if before is not None and not (isinstance(before, ast.TYPES) and isinstance(d, ast.TYPES)):
+                self.printed.append((before.end, "", False))
+            before = d
+            if isinstance(d, ast.TYPES):
+                self.add(printer.declaration(d))
+                continue
+            g = d
             self.add(printer.header(g))
             self.printed.extend((o, t, True) for o, t in printer.description(g))
             self.statements(g.body, printer.indent)
@@ -116,7 +124,8 @@ class Layout:
         """(own, trailing): the comments on lines of their own, (line, text), and those after code,
         by the index of the printed line they end."""
         own, trailing = [], {}
-        uses_end = file.graphs[0].line if file.graphs else len(self.rows) + 1
+        declarations = file.declarations()
+        uses_end = declarations[0].line if declarations else len(self.rows) + 1
         for c in self.comments:
             if c.line in self.moved:
                 continue

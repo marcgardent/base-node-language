@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::Path;
 
-use base_node::{format_source, parse};
+use base_node::{format_source, format_source_with, parse, Syntax};
 
 #[test]
 fn test_compat_1_0_files() {
@@ -89,6 +89,27 @@ fn settings_in_brackets_read_as_python_reads_them() {
 #[test]
 fn exact_values_read_as_python_reads_them() {
     read_as_written("../conformance/exact-cases.json");
+}
+
+/// `record`, `enum`, `with` and `match`: read and laid out as python/tests/test_conformance.py does,
+/// and their .bny goes there and back.
+#[test]
+fn records_enums_with_match_read_as_python_reads_them() {
+    let path = "../conformance/game-cases.json";
+    read_as_written(path);
+    let corpus: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    for case in corpus["cases"].as_array().unwrap() {
+        let Some(formatted) = case["formatted"].as_str() else {
+            continue;
+        };
+        let name = case["name"].as_str().unwrap();
+        let bny = format_source_with(formatted, "case.bn", Syntax::Bn, Syntax::Bny)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let back = format_source_with(&bny, "case.bny", Syntax::Bny, Syntax::Bn)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(back, formatted, "{name}");
+    }
 }
 
 /// The cases of a file of conformance/: each prints back as `formatted`, or is refused at `error`

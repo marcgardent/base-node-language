@@ -135,6 +135,39 @@ class Cond:
     col: int
 
 
+@dataclass
+class With:
+    """`p with (lives: 2)`: a copy of a value with fields changed; on a table, its columns written.
+
+    It chains with `|>`, left to right. `line` and `col` are those of `with`. What it builds is the host's."""
+    target: object
+    fields: list  # of Arg, all named
+    line: int
+    col: int
+
+
+@dataclass
+class MatchCase:
+    """`Walk: 4.0`, `Spawn(object, at): at.x` or `_: 0.0` in a `match`: a case, the fields it binds, its value."""
+    name: str  # `_` for the other cases
+    bindings: list | None  # the fields it binds, by name; None when it writes no parentheses
+    value: object
+    line: int
+    col: int
+
+
+@dataclass
+class Match:
+    """`match mode { Walk: 4.0, _: 0.0 }`: a value chosen by the case of the subject.
+
+    Which cases there are, and whether every one is handled, the host says."""
+    subject: object
+    cases: list  # of MatchCase
+    line: int
+    col: int
+    end: int = 0  # line of the closing brace
+
+
 # The words of a node's look after `@`, in the order they are printed
 LOOK_FLAGS = ("hide", "mute")
 
@@ -306,6 +339,45 @@ class Graph:
 
 
 @dataclass
+class RecordType:
+    """`record Player(position: Vector, lives: Int = 3)`: a type with named fields, beside the graphs.
+
+    Its fields are written as a graph's inputs are. `Player(position: p)` builds one, `p.lives` reads
+    a field, `p with (lives: 2)` copies it with a change: what each builds is the host's."""
+    name: str
+    fields: list  # of Param
+    line: int
+    col: int
+    end: int = 0  # line of the closing parenthesis
+
+
+@dataclass
+class EnumCase:
+    """`Idle`, or `Spawn(object: String, at: Vector)`: a case of an enum and its fields, if any."""
+    name: str
+    fields: list | None  # of Param; None for a case with no fields
+    line: int
+    col: int
+
+
+@dataclass
+class EnumType:
+    """`enum Mode(Idle, Walk)`, `enum Command(Spawn(at: Vector), Quit)`: a type of named cases.
+
+    `Mode.Walk` is a case, `Command::Spawn(at: p)` builds one with its fields, `match` chooses by
+    case: what each builds is the host's."""
+    name: str
+    cases: list  # of EnumCase
+    line: int
+    col: int
+    end: int = 0  # line of the closing parenthesis
+
+
+# The types a file declares beside its graphs
+TYPES = (RecordType, EnumType)
+
+
+@dataclass
 class Use:
     """`use math as m (fbm, bump) from "//lib/math.bn"`: alias, list and source are optional.
 
@@ -324,3 +396,9 @@ class Use:
 class File:
     graphs: list = field(default_factory=list)
     uses: list = field(default_factory=list)
+    # `record` and `enum` declarations, in source order
+    types: list = field(default_factory=list)
+
+    def declarations(self):
+        """Its graphs and its types in source order; a type first, of two built on one line."""
+        return sorted(self.types + self.graphs, key=lambda d: d.line)
