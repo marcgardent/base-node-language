@@ -216,8 +216,9 @@ None reserves a word.
   so the parser reuses that rule. `record` and `enum` are keywords only at the start of a top-level
   declaration followed by a name: a graph's input called `record` stays a name.
 - **S3: `with`.** An infix word after an operand, followed by a parenthesised list of fields:
-  `p with (lives: 2)`. It binds tighter than `|>` and looser than the operators, so
-  `p with (lives: p.lives - 1) |> f()` pipes the new record. Chained, `p with (a: 1) with (b: 2)`.
+  `p with (lives: 2)`. It is as strong as `|>` and chains with it left to right, looser than the
+  operators, so `p with (lives: p.lives - 1) |> f()` pipes the new record and `g |> f() with (a: 1)`
+  changes what `f` gives. Chained, `p with (a: 1) with (b: 2)`.
 - **S4: `match`.** `match subject { case: value, …, _: value }`, an expression. The subject is
   written without parentheses, because `match(m) {}` already reads as a call and a frame; a
   subject that needs them is bound first. A case with fields binds them for its value:
