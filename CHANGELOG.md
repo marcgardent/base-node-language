@@ -21,6 +21,10 @@ Versions below 1.0.0 are pre-releases: the text format can change between them.
 - `record`, `enum`, `with` and `match` are contextual: each stays a name wherever it was one, and every
   text read before reads as before (`record graph g`, `match(m) {}`, `match dot n`). What they build is
   the host's (docs/proposals/game-dev-idioms.md, lot 1).
+- Added: [`spec/bnl.md`](spec/bnl.md), the `.bnl` format, version 1: the whole graph beside its `.bn`
+  (or `.bny`), its code then one line per thing its canvas shows, each line addressed by the syntax
+  tree; a `.bn` edited since takes its layout carried over node by node, as a diff does. The language
+  itself does not change.
 
 ### Core
 
