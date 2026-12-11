@@ -1,6 +1,6 @@
 """Recursive descent parser.
 
-Precedence, loosest first: `? :`, `|>`, `or xor`, `and`, `not`, comparisons, `+ -`,
+Precedence, loosest first: `? :`, `|>` and `with`, `or xor`, `and`, `not`, comparisons, `+ -`,
 `* / ⋅ ×`, unary `-`, then `.socket`. Statements need no separator: an
 expression ends where the next token cannot continue it.
 """
@@ -21,6 +21,13 @@ WORDS = {"dot": "⋅", "cross": "×", "·": "⋅"}
 # The names each zone gives its body, beside its items: they hold a value there, so `iteration < n`
 # compares (spec/reference.md, 6). The same whatever the version of the host and the settings
 ZONE_NAMES = {"repeat": ("iteration",), "simulate": ("delta_time",), "foreach": ("index", "element")}
+
+# The contextual words that declare a type at the top of a file, followed by its name: each stays a
+# name anywhere else (spec/reference.md, 3.5)
+TYPE_WORDS = ("record", "enum")
+# What the word after `match` may not be, for `match` to open a choice: an operator or a word that
+# goes on with a value named match (`match dot n`, `match in 0.0..1.0`)
+NOT_A_SUBJECT = ("dot", "cross", "in", "as", "with")
 
 
 # What a reader accepts, the same in every implementation (spec/reference.md, "Limits"): a .bn text
@@ -144,10 +151,53 @@ class Parser:
         while not self.at("EOF"):
             if self.at_use():
                 self.fail("use statements must be at the top of the file, before graphs")
-            f.graphs.append(self.graph())
-        if not f.graphs:
+            if self.at_type():
+                f.types.append(self.record_type() if self.tok.text == "record" else self.enum_type())
+            else:
+                f.graphs.append(self.graph())
+        if not f.graphs and not f.types:
             self.fail("empty file: no graph found")
         return f
+
+    def at_type(self):
+        """`record Name` or `enum Name`: a type declared. `record graph g` is a graph of kind record."""
+        return self.at("IDENT") and self.tok.text in TYPE_WORDS and self.peek().kind == "IDENT"
+
+    def type_name(self, word):
+        self.values = set()
+        self.advance()
+        name = self.expect("IDENT", what=f"{word} name")
+        self.expect("(", what=f"'(' and the {'fields' if word == 'record' else 'cases'} after the {word}'s name")
+        return name
+
+    def record_type(self):
+        """`record Player(position: Vector, lives: Int = 3)`: its fields, written as a graph's inputs."""
+        t = self.tok
+        name = self.type_name("record")
+        fields = self.typed_list(")")
+        if not fields:
+            self.fail(f"a record has fields: record {name.text}(value: Float)", name)
+        return ast.RecordType(name.text, fields, t.line, t.col, self.tokens[self.i - 1].line)
+
+    def enum_type(self):
+        """`enum Mode(Idle, Walk)`, `enum Command(Spawn(at: Vector), Quit)`: its cases, each with
+        its fields in parentheses when it has some."""
+        t = self.tok
+        name = self.type_name("enum")
+        cases = []
+        while not self.accept(")"):
+            c = self.expect("IDENT", what="case name")
+            fields = None
+            if self.accept("("):
+                fields = self.typed_list(")")
+                if not fields:
+                    self.fail(f"a case with no fields writes no parentheses: {c.text}", c)
+            cases.append(ast.EnumCase(c.text, fields, c.line, c.col))
+            if self.ends_list(")"):
+                break
+        if not cases:
+            self.fail(f"an enum has cases: enum {name.text}(A, B)", name)
+        return ast.EnumType(name.text, cases, t.line, t.col, self.tokens[self.i - 1].line)
 
     def at_use(self):
         # `use` is a keyword only here, so that a socket or a name may still be called use
@@ -493,10 +543,15 @@ class Parser:
         return ast.Cond(cond, then, orelse, op.line, op.col)
 
     def piped(self):
+        """Pipes and `with`s, one strength, left to right: `p with (a: 1) |> f()` pipes the copy."""
         left = self.disjunction()
         height = self.height
-        while self.at("|>"):
+        while self.at("|>") or self.at_with():
             op = self.advance()
+            if op.kind == "IDENT":
+                left = self.with_fields(left, op)
+                height = self.tall(max(height, self.height) + 1, op)
+                continue
             rhs = self.postfix()
             height = self.tall(max(height, self.height) + 1, op)
             call = rhs.target if isinstance(rhs, ast.Member) else rhs
@@ -504,6 +559,21 @@ class Parser:
                 self.fail("node call expected after |>", op)
             left = ast.Pipe(left, rhs, op.line, op.col)
         return left
+
+    def at_with(self):
+        """`with (` after a value: nothing else may follow one, so `with` stays a name elsewhere."""
+        return self.at("IDENT", "with") and self.peek().kind == "("
+
+    def with_fields(self, target, op):
+        """`(lives: 2, …)` after `with`: the fields changed, by name. Leaves their height."""
+        self.advance()
+        fields = self.args(named_only=True)
+        if not fields:
+            self.fail("with changes fields: p with (lives: 2)", op)
+        for f in fields:
+            if f.type is not None or f.options:
+                self.fail("a field of with is written name: value", f)
+        return ast.With(target, fields, op.line, op.col)
 
     def disjunction(self):
         left = self.conjunction()
@@ -597,6 +667,8 @@ class Parser:
     def primary(self):
         t = self.tok
         self.height = 1
+        if self.at_match():
+            return self.match()
         if self.accept("NUMBER"):
             if t.text in WORD_NUMBERS:
                 return ast.Number(float(t.text), False, t.line, t.col)
@@ -657,6 +729,52 @@ class Parser:
             self.tall(height + 1, t)
             return ast.Tuple(items, t.line, t.col)
         self.fail(f"expression expected, found {describe(t)}")
+
+    def at_match(self):
+        """`match subject {`, the subject a name and its outputs: `match(m) {}` stays a call and a frame,
+        `match dot n` a product, `x = match` before `y = …` a name."""
+        if not (self.at("IDENT", "match") and self.peek().kind == "IDENT" and self.peek().text not in NOT_A_SUBJECT):
+            return False
+        i = 2
+        while self.peek(i).kind in (".", "::") and self.peek(i + 1).kind in ("IDENT", "STRING"):
+            i += 2
+        return self.peek(i).kind == "{"
+
+    def match(self):
+        """`match mode { Walk: 4.0, Spawn(object, at): at.x, _: 0.0 }`: a value chosen by case. The
+        fields a case binds hold a value in its own value."""
+        t = self.advance()
+        subject = self.postfix()
+        height = self.height
+        self.expect("{")
+        self.enter()
+        cases = []
+        while not self.accept("}"):
+            c = self.expect("IDENT", what="case name, or _ for the others")
+            bindings = None
+            if self.accept("("):
+                bindings = []
+                while not self.accept(")"):
+                    bindings.append(self.expect("IDENT", what="name of a field the case binds").text)
+                    if self.ends_list(")"):
+                        break
+                if not bindings:
+                    self.fail(f"a case that binds no field writes no parentheses: {c.text}", c)
+            self.expect(":", what=f"':' and the value of the case, {c.text}: value")
+            outer = self.values
+            self.values = outer | set(bindings or ())
+            value = self.expr()
+            self.values = outer
+            height = max(height, self.height)
+            cases.append(ast.MatchCase(c.text, bindings, value, c.line, c.col))
+            if self.ends_list("}", what="',' or '}' after a case"):
+                break
+        end = self.tokens[self.i - 1]
+        self.leave()
+        if not cases:
+            self.fail("a match has cases: match mode { Walk: 1.0, _: 0.0 }", t)
+        self.tall(height + 1, t)
+        return ast.Match(subject, cases, t.line, t.col, end.line)
 
     def args(self, named_only=False):
         """Arguments up to `)`, which is consumed. Leaves the height of the tallest, 0 for none."""

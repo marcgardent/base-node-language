@@ -5,14 +5,38 @@ What changed for a user of the Base Node language and its core, by version. The 
 [Semantic Versioning](https://semver.org/) as [`spec/versioning.md`](spec/versioning.md) says.
 Versions below 1.0.0 are pre-releases: the text format can change between them.
 
-## [Unreleased]
+## [1.2.0-rc.1] - 2026-12-11
 
 ### Language
 
+- Added: `record` and `enum` declarations beside the graphs ([reference,
+  3.5](spec/reference.md#35-records-and-enums)): `record Player(position: Vector, lives: Int = 3)`,
+  its fields written as a graph's inputs; `enum Mode(Idle, Walk)` and
+  `enum Command(Spawn(at: Vector), Quit)`, cases with fields or none. A file of types alone is a
+  module. Building, reading and choosing a value need nothing new: `Player(position: p)`, `p.lives`,
+  `Mode.Walk`, `Command::Spawn(at: p)`.
+- Added: `p with (lives: 2)`, a copy with fields changed, as strong as `|>` and chained with it left
+  to right; `match mode { Walk: 4.0, Spawn(object, at): at.x, _: 0.0 }`, a value chosen by case, the
+  fields a case binds holding a value in it ([reference, 5.2](spec/reference.md#52-with-and-match)).
+- `record`, `enum`, `with` and `match` are contextual: each stays a name wherever it was one, and every
+  text read before reads as before (`record graph g`, `match(m) {}`, `match dot n`). What they build is
+  the host's (docs/proposals/game-dev-idioms.md, lot 1).
 - Added: [`spec/bnl.md`](spec/bnl.md), the `.bnl` format, version 1: the whole graph beside its `.bn`
   (or `.bny`), its code then one line per thing its canvas shows, each line addressed by the syntax
   tree; a `.bn` edited since takes its layout carried over node by node, as a diff does. The language
   itself does not change.
+
+### Core
+
+- Added (Python): `ast.RecordType`, `ast.EnumType`, `ast.EnumCase`, `ast.With`, `ast.Match`,
+  `ast.MatchCase`, `File.types` and `File.declarations()`.
+- Added (Rust): `RecordType`, `EnumType`, `EnumCase`, `TypeDecl`, `Declaration`, `With`, `Match`,
+  `MatchCase`, `File::types` and `File::declarations()`, and the variants `Expr::With` and
+  `Expr::Match`: a host that matches every `Expr` adds them, and one that builds a `File` gives it
+  `types`.
+- Added: `conformance/game-cases.json`, and `conformance/tick.bn` (with its `.bny`), the stdlib module
+  `tick` of Base Node for Blender written again with records and enums; the TextMate grammar colors
+  the new words.
 
 ## [1.1.0-rc.1] - 2026-12-08
 

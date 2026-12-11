@@ -30,6 +30,7 @@ def test_conformance_manifest_matches_bn_files():
 
         # 1. Parsing
         ast = parse(text, entry["file"])
+        assert [t.name for t in ast.types] == entry.get("types", [])
         assert len(ast.graphs) == entry["graphs_count"], (
             f"{entry['file']}: expected {entry['graphs_count']} graphs, got {len(ast.graphs)}"
         )
@@ -82,6 +83,9 @@ CHEVRON_CASES = json.loads((CONFORMANCE_DIR / "chevron-cases.json").read_text(en
 BRACKET_CASES = json.loads((CONFORMANCE_DIR / "bracket-cases.json").read_text(encoding="utf-8"))["cases"]
 
 
+GAME_CASES = json.loads((CONFORMANCE_DIR / "game-cases.json").read_text(encoding="utf-8"))["cases"]
+
+
 EXACT_CASES = json.loads((CONFORMANCE_DIR / "exact-cases.json").read_text(encoding="utf-8"))["cases"]
 
 
@@ -101,6 +105,16 @@ def test_settings_in_brackets_read_as_rust_reads_them(case):
 def test_exact_values_read_as_rust_reads_them(case):
     """Strings with escapes, inf and nan, sets of enum values: read and printed back as rust/tests/conformance.rs does."""
     read_as_written(case)
+
+
+@pytest.mark.parametrize("case", GAME_CASES, ids=lambda c: c["name"])
+def test_records_enums_with_match_read_as_rust_reads_them(case):
+    """`record`, `enum`, `with` and `match`: read and laid out as rust/tests/conformance.rs does, and
+    their .bny goes there and back."""
+    read_as_written(case)
+    if "formatted" in case:
+        bny = format_source(case["formatted"], to="bny")
+        assert format_source(bny, syntax="bny", to="bn") == case["formatted"]
 
 
 def read_as_written(case):

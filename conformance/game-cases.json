@@ -1,0 +1,200 @@
+{
+ "about": "Records, enums, with and match (docs/proposals/game-dev-idioms.md, lot 1; spec/reference.md, 3.5 and 5.2). A case is a whole `text`; `formatted` is how it prints back, and its .bny goes there and back to it; `error` is the line:col of the error that refuses it, with its `message`. Read by python/tests/test_conformance.py and rust/tests/conformance.rs.",
+ "cases": [
+  {
+   "name": "record",
+   "about": "A record: its fields written as a graph's inputs, with types, options, defaults and ranges",
+   "text": "record Player(position: Vector, lives: Int = 3, speed: Float(subtype: VELOCITY) = 4.0 in 0.0..)\n",
+   "formatted": "record Player(position: Vector, lives: Int = 3, speed: Float(subtype: VELOCITY) = 4.0 in 0.0..)\n"
+  },
+  {
+   "name": "record_long",
+   "about": "A record too long for its line: one field per line, as a graph's inputs",
+   "text": "record Settings(gravity: Float = 9.81, jump_speed: Float = 4.5, run_speed: Float = 6.0, air_control: Float = 0.3 in 0.0..1.0)\n",
+   "formatted": "record Settings(\n    gravity: Float = 9.81,\n    jump_speed: Float = 4.5,\n    run_speed: Float = 6.0,\n    air_control: Float = 0.3 in 0.0..1.0\n)\n"
+  },
+  {
+   "name": "enum",
+   "about": "An enum of plain cases",
+   "text": "enum Mode(Idle, Walk, Dash, Dead)\n",
+   "formatted": "enum Mode(Idle, Walk, Dash, Dead)\n"
+  },
+  {
+   "name": "enum_payload",
+   "about": "An enum whose cases have fields, and one that has none",
+   "text": "enum Command(Spawn(object: String, at: Vector), Sound(name: String), Quit)\n",
+   "formatted": "enum Command(Spawn(object: String, at: Vector), Sound(name: String), Quit)\n"
+  },
+  {
+   "name": "enum_long",
+   "about": "An enum too long for its line: one case per line, a case too long for its line its fields one per line",
+   "text": "enum Command(Spawn(object: String, at: Vector, rotation: Vector, scale: Float = 1.0, parent: String, collection: String), Sound(name: String, volume: Float = 1.0), Quit)\n",
+   "formatted": "enum Command(\n    Spawn(\n        object: String,\n        at: Vector,\n        rotation: Vector,\n        scale: Float = 1.0,\n        parent: String,\n        collection: String\n    ),\n    Sound(name: String, volume: Float = 1.0),\n    Quit\n)\n"
+  },
+  {
+   "name": "types_and_graphs",
+   "about": "Types and graphs in any order, kept in that order: two types on following lines stay together, a blank line around a graph",
+   "text": "record Player(lives: Int = 3)\nenum Mode(Idle, Walk)\nlogic graph g(p: Player) -> Int {\n  return p.lives\n}\nrecord Enemy(hp: Int = 3)\n",
+   "formatted": "record Player(lives: Int = 3)\nenum Mode(Idle, Walk)\n\nlogic graph g(p: Player) -> Int {\n  return p.lives\n}\n\nrecord Enemy(hp: Int = 3)\n"
+  },
+  {
+   "name": "type_only",
+   "about": "A file of types alone: a module of records for others to use",
+   "text": "record Player(lives: Int = 3)\n",
+   "formatted": "record Player(lives: Int = 3)\n"
+  },
+  {
+   "name": "record_graph",
+   "about": "record followed by graph is a graph of kind record, as before",
+   "text": "record graph g(with: Float, match: Float) -> Float {\n  return with + match\n}\n",
+   "formatted": "record graph g(with: Float, match: Float) -> Float {\n  return with + match\n}\n"
+  },
+  {
+   "name": "build_and_read",
+   "about": "A record built by a call, a field read with a dot, an enum case as an output access, a case with fields as a qualified call: no new syntax",
+   "text": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  q = Player(position: p.position)\n  k = Mode.Dead\n  s = Command::Spawn(object: \"Bullet\", at: q.position)\n  return q.lives\n}\n",
+   "formatted": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  q = Player(position: p.position)\n  k = Mode.Dead\n  s = Command::Spawn(object: \"Bullet\", at: q.position)\n  return q.lives\n}\n"
+  },
+  {
+   "name": "with",
+   "about": "with: a copy with fields changed",
+   "text": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  q = p with (lives: p.lives - 1, cooldown: 0.25)\n  return q.lives\n}\n",
+   "formatted": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  q = p with (lives: p.lives - 1, cooldown: 0.25)\n  return q.lives\n}\n"
+  },
+  {
+   "name": "with_pipe",
+   "about": "with chains with |>, left to right, at one strength: neither takes parentheses",
+   "text": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  q = p with (lives: 2) |> Clamp() with (lives: 3)\n  return q.lives\n}\n",
+   "formatted": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  q = p with (lives: 2) |> Clamp() with (lives: 3)\n  return q.lives\n}\n"
+  },
+  {
+   "name": "with_operand",
+   "about": "with is looser than the operators and than a ternary's parts: as an operand it takes parentheses, a ternary as its value too",
+   "text": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  q = (p with (lives: 2)).lives + 1\n  r = (m ? p : p) with (lives: 2)\n  return q\n}\n",
+   "formatted": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  q = (p with (lives: 2)).lives + 1\n  r = (m ? p : p) with (lives: 2)\n  return q\n}\n"
+  },
+  {
+   "name": "with_long",
+   "about": "A with too long for its line: its fields one per line, as a call's arguments",
+   "text": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  q = p with (position: p.position + p.velocity * 0.016, lives: p.lives - 1, cooldown: max(p.cooldown - 0.016, 0.0))\n  return q.lives\n}\n",
+   "formatted": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  q = p with (\n    position: p.position + p.velocity * 0.016,\n    lives: p.lives - 1,\n    cooldown: max(p.cooldown - 0.016, 0.0))\n  return q.lives\n}\n"
+  },
+  {
+   "name": "with_name",
+   "about": "with stays a name where no ( follows it after a value",
+   "text": "logic graph g(with: Float) -> Float {\n  a = with\n  b = with * 2.0\n  return f(with: with)\n}\n",
+   "formatted": "logic graph g(with: Float) -> Float {\n  a = with\n  b = with * 2.0\n  return f(with: with)\n}\n"
+  },
+  {
+   "name": "match",
+   "about": "match: a value chosen by case, _ for the others",
+   "text": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  s = match m { Walk: 4.0, Dash: 8.0, _: 0.0 }\n  return s\n}\n",
+   "formatted": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  s = match m { Walk: 4.0, Dash: 8.0, _: 0.0 }\n  return s\n}\n"
+  },
+  {
+   "name": "match_bindings",
+   "about": "A case with fields binds them by name for its value: there they hold a value, so < compares",
+   "text": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  x = match c { Spawn(object, at): at.x < f(1) ? 1.0 : 0.0, Sound(name): 0.0, Quit: 1.0 }\n  return x\n}\n",
+   "formatted": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  x = match c { Spawn(object, at): at.x < f(1) ? 1.0 : 0.0, Sound(name): 0.0, Quit: 1.0 }\n  return x\n}\n"
+  },
+  {
+   "name": "match_member",
+   "about": "The subject may be a name and its outputs; a match is an operand like a call",
+   "text": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  s = match p.mode { Walk: 4.0, _: 0.0 } * 2.0\n  t = match p.mode { Walk: p, _: p }.lives\n  return s\n}\n",
+   "formatted": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  s = match p.mode { Walk: 4.0, _: 0.0 } * 2.0\n  t = match p.mode { Walk: p, _: p }.lives\n  return s\n}\n"
+  },
+  {
+   "name": "match_long",
+   "about": "A match too long for its line: one case per line, the closing brace on its own line, comments kept",
+   "text": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  // speed by mode\n  s = match m {\n    // walking\n    Walk: some_long_function_name(1.0, 2.0, 3.0) + another_long_function_name(4.0, 5.0, 6.0),\n    Dash: 8.0,  // fast\n    _: 0.0\n  }\n  return s\n}\n",
+   "formatted": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  // speed by mode\n  s = match m {\n    // walking\n    Walk: some_long_function_name(1.0, 2.0, 3.0) + another_long_function_name(4.0, 5.0, 6.0),\n    Dash: 8.0,  // fast\n    _: 0.0\n  }\n  return s\n}\n"
+  },
+  {
+   "name": "match_name",
+   "about": "match stays a name: a call and a frame with no title, a product, a name before the next statement",
+   "text": "logic graph g(match: Float) -> Float {\n  a = match(match)\n  {}\n  b = match dot match\n  c = match\n  d = c\n  return d\n}\n",
+   "formatted": "logic graph g(match: Float) -> Float {\n  a = match(match)\n  {}\n  b = match ⋅ match\n  c = match\n  d = c\n  return d\n}\n"
+  },
+  {
+   "name": "empty_record",
+   "text": "record Player()\n",
+   "about": "Refused: a record has fields: record Player(value: Float)",
+   "error": "1:8",
+   "message": "a record has fields: record Player(value: Float)"
+  },
+  {
+   "name": "empty_enum",
+   "text": "enum Mode()\n",
+   "about": "Refused: an enum has cases: enum Mode(A, B)",
+   "error": "1:6",
+   "message": "an enum has cases: enum Mode(A, B)"
+  },
+  {
+   "name": "empty_case",
+   "text": "enum Command(Quit())\n",
+   "about": "Refused: a case with no fields writes no parentheses: Quit",
+   "error": "1:14",
+   "message": "a case with no fields writes no parentheses: Quit"
+  },
+  {
+   "name": "record_panel",
+   "text": "record Player(\"Body\" { lives: Int })\n",
+   "about": "Refused: a record has no panels",
+   "error": "1:15"
+  },
+  {
+   "name": "record_alias",
+   "text": "record Player(\"Lives\" as lives: Int)\n",
+   "about": "Refused: a record's field takes no 'as' key",
+   "error": "1:23"
+  },
+  {
+   "name": "empty_with",
+   "text": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  q = p with ()\n  return q\n}\n",
+   "about": "Refused: with changes fields: p with (lives: 2)",
+   "error": "2:9",
+   "message": "with changes fields: p with (lives: 2)"
+  },
+  {
+   "name": "typed_with",
+   "text": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  q = p with (lives: Int = 2)\n  return q\n}\n",
+   "about": "Refused: a field of with is written name: value",
+   "error": "2:15",
+   "message": "a field of with is written name: value"
+  },
+  {
+   "name": "positional_with",
+   "text": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  q = p with (2)\n  return q\n}\n",
+   "about": "Refused: a field of with is given by name",
+   "error": "2:15"
+  },
+  {
+   "name": "empty_match",
+   "text": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  s = match m {}\n  return s\n}\n",
+   "about": "Refused: a match has cases: match mode { Walk: 1.0, _: 0.0 }",
+   "error": "2:7",
+   "message": "a match has cases: match mode { Walk: 1.0, _: 0.0 }"
+  },
+  {
+   "name": "empty_bindings",
+   "text": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  s = match c { Quit(): 1.0 }\n  return s\n}\n",
+   "about": "Refused: a case that binds no field writes no parentheses: Quit",
+   "error": "2:17",
+   "message": "a case that binds no field writes no parentheses: Quit"
+  },
+  {
+   "name": "case_without_colon",
+   "text": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  s = match m { Walk 4.0 }\n  return s\n}\n",
+   "about": "Refused: expected ':' and the value of the case, Walk: value, found '4.0'",
+   "error": "2:22",
+   "message": "expected ':' and the value of the case, Walk: value, found '4.0'"
+  },
+  {
+   "name": "unclosed_match",
+   "text": "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n  s = match m { Walk: 4.0\n  return s\n}\n",
+   "about": "Refused: expected ',' or '}' after a case, found 'return'",
+   "error": "3:3",
+   "message": "expected ',' or '}' after a case, found 'return'"
+  }
+ ]
+}

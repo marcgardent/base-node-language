@@ -11,6 +11,9 @@
       "include": "#use"
     },
     {
+      "include": "#declaration"
+    },
+    {
       "include": "#expression"
     }
   ],
@@ -121,6 +124,17 @@
           "name": "punctuation.separator.bn"
         }
       ]
+    },
+    "declaration": {
+      "match": "^\\s*((?<![_\\p{L}\\p{Nd}])(?:enum|record)(?![_\\p{L}\\p{Nd}]))\\s+([_\\p{L}\\p{Nl}][_\\p{L}\\p{Nl}\\p{Mn}\\p{Mc}\\p{Nd}\\p{Pc}]*)(?=\\s*\\()",
+      "captures": {
+        "1": {
+          "name": "storage.type.declaration.bn"
+        },
+        "2": {
+          "name": "entity.name.type.bn"
+        }
+      }
     },
     "kind": {
       "match": "([_\\p{L}\\p{Nl}][_\\p{L}\\p{Nl}\\p{Mn}\\p{Mc}\\p{Nd}\\p{Pc}]*)(?=\\s*(?:\\([^()]*\\))?\\s*graph(?![_\\p{L}\\p{Nd}]))",
@@ -436,6 +450,14 @@
         {
           "match": "(?<![_\\p{L}\\p{Nd}])(?:return)(?![_\\p{L}\\p{Nd}])",
           "name": "keyword.control.return.bn"
+        },
+        {
+          "match": "(?<![_\\p{L}\\p{Nd}])(?:with)(?![_\\p{L}\\p{Nd}])(?=\\s*\\()",
+          "name": "keyword.operator.with.bn"
+        },
+        {
+          "match": "(?<![_\\p{L}\\p{Nd}])(?:match)(?![_\\p{L}\\p{Nd}])(?=\\s+[_\\p{L}\\p{Nl}][_\\p{L}\\p{Nl}\\p{Mn}\\p{Mc}\\p{Nd}\\p{Pc}]*(?:\\s*(?:\\.|::)\\s*(?:[_\\p{L}\\p{Nl}][_\\p{L}\\p{Nl}\\p{Mn}\\p{Mc}\\p{Nd}\\p{Pc}]*|\"(?:[^\"\\\\]|\\\\.)*\"))*\\s*\\{)",
+          "name": "keyword.control.match.bn"
         },
         {
           "match": "(?<![_\\p{L}\\p{Nd}])(?:and|cross|dot|not|or|xor)(?![_\\p{L}\\p{Nd}])",

@@ -29,6 +29,13 @@ pub const ZONE_NAMES: [(&str, &[&str]); 3] = [
     ("foreach", &["index", "element"]),
 ];
 
+/// The contextual words that declare a type at the top of a file, followed by its name: each stays
+/// a name anywhere else (spec/reference.md, 3.5).
+const TYPE_WORDS: [&str; 2] = ["record", "enum"];
+/// What the word after `match` may not be, for `match` to open a choice: an operator or a word that
+/// goes on with a value named match (`match dot n`, `match in 0.0..1.0`).
+const NOT_A_SUBJECT: [&str; 5] = ["dot", "cross", "in", "as", "with"];
+
 pub fn parse(source: &str, filename: &str) -> Result<File, BnError> {
     parse_with(source, filename, Syntax::Bn)
 }
@@ -231,6 +238,7 @@ impl<'a> Parser<'a> {
             uses.push(self.parse_use()?);
         }
         let mut graphs = Vec::new();
+        let mut types = Vec::new();
         while !self.at("EOF") {
             if self.at_use() {
                 return Err(self.fail(
@@ -238,12 +246,109 @@ impl<'a> Parser<'a> {
                     None,
                 ));
             }
-            graphs.push(self.parse_graph()?);
+            if self.at_type() {
+                types.push(if self.tok().text == "record" {
+                    TypeDecl::Record(self.record_type()?)
+                } else {
+                    TypeDecl::Enum(self.enum_type()?)
+                });
+            } else {
+                graphs.push(self.parse_graph()?);
+            }
         }
-        if graphs.is_empty() {
+        if graphs.is_empty() && types.is_empty() {
             return Err(self.fail("empty file: no graphs found", None));
         }
-        Ok(File { uses, graphs })
+        Ok(File {
+            uses,
+            graphs,
+            types,
+        })
+    }
+
+    /// `record Name` or `enum Name`: a type declared. `record graph g` is a graph of kind record.
+    fn at_type(&self) -> bool {
+        self.at("IDENT")
+            && TYPE_WORDS.contains(&self.tok().text.as_str())
+            && self.peek(1).is("IDENT")
+    }
+
+    /// The word and the name of a type, and the `(` after them: the name.
+    fn type_name(&mut self, word: &str) -> Result<Token, BnError> {
+        self.values.clear();
+        self.advance();
+        let name = self.expect("IDENT", Some(&format!("{word} name")))?;
+        let what = if word == "record" { "fields" } else { "cases" };
+        self.expect(
+            "(",
+            Some(&format!("'(' and the {what} after the {word}'s name")),
+        )?;
+        Ok(name)
+    }
+
+    /// `record Player(position: Vector, lives: Int = 3)`: its fields, written as a graph's inputs.
+    fn record_type(&mut self) -> Result<RecordType, BnError> {
+        let t = self.tok().clone();
+        let name = self.type_name("record")?;
+        let fields = flatten(&self.typed_list(")", false)?);
+        if fields.is_empty() {
+            return Err(self.fail(
+                format!("a record has fields: record {}(value: Float)", name.text),
+                Some(&name),
+            ));
+        }
+        Ok(RecordType {
+            name: name.text,
+            fields,
+            line: t.line,
+            col: t.col,
+            end: self.tokens[self.i - 1].line,
+        })
+    }
+
+    /// `enum Mode(Idle, Walk)`, `enum Command(Spawn(at: Vector), Quit)`: its cases, each with its
+    /// fields in parentheses when it has some.
+    fn enum_type(&mut self) -> Result<EnumType, BnError> {
+        let t = self.tok().clone();
+        let name = self.type_name("enum")?;
+        let mut cases = Vec::new();
+        while self.accept(")").is_none() {
+            let c = self.expect("IDENT", Some("case name"))?;
+            let mut fields = None;
+            if self.accept("(").is_some() {
+                let list = flatten(&self.typed_list(")", false)?);
+                if list.is_empty() {
+                    return Err(self.fail(
+                        format!("a case with no fields writes no parentheses: {}", c.text),
+                        Some(&c),
+                    ));
+                }
+                fields = Some(list);
+            }
+            cases.push(EnumCase {
+                name: c.text,
+                fields,
+                line: c.line,
+                col: c.col,
+            });
+            if self.accept(",").is_none() {
+                self.expect(")", None)?;
+                break;
+            }
+        }
+        if cases.is_empty() {
+            return Err(self.fail(
+                format!("an enum has cases: enum {}(A, B)", name.text),
+                Some(&name),
+            ));
+        }
+        Ok(EnumType {
+            name: name.text,
+            cases,
+            line: t.line,
+            col: t.col,
+            end: self.tokens[self.i - 1].line,
+        })
     }
 
     fn at_use(&self) -> bool {
@@ -932,11 +1037,17 @@ impl<'a> Parser<'a> {
         }))
     }
 
+    /// Pipes and `with`s, one strength, left to right: `p with (a: 1) |> f()` pipes the copy.
     fn piped(&mut self) -> Result<Expr, BnError> {
         let mut left = self.disjunction()?;
         let mut height = self.height;
-        while self.at("|>") {
+        while self.at("|>") || self.at_with() {
             let op = self.advance();
+            if op.is("IDENT") {
+                left = self.with_fields(left, &op)?;
+                height = self.tall(height.max(self.height) + 1, &op)?;
+                continue;
+            }
             let rhs = self.postfix()?;
             height = self.tall(height.max(self.height) + 1, &op)?;
             let call = match &rhs {
@@ -954,6 +1065,37 @@ impl<'a> Parser<'a> {
             });
         }
         Ok(left)
+    }
+
+    /// `with (` after a value: nothing else may follow one, so `with` stays a name elsewhere.
+    fn at_with(&self) -> bool {
+        self.at_text("IDENT", "with") && self.peek(1).is("(")
+    }
+
+    /// `(lives: 2, …)` after `with`: the fields changed, by name. Leaves their height.
+    fn with_fields(&mut self, target: Expr, op: &Token) -> Result<Expr, BnError> {
+        self.advance();
+        let fields = self.args(true)?;
+        if fields.is_empty() {
+            return Err(self.fail("with changes fields: p with (lives: 2)", Some(op)));
+        }
+        if let Some(f) = fields
+            .iter()
+            .find(|f| f.type_decl.is_some() || !f.options.is_empty())
+        {
+            let at = Token {
+                line: f.line,
+                col: f.col,
+                ..op.clone()
+            };
+            return Err(self.fail("a field of with is written name: value", Some(&at)));
+        }
+        Ok(Expr::With(With {
+            target: Box::new(target),
+            fields,
+            line: op.line,
+            col: op.col,
+        }))
     }
 
     fn disjunction(&mut self) -> Result<Expr, BnError> {
@@ -1153,6 +1295,9 @@ impl<'a> Parser<'a> {
     fn primary(&mut self) -> Result<Expr, BnError> {
         let t = self.tok().clone();
         self.height = 1;
+        if self.at_match() {
+            return self.parse_match();
+        }
         if self.accept("NUMBER").is_some() {
             if WORD_NUMBERS.contains(&t.text.as_str()) {
                 return Ok(Expr::Number(Number {
@@ -1308,6 +1453,98 @@ impl<'a> Parser<'a> {
             format!("expression expected, found {}", t.describe()),
             Some(&t),
         ))
+    }
+
+    /// `match subject {`, the subject a name and its outputs: `match(m) {}` stays a call and a
+    /// frame, `match dot n` a product, `x = match` before `y = …` a name.
+    fn at_match(&self) -> bool {
+        if !(self.at_text("IDENT", "match")
+            && self.peek(1).is("IDENT")
+            && !NOT_A_SUBJECT.contains(&self.peek(1).text.as_str()))
+        {
+            return false;
+        }
+        let mut i = 2;
+        while (self.peek(i).is(".") || self.peek(i).is("::"))
+            && (self.peek(i + 1).is("IDENT") || self.peek(i + 1).is("STRING"))
+        {
+            i += 2;
+        }
+        self.peek(i).is("{")
+    }
+
+    /// `match mode { Walk: 4.0, Spawn(object, at): at.x, _: 0.0 }`: a value chosen by case. The
+    /// fields a case binds hold a value in its own value.
+    fn parse_match(&mut self) -> Result<Expr, BnError> {
+        let t = self.advance();
+        let subject = self.postfix()?;
+        let mut height = self.height;
+        self.expect("{", None)?;
+        self.enter()?;
+        let mut cases = Vec::new();
+        while self.accept("}").is_none() {
+            let c = self.expect("IDENT", Some("case name, or _ for the others"))?;
+            let mut bindings = None;
+            if self.accept("(").is_some() {
+                let mut names = Vec::new();
+                while self.accept(")").is_none() {
+                    names.push(
+                        self.expect("IDENT", Some("name of a field the case binds"))?
+                            .text,
+                    );
+                    if self.accept(",").is_none() {
+                        self.expect(")", None)?;
+                        break;
+                    }
+                }
+                if names.is_empty() {
+                    return Err(self.fail(
+                        format!(
+                            "a case that binds no field writes no parentheses: {}",
+                            c.text
+                        ),
+                        Some(&c),
+                    ));
+                }
+                bindings = Some(names);
+            }
+            self.expect(
+                ":",
+                Some(&format!("':' and the value of the case, {}: value", c.text)),
+            )?;
+            let outer = self.values.clone();
+            self.values.extend(bindings.iter().flatten().cloned());
+            let value = self.expr()?;
+            self.values = outer;
+            height = height.max(self.height);
+            cases.push(MatchCase {
+                name: c.text,
+                bindings,
+                value,
+                line: c.line,
+                col: c.col,
+            });
+            if self.accept(",").is_none() {
+                self.expect("}", Some("',' or '}' after a case"))?;
+                break;
+            }
+        }
+        let end = self.tokens[self.i - 1].line;
+        self.leave();
+        if cases.is_empty() {
+            return Err(self.fail(
+                "a match has cases: match mode { Walk: 1.0, _: 0.0 }",
+                Some(&t),
+            ));
+        }
+        self.tall(height + 1, &t)?;
+        Ok(Expr::Match(Match {
+            subject: Box::new(subject),
+            cases,
+            line: t.line,
+            col: t.col,
+            end,
+        }))
     }
 
     /// Arguments up to `)`, which is consumed. Leaves the height of the tallest, 0 for none.

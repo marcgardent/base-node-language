@@ -28,6 +28,7 @@ SHAPES = {
     "zones": lambda n: ("geometry graph g(a: Float) -> Float {\n" + "x = repeat(2, a: a) -> {\n" * n
                         + "return a\n}\n" * n + "return a\n}\n"),
     "panels": lambda n: 'geometry graph g(' + '"P" { ' * n + "a: Float" + " }" * n + ") -> Float {\n  return a\n}\n",
+    "matches": lambda n: HEAD + "match a { _: " * n + "a" + " }" * n + TAIL,
 }
 # The same for what stands side by side in the text and one inside another in the tree: n operators
 CHAINS = {
@@ -37,6 +38,7 @@ CHAINS = {
     "or": lambda n: HEAD + "a" + " or a" * n + TAIL,
     "pipe": lambda n: HEAD + "a" + " |> abs()" * n + TAIL,
     "member": lambda n: HEAD + "v" + ".x" * n + TAIL,
+    "with": lambda n: HEAD + "v" + " with (x: a)" * n + TAIL,
 }
 
 
@@ -130,7 +132,8 @@ def mutated(source, rng):
 
 def test_text_cut_anywhere_only_raises_bn_errors():
     # A look ahead must not read past the end of file: `x = graph() ->` and nothing after
-    for name in ("conformance/all_features.bn", "python/tests/fixtures/zones.bn", "python/tests/fixtures/bundles.bn"):
+    for name in ("conformance/all_features.bn", "conformance/tick.bn", "python/tests/fixtures/zones.bn",
+                 "python/tests/fixtures/bundles.bn"):
         source = (ROOT / name).read_text(encoding="utf-8")
         for end in range(len(source)):
             try:

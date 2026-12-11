@@ -278,6 +278,514 @@
           ]
         }
       ]
+    },
+    {
+      "file": "tick.bn",
+      "graphs_count": 21,
+      "canonically_formatted": true,
+      "types": [
+        "Button",
+        "Timer",
+        "Cooldown",
+        "Pulse",
+        "Spring",
+        "SpringVector",
+        "Easing",
+        "Tween",
+        "Rng",
+        "Circle",
+        "Box"
+      ],
+      "graphs": [
+        {
+          "name": "press",
+          "kind": "geometry",
+          "inputs": [
+            {
+              "name": "button",
+              "type": "Button"
+            },
+            {
+              "name": "now",
+              "type": "Bool"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Button",
+              "type": "Button"
+            }
+          ]
+        },
+        {
+          "name": "rising",
+          "kind": "geometry",
+          "inputs": [
+            {
+              "name": "button",
+              "type": "Button"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Bool",
+              "type": "Bool"
+            }
+          ]
+        },
+        {
+          "name": "falling",
+          "kind": "geometry",
+          "inputs": [
+            {
+              "name": "button",
+              "type": "Button"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Bool",
+              "type": "Bool"
+            }
+          ]
+        },
+        {
+          "name": "toggle",
+          "kind": "geometry",
+          "inputs": [
+            {
+              "name": "on",
+              "type": "Bool"
+            },
+            {
+              "name": "button",
+              "type": "Button"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Bool",
+              "type": "Bool"
+            }
+          ]
+        },
+        {
+          "name": "timer",
+          "kind": "geometry",
+          "inputs": [
+            {
+              "name": "timer",
+              "type": "Timer"
+            },
+            {
+              "name": "dt",
+              "type": "Float"
+            },
+            {
+              "name": "start",
+              "type": "Bool"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "timer",
+              "type": "Timer"
+            },
+            {
+              "name": "done",
+              "type": "Bool"
+            }
+          ]
+        },
+        {
+          "name": "cooldown",
+          "kind": "geometry",
+          "inputs": [
+            {
+              "name": "cooldown",
+              "type": "Cooldown"
+            },
+            {
+              "name": "dt",
+              "type": "Float"
+            },
+            {
+              "name": "request",
+              "type": "Bool"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "cooldown",
+              "type": "Cooldown"
+            },
+            {
+              "name": "fired",
+              "type": "Bool"
+            }
+          ]
+        },
+        {
+          "name": "pulse",
+          "kind": "geometry",
+          "inputs": [
+            {
+              "name": "pulse",
+              "type": "Pulse"
+            },
+            {
+              "name": "dt",
+              "type": "Float"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "pulse",
+              "type": "Pulse"
+            },
+            {
+              "name": "beat",
+              "type": "Bool"
+            }
+          ]
+        },
+        {
+          "name": "approach",
+          "kind": "geometry",
+          "inputs": [
+            {
+              "name": "value",
+              "type": "Float"
+            },
+            {
+              "name": "target",
+              "type": "Float"
+            },
+            {
+              "name": "speed",
+              "type": "Float"
+            },
+            {
+              "name": "dt",
+              "type": "Float"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Float",
+              "type": "Float"
+            }
+          ]
+        },
+        {
+          "name": "approach vector",
+          "kind": "geometry",
+          "inputs": [
+            {
+              "name": "value",
+              "type": "Vector"
+            },
+            {
+              "name": "target",
+              "type": "Vector"
+            },
+            {
+              "name": "speed",
+              "type": "Float"
+            },
+            {
+              "name": "dt",
+              "type": "Float"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Vector",
+              "type": "Vector"
+            }
+          ]
+        },
+        {
+          "name": "damp",
+          "kind": "geometry",
+          "inputs": [
+            {
+              "name": "value",
+              "type": "Float"
+            },
+            {
+              "name": "target",
+              "type": "Float"
+            },
+            {
+              "name": "half_life",
+              "type": "Float"
+            },
+            {
+              "name": "dt",
+              "type": "Float"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Float",
+              "type": "Float"
+            }
+          ]
+        },
+        {
+          "name": "damp vector",
+          "kind": "geometry",
+          "inputs": [
+            {
+              "name": "value",
+              "type": "Vector"
+            },
+            {
+              "name": "target",
+              "type": "Vector"
+            },
+            {
+              "name": "half_life",
+              "type": "Float"
+            },
+            {
+              "name": "dt",
+              "type": "Float"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Vector",
+              "type": "Vector"
+            }
+          ]
+        },
+        {
+          "name": "spring",
+          "kind": "geometry",
+          "inputs": [
+            {
+              "name": "spring",
+              "type": "Spring"
+            },
+            {
+              "name": "target",
+              "type": "Float"
+            },
+            {
+              "name": "dt",
+              "type": "Float"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Spring",
+              "type": "Spring"
+            }
+          ]
+        },
+        {
+          "name": "spring vector",
+          "kind": "geometry",
+          "inputs": [
+            {
+              "name": "spring",
+              "type": "SpringVector"
+            },
+            {
+              "name": "target",
+              "type": "Vector"
+            },
+            {
+              "name": "dt",
+              "type": "Float"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "SpringVector",
+              "type": "SpringVector"
+            }
+          ]
+        },
+        {
+          "name": "ease",
+          "kind": "geometry",
+          "inputs": [
+            {
+              "name": "easing",
+              "type": "Easing"
+            },
+            {
+              "name": "t",
+              "type": "Float"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Float",
+              "type": "Float"
+            }
+          ]
+        },
+        {
+          "name": "tween",
+          "kind": "geometry",
+          "inputs": [
+            {
+              "name": "tween",
+              "type": "Tween"
+            },
+            {
+              "name": "dt",
+              "type": "Float"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "tween",
+              "type": "Tween"
+            },
+            {
+              "name": "value",
+              "type": "Float"
+            },
+            {
+              "name": "done",
+              "type": "Bool"
+            }
+          ]
+        },
+        {
+          "name": "advance",
+          "kind": "geometry",
+          "inputs": [
+            {
+              "name": "rng",
+              "type": "Rng"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Rng",
+              "type": "Rng"
+            }
+          ]
+        },
+        {
+          "name": "random float",
+          "kind": "geometry",
+          "inputs": [
+            {
+              "name": "rng",
+              "type": "Rng"
+            },
+            {
+              "name": "id",
+              "type": "Int"
+            },
+            {
+              "name": "min",
+              "type": "Float"
+            },
+            {
+              "name": "max",
+              "type": "Float"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Float",
+              "type": "Float"
+            }
+          ]
+        },
+        {
+          "name": "chance",
+          "kind": "geometry",
+          "inputs": [
+            {
+              "name": "rng",
+              "type": "Rng"
+            },
+            {
+              "name": "id",
+              "type": "Int"
+            },
+            {
+              "name": "probability",
+              "type": "Float"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Bool",
+              "type": "Bool"
+            }
+          ]
+        },
+        {
+          "name": "circles overlap",
+          "kind": "geometry",
+          "inputs": [
+            {
+              "name": "a",
+              "type": "Circle"
+            },
+            {
+              "name": "b",
+              "type": "Circle"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Bool",
+              "type": "Bool"
+            }
+          ]
+        },
+        {
+          "name": "boxes overlap",
+          "kind": "geometry",
+          "inputs": [
+            {
+              "name": "a",
+              "type": "Box"
+            },
+            {
+              "name": "b",
+              "type": "Box"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Bool",
+              "type": "Bool"
+            }
+          ]
+        },
+        {
+          "name": "wrap position",
+          "kind": "geometry",
+          "inputs": [
+            {
+              "name": "position",
+              "type": "Vector"
+            },
+            {
+              "name": "area",
+              "type": "Box"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Vector",
+              "type": "Vector"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

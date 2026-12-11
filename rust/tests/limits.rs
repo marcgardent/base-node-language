@@ -34,11 +34,16 @@ fn shape(name: &str, n: usize) -> String {
             "\"P\" { ".repeat(n),
             " }".repeat(n)
         ),
+        "matches" => format!(
+            "{HEAD}{}a{}{TAIL}",
+            "match a { _: ".repeat(n),
+            " }".repeat(n)
+        ),
         _ => unreachable!(),
     }
 }
 
-const SHAPES: [&str; 8] = [
+const SHAPES: [&str; 9] = [
     "parentheses",
     "minus",
     "not",
@@ -47,6 +52,7 @@ const SHAPES: [&str; 8] = [
     "frames",
     "zones",
     "panels",
+    "matches",
 ];
 
 /// What stands side by side in the text and one inside another in the tree: n operators.
@@ -58,12 +64,13 @@ fn chain(name: &str, n: usize) -> String {
         "or" => ("a", " or a"),
         "pipe" => ("a", " |> abs()"),
         "member" => ("v", ".x"),
+        "with" => ("v", " with (x: a)"),
         _ => unreachable!(),
     };
     format!("{HEAD}{first}{}{TAIL}", step.repeat(n))
 }
 
-const CHAINS: [&str; 6] = ["plus", "times", "and", "or", "pipe", "member"];
+const CHAINS: [&str; 7] = ["plus", "times", "and", "or", "pipe", "member", "with"];
 
 fn message(source: &str) -> String {
     match parse(source, "<test>") {

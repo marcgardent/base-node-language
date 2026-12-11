@@ -19,7 +19,8 @@ fn char_len(s: &str) -> usize {
 
 fn precedence(op: &str) -> usize {
     match op {
-        "|>" => 1,
+        // `with` is as strong as `|>`
+        "|>" | "with" => 1,
         "or" | "xor" => 2,
         "and" => 3,
         "not" => 4,
@@ -203,10 +204,26 @@ pub fn format_source_with(
         printed.push((max_line, Some(String::new()), false));
     }
 
-    for (i, g) in file.graphs.iter().enumerate() {
-        if i > 0 {
-            printed.push((file.graphs[i - 1].end, Some(String::new()), false));
+    // The graphs and the types, in source order: a blank line around each graph, and between two
+    // types where the source has one
+    let declarations = file.declarations();
+    let mut before: Option<&Declaration> = None;
+    for d in &declarations {
+        if let Some(b) = before {
+            if !(matches!(b, Declaration::Type(_)) && matches!(d, Declaration::Type(_))) {
+                printed.push((b.end(), Some(String::new()), false));
+            }
         }
+        before = Some(d);
+        let g = match d {
+            Declaration::Type(t) => {
+                for (k, (o, t)) in p.format_type(t).into_iter().enumerate() {
+                    printed.push((o, Some(t), k == 0));
+                }
+                continue;
+            }
+            Declaration::Graph(g) => g,
+        };
         for (k, (o, t)) in p.format_header(g).into_iter().enumerate() {
             printed.push((o, Some(t), k == 0));
         }
@@ -230,7 +247,7 @@ pub fn format_source_with(
     let mut trailing: HashMap<usize, Vec<String>> = HashMap::new();
     let code = |t: &Option<String>| t.as_ref().is_some_and(|t| !t.is_empty());
 
-    let uses_end = file.graphs.first().map_or(rows.len() + 1, |g| g.line);
+    let uses_end = declarations.first().map_or(rows.len() + 1, |d| d.line());
     for c in &comments {
         let text = c.text.trim_end().to_string();
         if moved.contains(&c.line) {
@@ -472,25 +489,122 @@ impl Printer {
         if !head.is_empty() {
             parts.push(head);
         }
-        let graphs = file
-            .graphs
-            .iter()
-            .map(|g| {
-                let mut lines = self.format_header(g);
-                lines.extend(self.description(g));
-                for s in &g.body {
-                    lines.extend(self.format_statement(s, self.indent));
+        let mut out = parts.join("\n");
+        let mut before: Option<Declaration> = None;
+        for d in file.declarations() {
+            let types =
+                matches!(before, Some(Declaration::Type(_))) && matches!(d, Declaration::Type(_));
+            if !out.is_empty() && !types {
+                out.push('\n');
+            }
+            let lines = match d {
+                Declaration::Type(t) => self.format_type(t),
+                Declaration::Graph(g) => {
+                    let mut lines = self.format_header(g);
+                    lines.extend(self.description(g));
+                    for s in &g.body {
+                        lines.extend(self.format_statement(s, self.indent));
+                    }
+                    lines.extend(self.end(g.end, ""));
+                    lines
                 }
-                lines.extend(self.end(g.end, ""));
-                lines
-                    .into_iter()
-                    .map(|(_, t)| format!("{}\n", t))
-                    .collect::<String>()
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        parts.push(graphs);
-        parts.join("\n")
+            };
+            for (_, t) in lines {
+                out.push_str(&t);
+                out.push('\n');
+            }
+            before = Some(d);
+        }
+        out
+    }
+
+    /// A record or an enum of the top of a file, as (origin, text) lines.
+    fn format_type(&self, t: &TypeDecl) -> Vec<(usize, String)> {
+        match t {
+            TypeDecl::Record(r) => self.record_type(r),
+            TypeDecl::Enum(e) => self.enum_type(e),
+        }
+    }
+
+    /// Params one per line at `pad`, as a graph's inputs.
+    fn params_per_line(&self, params: &[Param], pad: &str) -> Vec<(usize, String)> {
+        let items: Vec<ParamTreeItem> = params.iter().cloned().map(ParamTreeItem::Param).collect();
+        self.one_per_line(&items, pad)
+    }
+
+    /// `record Player(position: Vector, lives: Int = 3)`, one field per line when too long, as a
+    /// graph's inputs.
+    fn record_type(&self, r: &RecordType) -> Vec<(usize, String)> {
+        let fields: Vec<String> = r.fields.iter().map(|f| self.format_param(f)).collect();
+        let line = format!("record {}({})", r.name, fields.join(", "));
+        if char_len(&line) <= WIDTH {
+            return vec![(r.line, line)];
+        }
+        let mut lines = vec![(r.line, format!("record {}(", r.name))];
+        lines.extend(self.params_per_line(&r.fields, self.param_step));
+        lines.push((r.end, ")".to_string()));
+        lines
+    }
+
+    /// `enum Mode(Idle, Walk)`, one case per line when too long; a case too long for its line has
+    /// its fields one per line, one step further in.
+    fn enum_type(&self, e: &EnumType) -> Vec<(usize, String)> {
+        let cases: Vec<String> = e.cases.iter().map(|c| self.case(c)).collect();
+        let line = format!("enum {}({})", e.name, cases.join(", "));
+        if char_len(&line) <= WIDTH {
+            return vec![(e.line, line)];
+        }
+        let step = self.param_step;
+        let mut lines = vec![(e.line, format!("enum {}(", e.name))];
+        for c in &e.cases {
+            let flat = format!("{step}{},", self.case(c));
+            match c.fields {
+                Some(ref fields) if char_len(&flat) > WIDTH => {
+                    lines.push((c.line, format!("{step}{}(", c.name)));
+                    lines.extend(self.params_per_line(fields, &format!("{step}{step}")));
+                    let last = fields.last().map_or(c.line, |f| f.line);
+                    lines.push((last, format!("{step}),")));
+                }
+                _ => lines.push((c.line, flat)),
+            }
+        }
+        if let Some(last) = lines.last_mut() {
+            last.1.pop(); // the comma of the last case
+        }
+        lines.push((e.end, ")".to_string()));
+        lines
+    }
+
+    /// `Idle`, or `Spawn(object: String, at: Vector)`: a case of an enum.
+    fn case(&self, c: &EnumCase) -> String {
+        match c.fields {
+            Some(ref fields) => format!(
+                "{}({})",
+                c.name,
+                fields
+                    .iter()
+                    .map(|f| self.format_param(f))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            None => c.name.clone(),
+        }
+    }
+
+    /// `Walk`, `Spawn(object, at)` or `_`: a case of a match and the fields it binds.
+    fn case_head(&self, c: &MatchCase) -> String {
+        match c.bindings {
+            Some(ref names) => format!(
+                "{}({})",
+                c.name,
+                names
+                    .iter()
+                    .map(|n| self.key(n))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            None => c.name.clone(),
+        }
     }
 
     /// Fails when the text printed held a name with no spelling in its syntax.
@@ -1098,6 +1212,29 @@ impl Printer {
                 origin,
             ),
             Expr::Pipe(_) => self.piped(e, lead, pad, tail, origin),
+            Expr::With(w) => {
+                // The value, then its fields one per line, as a call's arguments
+                let mut lines =
+                    self.layout(&w.target, lead, pad, " with (", precedence("with"), origin);
+                let (at, last) = lines.pop().unwrap();
+                lines.extend(self.spread(&last, &w.fields, at, pad, &format!("){}", tail)));
+                lines
+            }
+            Expr::Match(m) => {
+                // The subject on the line, then each case on a line of its own, the brace on its
+                // own line
+                let mut lines = vec![(
+                    origin,
+                    format!("{}match {} {{", lead, self.format_expr(&m.subject, 9)),
+                )];
+                for (i, c) in m.cases.iter().enumerate() {
+                    let close = if i + 1 == m.cases.len() { "" } else { "," };
+                    let case_lead = format!("{}{}: ", inner, self.case_head(c));
+                    lines.extend(self.layout(&c.value, &case_lead, &inner, close, 0, c.line));
+                }
+                lines.push((m.end, format!("{}}}{}", pad, tail)));
+                lines
+            }
             Expr::BinOp(b) => self.chained(b, lead, pad, tail, origin),
             Expr::Neg(n) => self.layout(&n.value, &format!("{}-", lead), pad, tail, 9, origin),
             Expr::Not(n) => self.layout(
@@ -1147,7 +1284,7 @@ impl Printer {
             Expr::Neg(_) => outer > 8,
             Expr::Not(_) => outer > precedence("not"),
             Expr::BinOp(b) => precedence(&b.op) < outer,
-            Expr::Pipe(_) => precedence("|>") < outer,
+            Expr::Pipe(_) | Expr::With(_) => precedence("|>") < outer,
             Expr::Cond(_) => outer > 0,
             _ => false,
         }
@@ -1515,6 +1652,31 @@ impl Printer {
                 } else {
                     text
                 }
+            }
+            Expr::With(w) => {
+                let p = precedence("with");
+                let text = format!(
+                    "{} with ({})",
+                    self.format_expr(&w.target, p),
+                    self.format_args(&w.fields)
+                );
+                if p < outer {
+                    format!("({})", text)
+                } else {
+                    text
+                }
+            }
+            Expr::Match(m) => {
+                let cases: Vec<String> = m
+                    .cases
+                    .iter()
+                    .map(|c| format!("{}: {}", self.case_head(c), self.format_expr(&c.value, 0)))
+                    .collect();
+                format!(
+                    "match {} {{ {} }}",
+                    self.format_expr(&m.subject, 9),
+                    cases.join(", ")
+                )
             }
             Expr::Pipe(p) => {
                 let prec = precedence("|>");

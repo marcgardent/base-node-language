@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "python"))
 
 from base_node.lexer import ESCAPES, KEYWORDS, WORD_NUMBERS  # noqa: E402
 from base_node.names import RESERVED  # noqa: E402
-from base_node.parser import ZONE_NAMES  # noqa: E402
+from base_node.parser import TYPE_WORDS, ZONE_NAMES  # noqa: E402
 
 OUT = ROOT / "editors" / "textmate" / "base-node.tmLanguage.json"
 SCOPE = "source.bn"
@@ -109,6 +109,11 @@ REPOSITORY = {
         ],
     },
     # The kind of a graph: `geometry graph`, `geometry(is_tool: true) graph`
+    # `record Player(…)`, `enum Mode(…)`: a type declared at the top of a file
+    "declaration": {
+        "match": rf"^\s*({words(TYPE_WORDS)})\s+({IDENT})(?=\s*\()",
+        "captures": {"1": {"name": "storage.type.declaration.bn"}, "2": {"name": "entity.name.type.bn"}},
+    },
     "kind": {
         "match": rf"({IDENT})(?=\s*(?:\([^()]*\))?\s*graph(?![_\p{{L}}\p{{Nd}}]))",
         "captures": {"1": {"name": "storage.type.kind.bn"}},
@@ -268,6 +273,10 @@ REPOSITORY = {
     "keyword": {
         "patterns": [
             {"match": words(["return"]), "name": "keyword.control.return.bn"},
+            # `p with (lives: 2)`, `match mode { … }`: words only where the grammar reads them so
+            {"match": words(["with"]) + r"(?=\s*\()", "name": "keyword.operator.with.bn"},
+            {"match": words(["match"]) + rf"(?=\s+{IDENT}(?:\s*(?:\.|::)\s*(?:{IDENT}|{STRING}))*\s*\{{)",
+             "name": "keyword.control.match.bn"},
             {"match": words(OPERATOR_WORDS), "name": "keyword.operator.word.bn"},
         ]
     },
@@ -301,7 +310,7 @@ def grammar():
         "scopeName": SCOPE,
         "fileTypes": ["bn"],
         "comment": "Written by tools/textmate.py from the core of the language: edit the script, not this file.",
-        "patterns": include("use", "expression"),
+        "patterns": include("use", "declaration", "expression"),
         "repository": REPOSITORY,
     }
 
