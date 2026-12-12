@@ -648,84 +648,17 @@ impl<'a> Parser<'a> {
 
     fn statement(&mut self) -> Result<Stmt, BnError> {
         let t = self.tok().clone();
-        if self.at("{")
-            || self.at("COLOR")
-            || self.at("..")
-            || (self.at("STRING")
-                && (self.peek(1).is("{") || self.peek(1).is("COLOR") || self.peek(1).is("..")))
-        {
+        if self.at_frame() {
             return Ok(Stmt::Frame(self.frame()?));
         }
         if self.accept_text("KEYWORD", "return").is_some() {
-            if self.at("(")
-                && (self.peek(1).is(")")
-                    || ((self.peek(1).is("IDENT") || self.peek(1).is("STRING"))
-                        && self.peek(2).is(":")))
-            {
-                self.advance();
-                let fields = self.args(true)?;
-                let look = self.look()?;
-                return Ok(Stmt::Return(Return {
-                    value: ReturnValue::Record(Record {
-                        fields,
-                        line: t.line,
-                        col: t.col,
-                    }),
-                    line: t.line,
-                    col: t.col,
-                    look,
-                }));
-            }
-            let val = self.expr()?;
-            let look = self.look()?;
-            return Ok(Stmt::Return(Return {
-                value: ReturnValue::Expr(val),
-                line: t.line,
-                col: t.col,
-                look,
-            }));
+            return self.return_statement(&t);
         }
         if self.peek(1).is("=") {
             self.not_reserved(0)?;
         }
         if self.at("IDENT") && self.peek(1).is("=") {
-            if t.text == "dot" || t.text == "cross" {
-                let msg = if t.text == "dot" {
-                    "dot product"
-                } else {
-                    "cross product"
-                };
-                return Err(self.fail(
-                    format!("'{}' is reserved for {}: choose another name", t.text, msg),
-                    Some(&t),
-                ));
-            }
-            self.advance(); // IDENT
-            self.advance(); // =
-            let value = if self.at_text("KEYWORD", "graph") {
-                AssignValue::NamelessGraph(self.nameless()?)
-            } else if self.at_body_call() {
-                AssignValue::BodyCall(self.body_call()?)
-            } else {
-                let e = self.expr()?;
-                self.values.insert(t.text.clone());
-                let look = self.look()?;
-                return Ok(Stmt::Assign(Assign {
-                    name: t.text,
-                    value: AssignValue::Expr(e),
-                    line: t.line,
-                    col: t.col,
-                    look,
-                }));
-            };
-            self.values.insert(t.text.clone());
-            return Ok(Stmt::Assign(Assign {
-                name: t.text,
-                value,
-                line: t.line,
-                col: t.col,
-                look: None,
-            }));
+            return self.assign(t);
         }
         Err(self.fail(
             format!(
@@ -734,6 +667,75 @@ impl<'a> Parser<'a> {
             ),
             Some(&t),
         ))
+    }
+
+    /// A frame starts: `{`, a color or `..`, after its title or not.
+    fn at_frame(&self) -> bool {
+        self.at("{")
+            || self.at("COLOR")
+            || self.at("..")
+            || (self.at("STRING")
+                && (self.peek(1).is("{") || self.peek(1).is("COLOR") || self.peek(1).is("..")))
+    }
+
+    /// After `return` at `t`: a record `(name: value, …)` or a value, then its look.
+    fn return_statement(&mut self, t: &Token) -> Result<Stmt, BnError> {
+        let record = self.at("(")
+            && (self.peek(1).is(")")
+                || ((self.peek(1).is("IDENT") || self.peek(1).is("STRING"))
+                    && self.peek(2).is(":")));
+        let value = if record {
+            self.advance();
+            ReturnValue::Record(Record {
+                fields: self.args(true)?,
+                line: t.line,
+                col: t.col,
+            })
+        } else {
+            ReturnValue::Expr(self.expr()?)
+        };
+        let look = self.look()?;
+        Ok(Stmt::Return(Return {
+            value,
+            line: t.line,
+            col: t.col,
+            look,
+        }))
+    }
+
+    /// `name = value` at `t`: a nameless graph, a call with a body or an expression.
+    fn assign(&mut self, t: Token) -> Result<Stmt, BnError> {
+        if t.text == "dot" || t.text == "cross" {
+            return Err(self.fail(
+                format!(
+                    "'{0}' is reserved for {0} product: choose another name",
+                    t.text
+                ),
+                Some(&t),
+            ));
+        }
+        self.advance(); // IDENT
+        self.advance(); // =
+        let value = if self.at_text("KEYWORD", "graph") {
+            AssignValue::NamelessGraph(self.nameless()?)
+        } else if self.at_body_call() {
+            AssignValue::BodyCall(self.body_call()?)
+        } else {
+            AssignValue::Expr(self.expr()?)
+        };
+        self.values.insert(t.text.clone());
+        // What a body makes shows its look on the return of that body
+        let look = match value {
+            AssignValue::Expr(_) => self.look()?,
+            _ => None,
+        };
+        Ok(Stmt::Assign(Assign {
+            name: t.text,
+            value,
+            line: t.line,
+            col: t.col,
+            look,
+        }))
     }
 
     fn look(&mut self) -> Result<Option<Look>, BnError> {
