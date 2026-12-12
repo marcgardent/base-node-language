@@ -176,6 +176,15 @@ impl<'a> Parser<'a> {
 
     /// Refuses a reserved word where a name is written: `inf = 1.0`, `f(true: x)`; the token
     /// `offset` ahead.
+    /// After an item of a list: true when no comma follows, its closing token then consumed.
+    fn ends_list(&mut self, close: &str, what: Option<&str>) -> Result<bool, BnError> {
+        if self.accept(",").is_some() {
+            return Ok(false);
+        }
+        self.expect(close, what)?;
+        Ok(true)
+    }
+
     fn not_reserved(&self, offset: usize) -> Result<(), BnError> {
         let t = self.peek(offset);
         if t.is_reserved() {
@@ -331,8 +340,7 @@ impl<'a> Parser<'a> {
                 line: c.line,
                 col: c.col,
             });
-            if self.accept(",").is_none() {
-                self.expect(")", None)?;
+            if self.ends_list(")", None)? {
                 break;
             }
         }
@@ -369,8 +377,7 @@ impl<'a> Parser<'a> {
             while self.accept(")").is_none() {
                 let g = self.expect("IDENT", Some("graph name"))?;
                 list.push(g.text);
-                if self.accept(",").is_none() {
-                    self.expect(")", None)?;
+                if self.ends_list(")", None)? {
                     break;
                 }
             }
@@ -523,8 +530,7 @@ impl<'a> Parser<'a> {
                 line: t.line,
                 col: t.col,
             });
-            if self.accept(",").is_none() {
-                self.expect(">", Some("'>' after the type parameters"))?;
+            if self.ends_list(">", Some("'>' after the type parameters"))? {
                 return Ok(out);
             }
         }
@@ -565,8 +571,7 @@ impl<'a> Parser<'a> {
                     ));
                 }
                 items.push(ParamTreeItem::Panel(self.panel()?));
-                if self.accept(",").is_none() {
-                    self.expect(close, None)?;
+                if self.ends_list(close, None)? {
                     break;
                 }
                 continue;
@@ -628,8 +633,7 @@ impl<'a> Parser<'a> {
                 options,
                 alias,
             }));
-            if self.accept(",").is_none() {
-                self.expect(close, None)?;
+            if self.ends_list(close, None)? {
                 break;
             }
         }
@@ -1507,8 +1511,7 @@ impl<'a> Parser<'a> {
                         self.expect("IDENT", Some("name of a field the case binds"))?
                             .text,
                     );
-                    if self.accept(",").is_none() {
-                        self.expect(")", None)?;
+                    if self.ends_list(")", None)? {
                         break;
                     }
                 }
@@ -1539,8 +1542,7 @@ impl<'a> Parser<'a> {
                 line: c.line,
                 col: c.col,
             });
-            if self.accept(",").is_none() {
-                self.expect("}", Some("',' or '}' after a case"))?;
+            if self.ends_list("}", Some("',' or '}' after a case"))? {
                 break;
             }
         }
@@ -1630,8 +1632,7 @@ impl<'a> Parser<'a> {
                 });
             }
             height = height.max(self.height);
-            if self.accept(",").is_none() {
-                self.expect(")", None)?;
+            if self.ends_list(")", None)? {
                 break;
             }
         }
@@ -1677,8 +1678,7 @@ impl<'a> Parser<'a> {
                 col: t.col,
             });
             height = height.max(self.height);
-            if self.accept(",").is_none() {
-                self.expect("]", Some("',' or ']' after a setting"))?;
+            if self.ends_list("]", Some("',' or ']' after a setting"))? {
                 break;
             }
         }
@@ -1808,8 +1808,7 @@ impl<'a> Parser<'a> {
                 alias: None,
             });
             height = height.max(self.height);
-            if self.accept(",").is_none() {
-                self.expect(")", None)?;
+            if self.ends_list(")", None)? {
                 break;
             }
         }
