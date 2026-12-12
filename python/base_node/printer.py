@@ -384,23 +384,13 @@ class Printer:
             return [(origin, flat)]
         if self.parenthesized(e, outer):
             return self.layout(e, lead + "(", pad, ")" + tail, 0, origin)
-        inner = pad + self.indent
         if isinstance(e, ast.Call) and (e.args or e.settings):
-            outputs = f" -> {self.signature_outputs(e.outputs, e.single_output)}" if e.outputs is not None else ""
-            lines = self.call_lines(lead, e, origin, pad, ")" + outputs + tail)
-            if len(lines[-1][1]) > WIDTH and e.outputs and not e.single_output:
-                # Declared outputs too long for the closing line: one per line as well
-                lines = self.call_lines(lead, e, origin, pad, ") -> (")
-                for i, o in enumerate(e.outputs):
-                    lines += self.param_lines(o, inner, ")" + tail if i == len(e.outputs) - 1 else ",")
-            return lines
+            return self.call_layout(e, lead, pad, tail, origin)
         if isinstance(e, ast.Tuple) and e.items:
-            lines = [(origin, lead + "(")]
-            for i, item in enumerate(e.items):
-                last = i == len(e.items) - 1
-                close = ("," if len(e.items) == 1 else "") + ")" + tail
-                lines += self.layout(item, inner, inner, close if last else ",", 0, item.line)
-            return lines
+            # One item takes a comma, else it reads as the item alone: `(LEFT,)`
+            close = ("," if len(e.items) == 1 else "") + ")" + tail
+            return self.spread(lead + "(", e.items, origin, pad, close,
+                               lambda item, p, t: self.layout(item, p, p, t, 0, item.line))
         if isinstance(e, ast.Member):
             return self.layout(e.target, lead, pad, f".{self.name(e.socket)}{tail}", 9, origin)
         if isinstance(e, ast.Pipe):
@@ -412,10 +402,8 @@ class Printer:
             return lines + self.spread(last, e.fields, at, pad, ")" + tail)
         if isinstance(e, ast.Match):
             # The subject on the line, then each case on a line of its own, the brace on its own line
-            lines = [(origin, f"{lead}match {self.expr(e.subject, 9)} {{")]
-            for i, c in enumerate(e.cases):
-                close = "" if i == len(e.cases) - 1 else ","
-                lines += self.layout(c.value, f"{inner}{self.case_head(c)}: ", inner, close, 0, c.line)
+            lines = self.spread(f"{lead}match {self.expr(e.subject, 9)} {{", e.cases, origin, pad, "",
+                                lambda c, p, t: self.layout(c.value, f"{p}{self.case_head(c)}: ", p, t, 0, c.line))
             return lines + [(e.end, f"{pad}}}{tail}")]
         if isinstance(e, ast.BinOp):
             return self.chained(e, lead, pad, tail, origin)
@@ -424,16 +412,30 @@ class Printer:
         if isinstance(e, ast.Not):
             return self.layout(e.value, lead + "not ", pad, tail, PRECEDENCE["not"], origin)
         if isinstance(e, ast.Cond):
-            if self.bny:
-                # The value after `lead`, then `if c` and `else b` each on a line of its own
-                lines = self.layout(e.then, lead, inner, "", 1, origin)
-                lines += self.layout(e.cond, f"{inner}if ", inner, "", 1, e.line)
-                return lines + self.layout(e.orelse, f"{inner}else ", inner, tail, 0, e.orelse.line)
-            # The condition after `lead`, then `? a` and `: b` each on a line of its own, like operators
-            lines = self.layout(e.cond, lead, inner, "", 1, origin)
-            lines += self.layout(e.then, f"{inner}? ", inner, "", 1, e.line)
-            return lines + self.layout(e.orelse, f"{inner}: ", inner, tail, 0, e.orelse.line)
+            return self.cond_layout(e, lead, pad, tail, origin)
         return [(origin, flat)]
+
+    def call_layout(self, e, lead, pad, tail, origin):
+        """A call too long for its line, after `lead`: its arguments spread, and its declared outputs
+        too when they are too long for the closing line."""
+        outputs = f" -> {self.signature_outputs(e.outputs, e.single_output)}" if e.outputs is not None else ""
+        lines = self.call_lines(lead, e, origin, pad, ")" + outputs + tail)
+        if len(lines[-1][1]) > WIDTH and e.outputs and not e.single_output:
+            # Declared outputs too long for the closing line: one per line as well
+            lines = self.call_lines(lead, e, origin, pad, ") -> (")
+            at, last = lines.pop()
+            lines += self.spread(last, e.outputs, at, pad, ")" + tail, self.param_lines)
+        return lines
+
+    def cond_layout(self, e, lead, pad, tail, origin):
+        """A conditional too long for its line: its first part after `lead`, then each of the two
+        others on a line of its own, one indent further in, like operators. In .bn the condition
+        comes first (`c`, `? a`, `: b`); in .bny the value (`a`, `if c`, `else b`)."""
+        inner = pad + self.indent
+        first, second, words = (e.then, e.cond, ("if ", "else ")) if self.bny else (e.cond, e.then, ("? ", ": "))
+        lines = self.layout(first, lead, inner, "", 1, origin)
+        lines += self.layout(second, inner + words[0], inner, "", 1, e.line)
+        return lines + self.layout(e.orelse, inner + words[1], inner, tail, 0, e.orelse.line)
 
     def parenthesized(self, e, outer):
         """Whether `expr(e, outer)` puts `e` in parentheses."""
