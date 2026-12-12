@@ -1662,38 +1662,22 @@ impl<'a> Parser<'a> {
                 Some(&start),
             ));
         }
-        let mut out: Vec<Setting> = Vec::new();
-        let mut height = 0;
-        while self.accept("]").is_none() {
-            let t = self.tok().clone();
-            if self.peek(1).is(":") {
-                self.not_reserved(0)?;
-            }
-            let name = if t.is("IDENT") && self.peek(1).is(":") {
-                self.advance();
-                self.advance();
-                Some(t.text.clone())
-            } else {
-                if out.iter().any(|s| s.name.is_some()) {
-                    return Err(self.fail("positional setting after named setting", None));
-                }
-                None
-            };
-            let value = self.setting_value()?;
-            out.push(Setting {
+        let items = self.named_values(
+            "]",
+            Some("',' or ']' after a setting"),
+            &["IDENT"],
+            "setting",
+        )?;
+        self.leave();
+        Ok(items
+            .into_iter()
+            .map(|(name, value, t)| Setting {
                 name,
                 value,
                 line: t.line,
                 col: t.col,
-            });
-            height = height.max(self.height);
-            if self.ends_list("]", Some("',' or ']' after a setting"))? {
-                break;
-            }
-        }
-        self.leave();
-        self.height = height;
-        Ok(out)
+            })
+            .collect())
     }
 
     /// What a setting holds: a literal, a name (an enum value, a template's type, `_`), a tuple
@@ -1789,25 +1773,11 @@ impl<'a> Parser<'a> {
     /// up to `)`, which is consumed: values as a setting holds. Leaves the height of the tallest.
     fn setting_args(&mut self) -> Result<Vec<Arg>, BnError> {
         self.enter()?;
-        let mut args: Vec<Arg> = Vec::new();
-        let mut height = 0;
-        while self.accept(")").is_none() {
-            let t = self.tok().clone();
-            if self.peek(1).is(":") {
-                self.not_reserved(0)?;
-            }
-            let name = if (t.is("IDENT") || t.is("STRING")) && self.peek(1).is(":") {
-                self.advance();
-                self.advance();
-                Some(t.text.clone())
-            } else {
-                if args.iter().any(|a| a.name.is_some()) {
-                    return Err(self.fail("positional argument after named argument", None));
-                }
-                None
-            };
-            let value = self.setting_value()?;
-            args.push(Arg {
+        let items = self.named_values(")", None, &["IDENT", "STRING"], "argument")?;
+        self.leave();
+        Ok(items
+            .into_iter()
+            .map(|(name, value, t)| Arg {
                 name,
                 value,
                 line: t.line,
@@ -1815,15 +1785,46 @@ impl<'a> Parser<'a> {
                 options: Vec::new(),
                 type_decl: None,
                 alias: None,
-            });
+            })
+            .collect())
+    }
+
+    /// `name: value` or a value, as a setting holds, the positional ones first, up to `close`,
+    /// which is consumed: (name or none, value, first token) each, a name a token of a kind in
+    /// `names`. Leaves the height of the tallest.
+    fn named_values(
+        &mut self,
+        close: &str,
+        what: Option<&str>,
+        names: &[&str],
+        item: &str,
+    ) -> Result<Vec<NamedValue>, BnError> {
+        let mut items: Vec<NamedValue> = Vec::new();
+        let mut height = 0;
+        while self.accept(close).is_none() {
+            let t = self.tok().clone();
+            if self.peek(1).is(":") {
+                self.not_reserved(0)?;
+            }
+            let name = if names.iter().any(|&k| t.is(k)) && self.peek(1).is(":") {
+                self.advance();
+                self.advance();
+                Some(t.text.clone())
+            } else {
+                if items.iter().any(|(n, _, _)| n.is_some()) {
+                    return Err(self.fail(format!("positional {item} after named {item}"), None));
+                }
+                None
+            };
+            let value = self.setting_value()?;
+            items.push((name, value, t));
             height = height.max(self.height);
-            if self.ends_list(")", None)? {
+            if self.ends_list(close, what)? {
                 break;
             }
         }
-        self.leave();
         self.height = height;
-        Ok(args)
+        Ok(items)
     }
 
     fn at_item_options(&self) -> bool {
@@ -1911,6 +1912,9 @@ impl<'a> Parser<'a> {
         Err(self.fail("type expected before '=': name: Type = value", Some(at)))
     }
 }
+
+/// A name or none, a value, and the token they start at: an item of a list `named_values` reads.
+type NamedValue = (Option<String>, Expr, Token);
 
 /// A list of params or outputs when it holds a panel: else the flat list says it all.
 fn with_panels(tree: Vec<ParamTreeItem>) -> Option<Vec<ParamTreeItem>> {

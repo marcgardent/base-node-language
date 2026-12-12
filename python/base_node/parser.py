@@ -876,25 +876,9 @@ class Parser:
         self.enter()
         if self.at("]"):
             self.fail("empty settings: a call with none writes no brackets, Name(…)", start)
-        out, height = [], 0
-        while not self.accept("]"):
-            t = self.tok
-            if self.peek().kind == ":":
-                self.not_reserved()
-            if t.kind == "IDENT" and self.peek().kind == ":":
-                self.advance()
-                self.advance()
-                out.append(ast.Setting(t.text, self.setting_value(), t.line, t.col))
-            else:
-                if any(s.name for s in out):
-                    self.fail("positional setting after named setting")
-                out.append(ast.Setting(None, self.setting_value(), t.line, t.col))
-            height = max(height, self.height)
-            if self.ends_list("]", what="',' or ']' after a setting"):
-                break
+        items = self.named_values("]", "',' or ']' after a setting", ("IDENT",), "setting")
         self.leave()
-        self.height = height
-        return out
+        return [ast.Setting(name, value, t.line, t.col) for name, value, t in items]
 
     def setting_value(self):
         """What a setting holds: a literal, a name (an enum value, a template's type, `_`), a tuple
@@ -940,25 +924,32 @@ class Parser:
         """The arguments of a call in a setting, `Ramp((0.0, (0.0, 0.0, 0.0)), interpolation: EASE)`,
         up to `)`, which is consumed: values as a setting holds. Leaves the height of the tallest."""
         self.enter()
-        args, height = [], 0
-        while not self.accept(")"):
+        items = self.named_values(")", None, ("IDENT", "STRING"), "argument")
+        self.leave()
+        return [ast.Arg(name, value, t.line, t.col) for name, value, t in items]
+
+    def named_values(self, close, what, names, item):
+        """`name: value` or a value, as a setting holds, the positional ones first, up to `close`,
+        which is consumed: (name or None, value, first token) each, a name a token of a kind in
+        `names`. Leaves the height of the tallest."""
+        items, height = [], 0
+        while not self.accept(close):
             t = self.tok
             name = None
             if self.peek().kind == ":":
                 self.not_reserved()
-            if t.kind in ("IDENT", "STRING") and self.peek().kind == ":":
+            if t.kind in names and self.peek().kind == ":":
                 name = t.text
                 self.advance()
                 self.advance()
-            elif any(a.name for a in args):
-                self.fail("positional argument after named argument")
-            args.append(ast.Arg(name, self.setting_value(), t.line, t.col))
+            elif any(n for n, _value, _t in items):
+                self.fail(f"positional {item} after named {item}")
+            items.append((name, self.setting_value(), t))
             height = max(height, self.height)
-            if self.ends_list(")"):
+            if self.ends_list(close, what=what):
                 break
-        self.leave()
         self.height = height
-        return args
+        return items
 
     def at_item_options(self):
         """`name(` … `):` ahead: an item with options, not a call given as a value."""
