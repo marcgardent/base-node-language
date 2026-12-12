@@ -1299,38 +1299,7 @@ impl<'a> Parser<'a> {
             return self.parse_match();
         }
         if self.accept("NUMBER").is_some() {
-            if WORD_NUMBERS.contains(&t.text.as_str()) {
-                return Ok(Expr::Number(Number {
-                    value: if t.text == "inf" {
-                        f64::INFINITY
-                    } else {
-                        f64::NAN
-                    },
-                    is_int: false,
-                    line: t.line,
-                    col: t.col,
-                }));
-            }
-            let is_int = !t.text.contains('.') && !t.text.contains('e') && !t.text.contains('E');
-            // The lexer gives digits only: what does not parse is out of range
-            let val: f64 = if is_int {
-                t.text
-                    .parse::<i64>()
-                    .map_err(|_| self.fail("number too large", Some(&t)))? as f64
-            } else {
-                t.text
-                    .parse::<f64>()
-                    .map_err(|_| self.fail("invalid float", Some(&t)))?
-            };
-            if val.is_infinite() {
-                return Err(self.fail("number too large", Some(&t)));
-            }
-            return Ok(Expr::Number(Number {
-                value: val,
-                is_int,
-                line: t.line,
-                col: t.col,
-            }));
+            return self.number(&t);
         }
         if self.accept("STRING").is_some() {
             return Ok(Expr::String(StringLit {
@@ -1339,16 +1308,11 @@ impl<'a> Parser<'a> {
                 col: t.col,
             }));
         }
-        if self.accept_text("KEYWORD", "true").is_some() {
+        if self.accept_text("KEYWORD", "true").is_some()
+            || self.accept_text("KEYWORD", "false").is_some()
+        {
             return Ok(Expr::Bool(BoolLit {
-                value: true,
-                line: t.line,
-                col: t.col,
-            }));
-        }
-        if self.accept_text("KEYWORD", "false").is_some() {
-            return Ok(Expr::Bool(BoolLit {
-                value: false,
+                value: t.text == "true",
                 line: t.line,
                 col: t.col,
             }));
@@ -1360,6 +1324,7 @@ impl<'a> Parser<'a> {
             ));
         }
         if self.at_text("KEYWORD", "xor") && self.peek(1).is("(") {
+            // `xor(a, b)`: the function form of the operator
             self.advance();
             self.advance();
             let args = self.args(false)?;
@@ -1376,83 +1341,133 @@ impl<'a> Parser<'a> {
             }));
         }
         if self.accept("IDENT").is_some() {
-            let mut name = t.text.clone();
-            while self.accept("::").is_some() {
-                let part = if let Some(s) = self.accept("STRING") {
-                    s
-                } else {
-                    self.expect("IDENT", Some("identifier or name after '::'"))?
-                };
-                name = format!("{}::{}", name, part.text);
-            }
-            let mut type_args = None;
-            if self.at_type_args(&name) {
-                self.advance();
-                let mut types = vec![self.advance().text];
-                while self.accept(",").is_some() {
-                    types.push(self.advance().text);
-                }
-                self.expect(">", None)?;
-                type_args = Some(types);
-            }
-            let mut settings = Vec::new();
-            let mut height = 0;
-            if self.at("[") {
-                // Right after a call's name, brackets are its settings: its inputs follow
-                settings = self.settings()?;
-                height = self.height;
-                self.expect(
-                    "(",
-                    Some("'(' and the inputs after the settings: Name[SETTING](…)"),
-                )?;
-            } else if self.accept("(").is_none() {
-                return Ok(Expr::Ref(Ref {
-                    name,
-                    line: t.line,
-                    col: t.col,
-                }));
-            }
-            let args = self.args(false)?;
-            self.tall(height.max(self.height) + 1, &t)?;
-            return Ok(Expr::Call(Call {
-                name,
-                args,
-                line: t.line,
-                col: t.col,
-                outputs: None,
-                single_output: false,
-                type_args,
-                settings,
-            }));
+            return self.name_or_call(&t);
         }
         if self.accept("(").is_some() {
-            self.enter()?;
-            let mut items = vec![self.expr()?];
-            let mut height = self.height;
-            while self.accept(",").is_some() {
-                if self.at(")") {
-                    break;
-                }
-                items.push(self.expr()?);
-                height = height.max(self.height);
-            }
-            self.expect(")", None)?;
-            self.leave();
-            return if items.len() == 1 {
-                Ok(items.remove(0))
-            } else {
-                self.tall(height + 1, &t)?;
-                Ok(Expr::Tuple(Tuple {
-                    items,
-                    line: t.line,
-                    col: t.col,
-                }))
-            };
+            return self.group(&t);
         }
         Err(self.fail(
             format!("expression expected, found {}", t.describe()),
             Some(&t),
         ))
+    }
+
+    /// The number `t` holds, read.
+    fn number(&self, t: &Token) -> Result<Expr, BnError> {
+        let number = |value: f64, is_int: bool| {
+            Ok(Expr::Number(Number {
+                value,
+                is_int,
+                line: t.line,
+                col: t.col,
+            }))
+        };
+        if WORD_NUMBERS.contains(&t.text.as_str()) {
+            let value = if t.text == "inf" {
+                f64::INFINITY
+            } else {
+                f64::NAN
+            };
+            return number(value, false);
+        }
+        let is_int = !t.text.contains('.') && !t.text.contains('e') && !t.text.contains('E');
+        // The lexer gives digits only: what does not parse is out of range
+        let value: f64 = if is_int {
+            t.text
+                .parse::<i64>()
+                .map_err(|_| self.fail("number too large", Some(t)))? as f64
+        } else {
+            t.text
+                .parse::<f64>()
+                .map_err(|_| self.fail("invalid float", Some(t)))?
+        };
+        if value.is_infinite() {
+            return Err(self.fail("number too large", Some(t)));
+        }
+        number(value, is_int)
+    }
+
+    /// After the name `t`: the rest of a qualified name `a::b`, then a call's types, settings and
+    /// inputs, or nothing for a reference to a value.
+    fn name_or_call(&mut self, t: &Token) -> Result<Expr, BnError> {
+        let mut name = t.text.clone();
+        while self.accept("::").is_some() {
+            let part = match self.accept("STRING") {
+                Some(s) => s,
+                None => self.expect("IDENT", Some("identifier or name after '::'"))?,
+            };
+            name = format!("{}::{}", name, part.text);
+        }
+        let type_args = if self.at_type_args(&name) {
+            Some(self.type_args()?)
+        } else {
+            None
+        };
+        let mut settings = Vec::new();
+        let mut height = 0;
+        if self.at("[") {
+            // Right after a call's name, brackets are its settings: its inputs follow
+            settings = self.settings()?;
+            height = self.height;
+            self.expect(
+                "(",
+                Some("'(' and the inputs after the settings: Name[SETTING](…)"),
+            )?;
+        } else if self.accept("(").is_none() {
+            return Ok(Expr::Ref(Ref {
+                name,
+                line: t.line,
+                col: t.col,
+            }));
+        }
+        let args = self.args(false)?;
+        self.tall(height.max(self.height) + 1, t)?;
+        Ok(Expr::Call(Call {
+            name,
+            args,
+            line: t.line,
+            col: t.col,
+            outputs: None,
+            single_output: false,
+            type_args,
+            settings,
+        }))
+    }
+
+    /// `<Vector, Float>`: the types a call is called with.
+    fn type_args(&mut self) -> Result<Vec<String>, BnError> {
+        self.advance();
+        let mut types = vec![self.advance().text];
+        while self.accept(",").is_some() {
+            types.push(self.advance().text);
+        }
+        self.expect(">", None)?;
+        Ok(types)
+    }
+
+    /// After `(` at `t`: an expression in parentheses, or a tuple of several.
+    fn group(&mut self, t: &Token) -> Result<Expr, BnError> {
+        self.enter()?;
+        let mut items = vec![self.expr()?];
+        let mut height = self.height;
+        while self.accept(",").is_some() {
+            if self.at(")") {
+                break;
+            }
+            items.push(self.expr()?);
+            height = height.max(self.height);
+        }
+        self.expect(")", None)?;
+        self.leave();
+        if items.len() == 1 {
+            return Ok(items.remove(0));
+        }
+        self.tall(height + 1, t)?;
+        Ok(Expr::Tuple(Tuple {
+            items,
+            line: t.line,
+            col: t.col,
+        }))
     }
 
     /// `match subject {`, the subject a name and its outputs: `match(m) {}` stays a call and a
