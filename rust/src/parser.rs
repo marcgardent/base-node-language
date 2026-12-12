@@ -176,6 +176,15 @@ impl<'a> Parser<'a> {
 
     /// Refuses a reserved word where a name is written: `inf = 1.0`, `f(true: x)`; the token
     /// `offset` ahead.
+    /// After an item of a list: true when no comma follows, its closing token then consumed.
+    fn ends_list(&mut self, close: &str, what: Option<&str>) -> Result<bool, BnError> {
+        if self.accept(",").is_some() {
+            return Ok(false);
+        }
+        self.expect(close, what)?;
+        Ok(true)
+    }
+
     fn not_reserved(&self, offset: usize) -> Result<(), BnError> {
         let t = self.peek(offset);
         if t.is_reserved() {
@@ -331,8 +340,7 @@ impl<'a> Parser<'a> {
                 line: c.line,
                 col: c.col,
             });
-            if self.accept(",").is_none() {
-                self.expect(")", None)?;
+            if self.ends_list(")", None)? {
                 break;
             }
         }
@@ -369,8 +377,7 @@ impl<'a> Parser<'a> {
             while self.accept(")").is_none() {
                 let g = self.expect("IDENT", Some("graph name"))?;
                 list.push(g.text);
-                if self.accept(",").is_none() {
-                    self.expect(")", None)?;
+                if self.ends_list(")", None)? {
                     break;
                 }
             }
@@ -423,35 +430,38 @@ impl<'a> Parser<'a> {
         self.expect("(", None)?;
         let param_tree = self.typed_list(")", true)?;
         self.expect("->", None)?;
-        let (output_tree, single) = if self.accept("(").is_some() {
-            (self.typed_list(")", true)?, false)
-        } else {
-            let t = self.expect("IDENT", Some("return type"))?;
-            (
-                vec![ParamTreeItem::Param(Param {
-                    name: t.text.clone(),
-                    type_name: t.text,
-                    line: t.line,
-                    col: t.col,
-                    default: None,
-                    range: None,
-                    options: Vec::new(),
-                    alias: None,
-                })],
-                true,
-            )
-        };
+        let (output_tree, single) = self.output_tree(true)?;
         let params = flatten(&param_tree);
         let outputs = flatten(&output_tree);
         self.values = params.iter().map(Param::key).collect();
         self.expect("{", None)?;
-        let mut description = None;
-        let mut description_line = 0;
-        if self.at_description() {
-            let desc_tok = self.advance();
-            description = Some(desc_tok.text);
-            description_line = desc_tok.line;
-        }
+        let (description, body, end) = self.graph_body()?;
+        Ok(Graph {
+            kind: kind.text,
+            name: name_tok.text,
+            params,
+            outputs,
+            single_output: single,
+            body,
+            line: kind.line,
+            col: kind.col,
+            end: end.line,
+            description: description.as_ref().map(|d| d.text.clone()),
+            description_line: description.map_or(0, |d| d.line),
+            settings,
+            param_tree: with_panels(param_tree),
+            output_tree: with_panels(output_tree),
+            type_params,
+        })
+    }
+
+    /// After a graph's `{`: its description, its statements and its `}`.
+    fn graph_body(&mut self) -> Result<(Option<Token>, Vec<Stmt>, Token), BnError> {
+        let description = if self.at_description() {
+            Some(self.advance())
+        } else {
+            None
+        };
         let mut body = Vec::new();
         while !self.at("}") {
             if self.at("EOF") {
@@ -465,38 +475,7 @@ impl<'a> Parser<'a> {
             }
             body.push(self.statement()?);
         }
-        let end = self.advance();
-        let has_panels_in_params = param_tree
-            .iter()
-            .any(|i| matches!(i, ParamTreeItem::Panel(_)));
-        let has_panels_in_outputs = output_tree
-            .iter()
-            .any(|i| matches!(i, ParamTreeItem::Panel(_)));
-        Ok(Graph {
-            kind: kind.text,
-            name: name_tok.text,
-            params,
-            outputs,
-            single_output: single,
-            body,
-            line: kind.line,
-            col: kind.col,
-            end: end.line,
-            description,
-            description_line,
-            settings,
-            param_tree: if has_panels_in_params {
-                Some(param_tree)
-            } else {
-                None
-            },
-            output_tree: if has_panels_in_outputs {
-                Some(output_tree)
-            } else {
-                None
-            },
-            type_params,
-        })
+        Ok((description, body, self.advance()))
     }
 
     /// `T: Float | Vector, U: Int | Float>` after `<`, which is consumed: a template's types.
@@ -523,8 +502,7 @@ impl<'a> Parser<'a> {
                 line: t.line,
                 col: t.col,
             });
-            if self.accept(",").is_none() {
-                self.expect(">", Some("'>' after the type parameters"))?;
+            if self.ends_list(">", Some("'>' after the type parameters"))? {
                 return Ok(out);
             }
         }
@@ -565,75 +543,85 @@ impl<'a> Parser<'a> {
                     ));
                 }
                 items.push(ParamTreeItem::Panel(self.panel()?));
-                if self.accept(",").is_none() {
-                    self.expect(close, None)?;
-                    break;
-                }
-                continue;
-            }
-            let name_tok = if let Some(s) = self.accept("STRING") {
-                s
             } else {
-                self.expect("IDENT", Some("name"))?
-            };
-            let mut alias = None;
-            if self.at_text("IDENT", "as") {
-                self.not_reserved(1)?;
+                items.push(ParamTreeItem::Param(self.param(header)?));
             }
-            if self.at_text("IDENT", "as") && self.peek(1).is("IDENT") {
-                if !header {
-                    return Err(
-                        self.fail("'as' is only allowed in the header of a named graph", None)
-                    );
-                }
-                self.advance();
-                alias = Some(self.advance().text);
-            }
-            self.expect(":", None)?;
-            let t = self.expect("IDENT", Some("type"))?;
-            let mut options = Vec::new();
-            if self.accept("(").is_some() {
-                options = self.args(true)?;
-            }
-            let mut default = None;
-            if self.accept("=").is_some() {
-                default = Some(self.unary()?);
-            }
-            let mut range = None;
-            if self.at_text("IDENT", "in") && !self.peek(1).is(":") {
-                self.advance();
-                let lo = if self.at("..") {
-                    None
-                } else {
-                    Some(self.unary()?)
-                };
-                self.expect("..", Some("'..' between min and max"))?;
-                let hi = if self.tok().is("NUMBER") || self.tok().is("-") {
-                    Some(self.unary()?)
-                } else {
-                    None
-                };
-                if lo.is_none() && hi.is_none() {
-                    return Err(self.fail("empty bounds: specify at least min or max", None));
-                }
-                range = Some((lo, hi));
-            }
-            items.push(ParamTreeItem::Param(Param {
-                name: name_tok.text,
-                type_name: t.text,
-                line: name_tok.line,
-                col: name_tok.col,
-                default,
-                range,
-                options,
-                alias,
-            }));
-            if self.accept(",").is_none() {
-                self.expect(close, None)?;
+            if self.ends_list(close, None)? {
                 break;
             }
         }
         Ok(items)
+    }
+
+    /// `name as key: Type(options) = default in lo..hi`, all but `name: Type` optional.
+    fn param(&mut self, header: bool) -> Result<Param, BnError> {
+        let name = match self.accept("STRING") {
+            Some(s) => s,
+            None => self.expect("IDENT", Some("name"))?,
+        };
+        let alias = self.param_alias(header)?;
+        self.expect(":", None)?;
+        let t = self.expect("IDENT", Some("type"))?;
+        let options = if self.accept("(").is_some() {
+            self.args(true)?
+        } else {
+            Vec::new()
+        };
+        let default = if self.accept("=").is_some() {
+            Some(self.unary()?)
+        } else {
+            None
+        };
+        let range = if self.at_text("IDENT", "in") && !self.peek(1).is(":") {
+            self.advance();
+            Some(self.param_range()?)
+        } else {
+            None
+        };
+        Ok(Param {
+            name: name.text,
+            type_name: t.text,
+            line: name.line,
+            col: name.col,
+            default,
+            range,
+            options,
+            alias,
+        })
+    }
+
+    /// The key after `as`, or none.
+    fn param_alias(&mut self, header: bool) -> Result<Option<String>, BnError> {
+        if self.at_text("IDENT", "as") {
+            self.not_reserved(1)?;
+        }
+        if !(self.at_text("IDENT", "as") && self.peek(1).is("IDENT")) {
+            return Ok(None);
+        }
+        if !header {
+            return Err(self.fail("'as' is only allowed in the header of a named graph", None));
+        }
+        self.advance();
+        Ok(Some(self.advance().text))
+    }
+
+    /// `lo..hi` after `in`: either side may be left open, `0.0..`, `..1.0`.
+    fn param_range(&mut self) -> Result<(Option<Expr>, Option<Expr>), BnError> {
+        let lo = if self.at("..") {
+            None
+        } else {
+            Some(self.unary()?)
+        };
+        self.expect("..", Some("'..' between min and max"))?;
+        let hi = if self.tok().is("NUMBER") || self.tok().is("-") {
+            Some(self.unary()?)
+        } else {
+            None
+        };
+        if lo.is_none() && hi.is_none() {
+            return Err(self.fail("empty bounds: specify at least min or max", None));
+        }
+        Ok((lo, hi))
     }
 
     fn panel(&mut self) -> Result<Panel, BnError> {
@@ -660,84 +648,17 @@ impl<'a> Parser<'a> {
 
     fn statement(&mut self) -> Result<Stmt, BnError> {
         let t = self.tok().clone();
-        if self.at("{")
-            || self.at("COLOR")
-            || self.at("..")
-            || (self.at("STRING")
-                && (self.peek(1).is("{") || self.peek(1).is("COLOR") || self.peek(1).is("..")))
-        {
+        if self.at_frame() {
             return Ok(Stmt::Frame(self.frame()?));
         }
         if self.accept_text("KEYWORD", "return").is_some() {
-            if self.at("(")
-                && (self.peek(1).is(")")
-                    || ((self.peek(1).is("IDENT") || self.peek(1).is("STRING"))
-                        && self.peek(2).is(":")))
-            {
-                self.advance();
-                let fields = self.args(true)?;
-                let look = self.look()?;
-                return Ok(Stmt::Return(Return {
-                    value: ReturnValue::Record(Record {
-                        fields,
-                        line: t.line,
-                        col: t.col,
-                    }),
-                    line: t.line,
-                    col: t.col,
-                    look,
-                }));
-            }
-            let val = self.expr()?;
-            let look = self.look()?;
-            return Ok(Stmt::Return(Return {
-                value: ReturnValue::Expr(val),
-                line: t.line,
-                col: t.col,
-                look,
-            }));
+            return self.return_statement(&t);
         }
         if self.peek(1).is("=") {
             self.not_reserved(0)?;
         }
         if self.at("IDENT") && self.peek(1).is("=") {
-            if t.text == "dot" || t.text == "cross" {
-                let msg = if t.text == "dot" {
-                    "dot product"
-                } else {
-                    "cross product"
-                };
-                return Err(self.fail(
-                    format!("'{}' is reserved for {}: choose another name", t.text, msg),
-                    Some(&t),
-                ));
-            }
-            self.advance(); // IDENT
-            self.advance(); // =
-            let value = if self.at_text("KEYWORD", "graph") {
-                AssignValue::NamelessGraph(self.nameless()?)
-            } else if self.at_body_call() {
-                AssignValue::BodyCall(self.body_call()?)
-            } else {
-                let e = self.expr()?;
-                self.values.insert(t.text.clone());
-                let look = self.look()?;
-                return Ok(Stmt::Assign(Assign {
-                    name: t.text,
-                    value: AssignValue::Expr(e),
-                    line: t.line,
-                    col: t.col,
-                    look,
-                }));
-            };
-            self.values.insert(t.text.clone());
-            return Ok(Stmt::Assign(Assign {
-                name: t.text,
-                value,
-                line: t.line,
-                col: t.col,
-                look: None,
-            }));
+            return self.assign(t);
         }
         Err(self.fail(
             format!(
@@ -746,6 +667,75 @@ impl<'a> Parser<'a> {
             ),
             Some(&t),
         ))
+    }
+
+    /// A frame starts: `{`, a color or `..`, after its title or not.
+    fn at_frame(&self) -> bool {
+        self.at("{")
+            || self.at("COLOR")
+            || self.at("..")
+            || (self.at("STRING")
+                && (self.peek(1).is("{") || self.peek(1).is("COLOR") || self.peek(1).is("..")))
+    }
+
+    /// After `return` at `t`: a record `(name: value, …)` or a value, then its look.
+    fn return_statement(&mut self, t: &Token) -> Result<Stmt, BnError> {
+        let record = self.at("(")
+            && (self.peek(1).is(")")
+                || ((self.peek(1).is("IDENT") || self.peek(1).is("STRING"))
+                    && self.peek(2).is(":")));
+        let value = if record {
+            self.advance();
+            ReturnValue::Record(Record {
+                fields: self.args(true)?,
+                line: t.line,
+                col: t.col,
+            })
+        } else {
+            ReturnValue::Expr(self.expr()?)
+        };
+        let look = self.look()?;
+        Ok(Stmt::Return(Return {
+            value,
+            line: t.line,
+            col: t.col,
+            look,
+        }))
+    }
+
+    /// `name = value` at `t`: a nameless graph, a call with a body or an expression.
+    fn assign(&mut self, t: Token) -> Result<Stmt, BnError> {
+        if t.text == "dot" || t.text == "cross" {
+            return Err(self.fail(
+                format!(
+                    "'{0}' is reserved for {0} product: choose another name",
+                    t.text
+                ),
+                Some(&t),
+            ));
+        }
+        self.advance(); // IDENT
+        self.advance(); // =
+        let value = if self.at_text("KEYWORD", "graph") {
+            AssignValue::NamelessGraph(self.nameless()?)
+        } else if self.at_body_call() {
+            AssignValue::BodyCall(self.body_call()?)
+        } else {
+            AssignValue::Expr(self.expr()?)
+        };
+        self.values.insert(t.text.clone());
+        // What a body makes shows its look on the return of that body
+        let look = match value {
+            AssignValue::Expr(_) => self.look()?,
+            _ => None,
+        };
+        Ok(Stmt::Assign(Assign {
+            name: t.text,
+            value,
+            line: t.line,
+            col: t.col,
+            look,
+        }))
     }
 
     fn look(&mut self) -> Result<Option<Look>, BnError> {
@@ -955,25 +945,29 @@ impl<'a> Parser<'a> {
         })
     }
 
+    /// After `->`: `(name: Type, …)`, or one Type named as itself.
     fn outputs(&mut self) -> Result<(Vec<Param>, bool), BnError> {
+        let (tree, single) = self.output_tree(false)?;
+        Ok((flatten(&tree), single))
+    }
+
+    /// The same, its panels kept (`header`: those of a graph's header); whether it is one Type.
+    fn output_tree(&mut self, header: bool) -> Result<(Vec<ParamTreeItem>, bool), BnError> {
         if self.accept("(").is_some() {
-            Ok((flatten(&self.typed_list(")", false)?), false))
-        } else {
-            let t = self.expect("IDENT", Some("return type"))?;
-            Ok((
-                vec![Param {
-                    name: t.text.clone(),
-                    type_name: t.text,
-                    line: t.line,
-                    col: t.col,
-                    default: None,
-                    range: None,
-                    options: Vec::new(),
-                    alias: None,
-                }],
-                true,
-            ))
+            return Ok((self.typed_list(")", header)?, false));
         }
+        let t = self.expect("IDENT", Some("return type"))?;
+        let output = Param {
+            name: t.text.clone(),
+            type_name: t.text,
+            line: t.line,
+            col: t.col,
+            default: None,
+            range: None,
+            options: Vec::new(),
+            alias: None,
+        };
+        Ok((vec![ParamTreeItem::Param(output)], true))
     }
 
     /// A pipe, or `cond ? then : orelse`, which binds loosest: its branches are whole
@@ -998,16 +992,7 @@ impl<'a> Parser<'a> {
             ":",
             Some("':' and the value when the condition is false, cond ? a : b"),
         )?;
-        let orelse = self.expr()?;
-        self.leave();
-        self.tall(height.max(self.height) + 1, &op)?;
-        Ok(Expr::Cond(Cond {
-            cond: Box::new(cond),
-            then: Box::new(then),
-            orelse: Box::new(orelse),
-            line: op.line,
-            col: op.col,
-        }))
+        self.orelse(cond, then, &op, height)
     }
 
     fn python_ternary(&mut self) -> Result<Expr, BnError> {
@@ -1025,9 +1010,21 @@ impl<'a> Parser<'a> {
             "else",
             Some("else and the value when the condition is false, a if c else b"),
         )?;
+        self.orelse(cond, then, &op, height)
+    }
+
+    /// After `:` or `else`: the value when the condition is false, which ends the conditional at
+    /// `op`, entered, `height` the tallest of its other parts.
+    fn orelse(
+        &mut self,
+        cond: Expr,
+        then: Expr,
+        op: &Token,
+        height: usize,
+    ) -> Result<Expr, BnError> {
         let orelse = self.expr()?;
         self.leave();
-        self.tall(height.max(self.height) + 1, &op)?;
+        self.tall(height.max(self.height) + 1, op)?;
         Ok(Expr::Cond(Cond {
             cond: Box::new(cond),
             then: Box::new(then),
@@ -1299,38 +1296,7 @@ impl<'a> Parser<'a> {
             return self.parse_match();
         }
         if self.accept("NUMBER").is_some() {
-            if WORD_NUMBERS.contains(&t.text.as_str()) {
-                return Ok(Expr::Number(Number {
-                    value: if t.text == "inf" {
-                        f64::INFINITY
-                    } else {
-                        f64::NAN
-                    },
-                    is_int: false,
-                    line: t.line,
-                    col: t.col,
-                }));
-            }
-            let is_int = !t.text.contains('.') && !t.text.contains('e') && !t.text.contains('E');
-            // The lexer gives digits only: what does not parse is out of range
-            let val: f64 = if is_int {
-                t.text
-                    .parse::<i64>()
-                    .map_err(|_| self.fail("number too large", Some(&t)))? as f64
-            } else {
-                t.text
-                    .parse::<f64>()
-                    .map_err(|_| self.fail("invalid float", Some(&t)))?
-            };
-            if val.is_infinite() {
-                return Err(self.fail("number too large", Some(&t)));
-            }
-            return Ok(Expr::Number(Number {
-                value: val,
-                is_int,
-                line: t.line,
-                col: t.col,
-            }));
+            return self.number(&t);
         }
         if self.accept("STRING").is_some() {
             return Ok(Expr::String(StringLit {
@@ -1339,16 +1305,11 @@ impl<'a> Parser<'a> {
                 col: t.col,
             }));
         }
-        if self.accept_text("KEYWORD", "true").is_some() {
+        if self.accept_text("KEYWORD", "true").is_some()
+            || self.accept_text("KEYWORD", "false").is_some()
+        {
             return Ok(Expr::Bool(BoolLit {
-                value: true,
-                line: t.line,
-                col: t.col,
-            }));
-        }
-        if self.accept_text("KEYWORD", "false").is_some() {
-            return Ok(Expr::Bool(BoolLit {
-                value: false,
+                value: t.text == "true",
                 line: t.line,
                 col: t.col,
             }));
@@ -1360,6 +1321,7 @@ impl<'a> Parser<'a> {
             ));
         }
         if self.at_text("KEYWORD", "xor") && self.peek(1).is("(") {
+            // `xor(a, b)`: the function form of the operator
             self.advance();
             self.advance();
             let args = self.args(false)?;
@@ -1376,83 +1338,133 @@ impl<'a> Parser<'a> {
             }));
         }
         if self.accept("IDENT").is_some() {
-            let mut name = t.text.clone();
-            while self.accept("::").is_some() {
-                let part = if let Some(s) = self.accept("STRING") {
-                    s
-                } else {
-                    self.expect("IDENT", Some("identifier or name after '::'"))?
-                };
-                name = format!("{}::{}", name, part.text);
-            }
-            let mut type_args = None;
-            if self.at_type_args(&name) {
-                self.advance();
-                let mut types = vec![self.advance().text];
-                while self.accept(",").is_some() {
-                    types.push(self.advance().text);
-                }
-                self.expect(">", None)?;
-                type_args = Some(types);
-            }
-            let mut settings = Vec::new();
-            let mut height = 0;
-            if self.at("[") {
-                // Right after a call's name, brackets are its settings: its inputs follow
-                settings = self.settings()?;
-                height = self.height;
-                self.expect(
-                    "(",
-                    Some("'(' and the inputs after the settings: Name[SETTING](…)"),
-                )?;
-            } else if self.accept("(").is_none() {
-                return Ok(Expr::Ref(Ref {
-                    name,
-                    line: t.line,
-                    col: t.col,
-                }));
-            }
-            let args = self.args(false)?;
-            self.tall(height.max(self.height) + 1, &t)?;
-            return Ok(Expr::Call(Call {
-                name,
-                args,
-                line: t.line,
-                col: t.col,
-                outputs: None,
-                single_output: false,
-                type_args,
-                settings,
-            }));
+            return self.name_or_call(&t);
         }
         if self.accept("(").is_some() {
-            self.enter()?;
-            let mut items = vec![self.expr()?];
-            let mut height = self.height;
-            while self.accept(",").is_some() {
-                if self.at(")") {
-                    break;
-                }
-                items.push(self.expr()?);
-                height = height.max(self.height);
-            }
-            self.expect(")", None)?;
-            self.leave();
-            return if items.len() == 1 {
-                Ok(items.remove(0))
-            } else {
-                self.tall(height + 1, &t)?;
-                Ok(Expr::Tuple(Tuple {
-                    items,
-                    line: t.line,
-                    col: t.col,
-                }))
-            };
+            return self.group(&t);
         }
         Err(self.fail(
             format!("expression expected, found {}", t.describe()),
             Some(&t),
         ))
+    }
+
+    /// The number `t` holds, read.
+    fn number(&self, t: &Token) -> Result<Expr, BnError> {
+        let number = |value: f64, is_int: bool| {
+            Ok(Expr::Number(Number {
+                value,
+                is_int,
+                line: t.line,
+                col: t.col,
+            }))
+        };
+        if WORD_NUMBERS.contains(&t.text.as_str()) {
+            let value = if t.text == "inf" {
+                f64::INFINITY
+            } else {
+                f64::NAN
+            };
+            return number(value, false);
+        }
+        let is_int = !t.text.contains('.') && !t.text.contains('e') && !t.text.contains('E');
+        // The lexer gives digits only: what does not parse is out of range
+        let value: f64 = if is_int {
+            t.text
+                .parse::<i64>()
+                .map_err(|_| self.fail("number too large", Some(t)))? as f64
+        } else {
+            t.text
+                .parse::<f64>()
+                .map_err(|_| self.fail("invalid float", Some(t)))?
+        };
+        if value.is_infinite() {
+            return Err(self.fail("number too large", Some(t)));
+        }
+        number(value, is_int)
+    }
+
+    /// After the name `t`: the rest of a qualified name `a::b`, then a call's types, settings and
+    /// inputs, or nothing for a reference to a value.
+    fn name_or_call(&mut self, t: &Token) -> Result<Expr, BnError> {
+        let mut name = t.text.clone();
+        while self.accept("::").is_some() {
+            let part = match self.accept("STRING") {
+                Some(s) => s,
+                None => self.expect("IDENT", Some("identifier or name after '::'"))?,
+            };
+            name = format!("{}::{}", name, part.text);
+        }
+        let type_args = if self.at_type_args(&name) {
+            Some(self.type_args()?)
+        } else {
+            None
+        };
+        let mut settings = Vec::new();
+        let mut height = 0;
+        if self.at("[") {
+            // Right after a call's name, brackets are its settings: its inputs follow
+            settings = self.settings()?;
+            height = self.height;
+            self.expect(
+                "(",
+                Some("'(' and the inputs after the settings: Name[SETTING](…)"),
+            )?;
+        } else if self.accept("(").is_none() {
+            return Ok(Expr::Ref(Ref {
+                name,
+                line: t.line,
+                col: t.col,
+            }));
+        }
+        let args = self.args(false)?;
+        self.tall(height.max(self.height) + 1, t)?;
+        Ok(Expr::Call(Call {
+            name,
+            args,
+            line: t.line,
+            col: t.col,
+            outputs: None,
+            single_output: false,
+            type_args,
+            settings,
+        }))
+    }
+
+    /// `<Vector, Float>`: the types a call is called with.
+    fn type_args(&mut self) -> Result<Vec<String>, BnError> {
+        self.advance();
+        let mut types = vec![self.advance().text];
+        while self.accept(",").is_some() {
+            types.push(self.advance().text);
+        }
+        self.expect(">", None)?;
+        Ok(types)
+    }
+
+    /// After `(` at `t`: an expression in parentheses, or a tuple of several.
+    fn group(&mut self, t: &Token) -> Result<Expr, BnError> {
+        self.enter()?;
+        let mut items = vec![self.expr()?];
+        let mut height = self.height;
+        while self.accept(",").is_some() {
+            if self.at(")") {
+                break;
+            }
+            items.push(self.expr()?);
+            height = height.max(self.height);
+        }
+        self.expect(")", None)?;
+        self.leave();
+        if items.len() == 1 {
+            return Ok(items.remove(0));
+        }
+        self.tall(height + 1, t)?;
+        Ok(Expr::Tuple(Tuple {
+            items,
+            line: t.line,
+            col: t.col,
+        }))
     }
 
     /// `match subject {`, the subject a name and its outputs: `match(m) {}` stays a call and a
@@ -1484,30 +1496,11 @@ impl<'a> Parser<'a> {
         let mut cases = Vec::new();
         while self.accept("}").is_none() {
             let c = self.expect("IDENT", Some("case name, or _ for the others"))?;
-            let mut bindings = None;
-            if self.accept("(").is_some() {
-                let mut names = Vec::new();
-                while self.accept(")").is_none() {
-                    names.push(
-                        self.expect("IDENT", Some("name of a field the case binds"))?
-                            .text,
-                    );
-                    if self.accept(",").is_none() {
-                        self.expect(")", None)?;
-                        break;
-                    }
-                }
-                if names.is_empty() {
-                    return Err(self.fail(
-                        format!(
-                            "a case that binds no field writes no parentheses: {}",
-                            c.text
-                        ),
-                        Some(&c),
-                    ));
-                }
-                bindings = Some(names);
-            }
+            let bindings = if self.accept("(").is_some() {
+                Some(self.case_bindings(&c)?)
+            } else {
+                None
+            };
             self.expect(
                 ":",
                 Some(&format!("':' and the value of the case, {}: value", c.text)),
@@ -1524,8 +1517,7 @@ impl<'a> Parser<'a> {
                 line: c.line,
                 col: c.col,
             });
-            if self.accept(",").is_none() {
-                self.expect("}", Some("',' or '}' after a case"))?;
+            if self.ends_list("}", Some("',' or '}' after a case"))? {
                 break;
             }
         }
@@ -1547,82 +1539,115 @@ impl<'a> Parser<'a> {
         }))
     }
 
+    /// After `(` of the case `c`: the names of the fields it binds, up to `)`, which is consumed.
+    fn case_bindings(&mut self, c: &Token) -> Result<Vec<String>, BnError> {
+        let mut names = Vec::new();
+        while self.accept(")").is_none() {
+            names.push(
+                self.expect("IDENT", Some("name of a field the case binds"))?
+                    .text,
+            );
+            if self.ends_list(")", None)? {
+                break;
+            }
+        }
+        if names.is_empty() {
+            return Err(self.fail(
+                format!(
+                    "a case that binds no field writes no parentheses: {}",
+                    c.text
+                ),
+                Some(c),
+            ));
+        }
+        Ok(names)
+    }
+
     /// Arguments up to `)`, which is consumed. Leaves the height of the tallest, 0 for none.
     fn args(&mut self, named_only: bool) -> Result<Vec<Arg>, BnError> {
         self.enter()?;
-        let mut args = Vec::new();
+        let mut args: Vec<Arg> = Vec::new();
         let mut height = 0;
         while self.accept(")").is_none() {
-            let t = self.tok().clone();
             self.height = 0;
-            let as_key =
-                (t.is("IDENT") || t.is("STRING")) && self.peek(1).is_with_text("IDENT", "as");
-            if as_key {
-                self.not_reserved(2)?;
-            } else if self.peek(1).is(":") {
-                self.not_reserved(0)?;
-            }
-            if (t.is("IDENT") || t.is("STRING"))
-                && self.peek(1).is_with_text("IDENT", "as")
-                && self.peek(2).is("IDENT")
-                && (self.peek(3).is(":") || self.peek(3).is("("))
-            {
-                self.advance(); // name
-                self.advance(); // as
-                let alias = self.advance();
-                if named_only {
-                    return Err(self.fail(
-                        "'as' is only allowed for items in itemized node calls or inputs in graph headers",
-                        Some(&alias),
-                    ));
-                }
-                let options = if self.accept("(").is_some() {
-                    self.args(true)?
-                } else {
-                    Vec::new()
-                };
-                height = height.max(self.height);
-                self.expect(":", None)?;
-                let mut it = self.item(&t, options)?;
-                it.alias = Some(alias.text);
-                args.push(it);
-            } else if (t.is("IDENT") || t.is("STRING")) && self.peek(1).is(":") {
-                self.advance();
-                self.advance();
-                args.push(self.item(&t, Vec::new())?);
-            } else if !named_only && self.at_item_options() {
-                self.advance();
-                self.advance();
-                let options = self.args(true)?;
-                height = height.max(self.height);
-                self.expect(":", None)?;
-                args.push(self.item(&t, options)?);
-            } else if named_only {
-                return Err(self.fail("expected named argument (name: value)", None));
-            } else {
-                if args.iter().any(|a| a.name.is_some()) {
-                    return Err(self.fail("positional argument after named argument", None));
-                }
-                let val = self.expr()?;
-                args.push(Arg {
-                    name: None,
-                    value: val,
-                    line: t.line,
-                    col: t.col,
-                    options: Vec::new(),
-                    type_decl: None,
-                    alias: None,
-                });
-            }
+            let positional = !args.iter().any(|a| a.name.is_some());
+            args.push(self.arg(named_only, positional)?);
             height = height.max(self.height);
-            if self.accept(",").is_none() {
-                self.expect(")", None)?;
+            if self.ends_list(")", None)? {
                 break;
             }
         }
         self.leave();
         self.height = height;
         Ok(args)
+    }
+
+    /// One argument: `name: value`, `name as key(options): value`, `name(options): value`, or a
+    /// value alone where `positional`. Leaves its height, its options' included.
+    fn arg(&mut self, named_only: bool, positional: bool) -> Result<Arg, BnError> {
+        let t = self.tok().clone();
+        let named = t.is("IDENT") || t.is("STRING");
+        let as_key = named && self.peek(1).is_with_text("IDENT", "as");
+        if as_key {
+            self.not_reserved(2)?;
+        } else if self.peek(1).is(":") {
+            self.not_reserved(0)?;
+        }
+        if as_key && self.peek(2).is("IDENT") && (self.peek(3).is(":") || self.peek(3).is("(")) {
+            self.advance(); // name
+            self.advance(); // as
+            let alias = self.advance();
+            if named_only {
+                return Err(self.fail(
+                    "'as' is only allowed for items in itemized node calls or inputs in graph headers",
+                    Some(&alias),
+                ));
+            }
+            let options = if self.accept("(").is_some() {
+                self.args(true)?
+            } else {
+                Vec::new()
+            };
+            let mut item = self.item_after_options(&t, options)?;
+            item.alias = Some(alias.text);
+            return Ok(item);
+        }
+        if named && self.peek(1).is(":") {
+            self.advance();
+            self.advance();
+            return self.item(&t, Vec::new());
+        }
+        if !named_only && self.at_item_options() {
+            self.advance();
+            self.advance();
+            let options = self.args(true)?;
+            return self.item_after_options(&t, options);
+        }
+        if named_only {
+            return Err(self.fail("expected named argument (name: value)", None));
+        }
+        if !positional {
+            return Err(self.fail("positional argument after named argument", None));
+        }
+        let value = self.expr()?;
+        Ok(Arg {
+            name: None,
+            value,
+            line: t.line,
+            col: t.col,
+            options: Vec::new(),
+            type_decl: None,
+            alias: None,
+        })
+    }
+
+    /// After an item's options: `:` and its value. Leaves the taller of the two.
+    fn item_after_options(&mut self, t: &Token, options: Vec<Arg>) -> Result<Arg, BnError> {
+        let height = self.height;
+        self.expect(":", None)?;
+        let item = self.item(t, options)?;
+        self.height = self.height.max(height);
+        Ok(item)
     }
 
     /// `[ADD, use_clamp: true]` after a call's name, `[` the current token: its settings, up to
@@ -1637,39 +1662,22 @@ impl<'a> Parser<'a> {
                 Some(&start),
             ));
         }
-        let mut out: Vec<Setting> = Vec::new();
-        let mut height = 0;
-        while self.accept("]").is_none() {
-            let t = self.tok().clone();
-            if self.peek(1).is(":") {
-                self.not_reserved(0)?;
-            }
-            let name = if t.is("IDENT") && self.peek(1).is(":") {
-                self.advance();
-                self.advance();
-                Some(t.text.clone())
-            } else {
-                if out.iter().any(|s| s.name.is_some()) {
-                    return Err(self.fail("positional setting after named setting", None));
-                }
-                None
-            };
-            let value = self.setting_value()?;
-            out.push(Setting {
+        let items = self.named_values(
+            "]",
+            Some("',' or ']' after a setting"),
+            &["IDENT"],
+            "setting",
+        )?;
+        self.leave();
+        Ok(items
+            .into_iter()
+            .map(|(name, value, t)| Setting {
                 name,
                 value,
                 line: t.line,
                 col: t.col,
-            });
-            height = height.max(self.height);
-            if self.accept(",").is_none() {
-                self.expect("]", Some("',' or ']' after a setting"))?;
-                break;
-            }
-        }
-        self.leave();
-        self.height = height;
-        Ok(out)
+            })
+            .collect())
     }
 
     /// What a setting holds: a literal, a name (an enum value, a template's type, `_`), a tuple
@@ -1698,59 +1706,10 @@ impl<'a> Parser<'a> {
         }
         if t.is("IDENT") {
             self.advance();
-            if self.accept("(").is_some() {
-                let args = self.setting_args()?;
-                self.tall(self.height + 1, &t)?;
-                return Ok(Expr::Call(Call {
-                    name: t.text,
-                    args,
-                    line: t.line,
-                    col: t.col,
-                    outputs: None,
-                    single_output: false,
-                    type_args: None,
-                    settings: Vec::new(),
-                }));
-            }
-            if self.values.contains(&t.text) {
-                return Err(self.fail(
-                    format!(
-                        "'{}' holds a value, and no wire feeds a setting: give it in the parentheses, Name[SETTING](input: value)",
-                        t.text
-                    ),
-                    Some(&t),
-                ));
-            }
-            return Ok(Expr::Ref(Ref {
-                name: t.text,
-                line: t.line,
-                col: t.col,
-            }));
+            return self.setting_name(t);
         }
         if self.accept("(").is_some() {
-            // A set of enum values is a tuple too: `(LEFT, RIGHT)`, `(LEFT,)`, `()`
-            self.enter()?;
-            let mut items = Vec::new();
-            let (mut height, mut comma) = (0, false);
-            while !self.at(")") {
-                items.push(self.setting_value()?);
-                height = height.max(self.height);
-                if self.accept(",").is_none() {
-                    break;
-                }
-                comma = true;
-            }
-            self.expect(")", None)?;
-            self.leave();
-            if items.len() == 1 && !comma {
-                return Ok(items.remove(0));
-            }
-            self.tall(height + 1, &t)?;
-            return Ok(Expr::Tuple(Tuple {
-                items,
-                line: t.line,
-                col: t.col,
-            }));
+            return self.setting_tuple(&t);
         }
         Err(self.fail(
             format!(
@@ -1761,29 +1720,75 @@ impl<'a> Parser<'a> {
         ))
     }
 
+    /// After the name `t` in a setting: a call of setting values, or a name that holds no value.
+    fn setting_name(&mut self, t: Token) -> Result<Expr, BnError> {
+        if self.accept("(").is_some() {
+            let args = self.setting_args()?;
+            self.tall(self.height + 1, &t)?;
+            return Ok(Expr::Call(Call {
+                name: t.text,
+                args,
+                line: t.line,
+                col: t.col,
+                outputs: None,
+                single_output: false,
+                type_args: None,
+                settings: Vec::new(),
+            }));
+        }
+        if self.values.contains(&t.text) {
+            return Err(self.fail(
+                format!(
+                    "'{}' holds a value, and no wire feeds a setting: give it in the parentheses, Name[SETTING](input: value)",
+                    t.text
+                ),
+                Some(&t),
+            ));
+        }
+        Ok(Expr::Ref(Ref {
+            name: t.text,
+            line: t.line,
+            col: t.col,
+        }))
+    }
+
+    /// After `(` at `t` in a setting: a value in parentheses, or a tuple of values, a set of enum
+    /// values.
+    fn setting_tuple(&mut self, t: &Token) -> Result<Expr, BnError> {
+        // A set of enum values is a tuple too: `(LEFT, RIGHT)`, `(LEFT,)`, `()`
+        self.enter()?;
+        let mut items = Vec::new();
+        let (mut height, mut comma) = (0, false);
+        while !self.at(")") {
+            items.push(self.setting_value()?);
+            height = height.max(self.height);
+            if self.accept(",").is_none() {
+                break;
+            }
+            comma = true;
+        }
+        self.expect(")", None)?;
+        self.leave();
+        if items.len() == 1 && !comma {
+            return Ok(items.remove(0));
+        }
+        self.tall(height + 1, t)?;
+        Ok(Expr::Tuple(Tuple {
+            items,
+            line: t.line,
+            col: t.col,
+        }))
+    }
+
     /// The arguments of a call in a setting, `Ramp((0.0, (0.0, 0.0, 0.0)), interpolation: EASE)`,
     /// up to `)`, which is consumed: values as a setting holds. Leaves the height of the tallest.
     fn setting_args(&mut self) -> Result<Vec<Arg>, BnError> {
         self.enter()?;
-        let mut args: Vec<Arg> = Vec::new();
-        let mut height = 0;
-        while self.accept(")").is_none() {
-            let t = self.tok().clone();
-            if self.peek(1).is(":") {
-                self.not_reserved(0)?;
-            }
-            let name = if (t.is("IDENT") || t.is("STRING")) && self.peek(1).is(":") {
-                self.advance();
-                self.advance();
-                Some(t.text.clone())
-            } else {
-                if args.iter().any(|a| a.name.is_some()) {
-                    return Err(self.fail("positional argument after named argument", None));
-                }
-                None
-            };
-            let value = self.setting_value()?;
-            args.push(Arg {
+        let items = self.named_values(")", None, &["IDENT", "STRING"], "argument")?;
+        self.leave();
+        Ok(items
+            .into_iter()
+            .map(|(name, value, t)| Arg {
                 name,
                 value,
                 line: t.line,
@@ -1791,16 +1796,46 @@ impl<'a> Parser<'a> {
                 options: Vec::new(),
                 type_decl: None,
                 alias: None,
-            });
+            })
+            .collect())
+    }
+
+    /// `name: value` or a value, as a setting holds, the positional ones first, up to `close`,
+    /// which is consumed: (name or none, value, first token) each, a name a token of a kind in
+    /// `names`. Leaves the height of the tallest.
+    fn named_values(
+        &mut self,
+        close: &str,
+        what: Option<&str>,
+        names: &[&str],
+        item: &str,
+    ) -> Result<Vec<NamedValue>, BnError> {
+        let mut items: Vec<NamedValue> = Vec::new();
+        let mut height = 0;
+        while self.accept(close).is_none() {
+            let t = self.tok().clone();
+            if self.peek(1).is(":") {
+                self.not_reserved(0)?;
+            }
+            let name = if names.iter().any(|&k| t.is(k)) && self.peek(1).is(":") {
+                self.advance();
+                self.advance();
+                Some(t.text.clone())
+            } else {
+                if items.iter().any(|(n, _, _)| n.is_some()) {
+                    return Err(self.fail(format!("positional {item} after named {item}"), None));
+                }
+                None
+            };
+            let value = self.setting_value()?;
+            items.push((name, value, t));
             height = height.max(self.height);
-            if self.accept(",").is_none() {
-                self.expect(")", None)?;
+            if self.ends_list(close, what)? {
                 break;
             }
         }
-        self.leave();
         self.height = height;
-        Ok(args)
+        Ok(items)
     }
 
     fn at_item_options(&self) -> bool {
@@ -1887,4 +1922,14 @@ impl<'a> Parser<'a> {
         }
         Err(self.fail("type expected before '=': name: Type = value", Some(at)))
     }
+}
+
+/// A name or none, a value, and the token they start at: an item of a list `named_values` reads.
+type NamedValue = (Option<String>, Expr, Token);
+
+/// A list of params or outputs when it holds a panel: else the flat list says it all.
+fn with_panels(tree: Vec<ParamTreeItem>) -> Option<Vec<ParamTreeItem>> {
+    tree.iter()
+        .any(|i| matches!(i, ParamTreeItem::Panel(_)))
+        .then_some(tree)
 }

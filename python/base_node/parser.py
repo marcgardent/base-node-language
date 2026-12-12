@@ -233,25 +233,11 @@ class Parser:
         self.expect("(")
         param_tree = self.typed_list(")", header=True)
         self.expect("->")
-        if self.accept("("):
-            output_tree, single = self.typed_list(")", header=True), False
-        else:
-            t = self.expect("IDENT", what="return type")
-            output_tree, single = [ast.Param(t.text, t.text, t.line, t.col)], True
+        output_tree, single = self.output_tree(header=True)
         params, outputs = ast.flatten(param_tree), ast.flatten(output_tree)
         self.values = {p.key for p in params}
         self.expect("{")
-        description = None
-        if self.at_description():
-            description = self.advance()
-        body = []
-        while not self.at("}"):
-            if self.at("EOF"):
-                self.fail("'}' expected before end of file")
-            if self.at_description():
-                self.fail("graph description must be on the first line of its body")
-            body.append(self.statement())
-        end = self.advance()
+        description, body, end = self.graph_body()
         g = ast.Graph(kind.text, name.text, params, outputs, single, body, kind.line, kind.col, end.line)
         g.settings = settings
         g.type_params = type_params
@@ -262,6 +248,18 @@ class Parser:
         if description is not None:
             g.description, g.description_line = description.text, description.line
         return g
+
+    def graph_body(self):
+        """After a graph's `{`: its description token or None, its statements and its `}`."""
+        description = self.advance() if self.at_description() else None
+        body = []
+        while not self.at("}"):
+            if self.at("EOF"):
+                self.fail("'}' expected before end of file")
+            if self.at_description():
+                self.fail("graph description must be on the first line of its body")
+            body.append(self.statement())
+        return description, body, self.advance()
 
     def type_params(self):
         """`T: Float | Vector, U: Int | Float>` after `<`, which is consumed: a template's types."""
@@ -359,36 +357,48 @@ class Parser:
 
     def statement(self):
         t = self.tok
-        if self.at("{") or self.at("COLOR") or self.at("..") or \
-                self.at("STRING") and self.peek().kind in ("{", "COLOR", ".."):
+        if self.at_frame():
             return self.frame()
         if self.accept("KEYWORD", "return"):
-            if self.at("(") and (self.peek().kind == ")" or
-                                 self.peek().kind in ("IDENT", "STRING") and self.peek(2).kind == ":"):
-                self.advance()
-                fields = self.args(named_only=True)
-                return ast.Return(ast.Record(fields, t.line, t.col), t.line, t.col, self.look())
-            return ast.Return(self.expr(), t.line, t.col, self.look())
+            return self.return_statement(t)
         if self.peek().kind == "=":
             self.not_reserved()
         if self.at("IDENT") and self.peek().kind == "=":
-            if t.text in WORDS:
-                self.fail(f"'{t.text}' is reserved for {'dot' if t.text == 'dot' else 'cross'} product: "
-                          "choose another name")
-            self.advance()
-            self.advance()
-            if self.at("KEYWORD", "graph"):
-                value = self.nameless()
-            elif self.at_body_call():
-                value = self.body_call()
-            else:
-                value = self.expr()
-                self.values.add(t.text)
-                return ast.Assign(t.text, value, t.line, t.col, self.look())
-            self.values.add(t.text)
-            # What a body makes shows its look on the return of that body
-            return ast.Assign(t.text, value, t.line, t.col)
+            return self.assign(t)
         self.fail(f"statement expected (name = …, return, or a frame \"title\" {{ … }}), found {describe(t)}")
+
+    def at_frame(self):
+        """A frame starts: `{`, a color or `..`, after its title or not."""
+        return self.at("{") or self.at("COLOR") or self.at("..") or \
+            self.at("STRING") and self.peek().kind in ("{", "COLOR", "..")
+
+    def return_statement(self, t):
+        """After `return` at `t`: a record `(name: value, …)` or a value, then its look."""
+        if self.at("(") and (self.peek().kind == ")" or
+                             self.peek().kind in ("IDENT", "STRING") and self.peek(2).kind == ":"):
+            self.advance()
+            fields = self.args(named_only=True)
+            return ast.Return(ast.Record(fields, t.line, t.col), t.line, t.col, self.look())
+        return ast.Return(self.expr(), t.line, t.col, self.look())
+
+    def assign(self, t):
+        """`name = value` at `t`: a nameless graph, a call with a body or an expression."""
+        if t.text in WORDS:
+            self.fail(f"'{t.text}' is reserved for {'dot' if t.text == 'dot' else 'cross'} product: "
+                      "choose another name")
+        self.advance()
+        self.advance()
+        if self.at("KEYWORD", "graph"):
+            value = self.nameless()
+        elif self.at_body_call():
+            value = self.body_call()
+        else:
+            value = self.expr()
+            self.values.add(t.text)
+            return ast.Assign(t.text, value, t.line, t.col, self.look())
+        self.values.add(t.text)
+        # What a body makes shows its look on the return of that body
+        return ast.Assign(t.text, value, t.line, t.col)
 
     def look(self):
         """`@ "Label" #color hide mute` at the end of a statement, each part optional, or None.
@@ -500,8 +510,13 @@ class Parser:
 
     def outputs(self):
         """After `->`: `(name: Type, …)`, or one Type named as itself."""
+        tree, single = self.output_tree()
+        return ast.flatten(tree), single
+
+    def output_tree(self, header=False):
+        """The same, its panels kept (`header`: those of a graph's header); whether it is one Type."""
         if self.accept("("):
-            return self.typed_list(")"), False
+            return self.typed_list(")", header=header), False
         t = self.expect("IDENT", what="return type")
         return [ast.Param(t.text, t.text, t.line, t.col)], True
 
@@ -522,10 +537,7 @@ class Parser:
         then = self.expr()
         height = max(height, self.height)
         self.expect(":", what="':' and the value when the condition is false, cond ? a : b")
-        orelse = self.expr()
-        self.leave()
-        self.tall(max(height, self.height) + 1, op)
-        return ast.Cond(cond, then, orelse, op.line, op.col)
+        return self.orelse(cond, then, op, height)
 
     def python_ternary(self):
         then = self.piped()
@@ -537,6 +549,11 @@ class Parser:
         cond = self.piped()
         height = max(height, self.height)
         self.expect("KEYWORD", "else", what="else and the value when the condition is false, a if c else b")
+        return self.orelse(cond, then, op, height)
+
+    def orelse(self, cond, then, op, height):
+        """After `:` or `else`: the value when the condition is false, which ends the conditional at
+        `op`, entered, `height` the tallest of its other parts."""
         orelse = self.expr()
         self.leave()
         self.tall(max(height, self.height) + 1, op)
@@ -670,13 +687,7 @@ class Parser:
         if self.at_match():
             return self.match()
         if self.accept("NUMBER"):
-            if t.text in WORD_NUMBERS:
-                return ast.Number(float(t.text), False, t.line, t.col)
-            is_int = not any(c in t.text for c in ".eE")
-            # Digits are counted first: Python refuses to read an integer of thousands of them
-            if is_int and (len(t.text) > 19 or int(t.text) > MAX_INT) or not is_int and math.isinf(float(t.text)):
-                self.fail("number too large", t)
-            return ast.Number(int(t.text) if is_int else float(t.text), is_int, t.line, t.col)
+            return self.number(t)
         if self.accept("STRING"):
             return ast.String(t.text, t.line, t.col)
         if self.accept("KEYWORD", "true") or self.accept("KEYWORD", "false"):
@@ -691,44 +702,66 @@ class Parser:
             self.tall(self.height + 1, t)
             return ast.Call("xor", args, t.line, t.col)
         if self.accept("IDENT"):
-            name = t.text
-            while self.accept("::"):
-                part = self.accept("STRING") or self.expect("IDENT", what="identifier or name after '::'")
-                name = f"{name}::{part.text}"
-            type_args = None
-            if self.at_type_args(name):
-                self.advance()
-                type_args = [self.advance().text]
-                while self.accept(","):
-                    type_args.append(self.advance().text)
-                self.expect(">")
-            settings, height = [], 0
-            if self.at("["):
-                # Right after a call's name, brackets are its settings: its inputs follow
-                settings = self.settings()
-                height = self.height
-                self.expect("(", what="'(' and the inputs after the settings: Name[SETTING](…)")
-            elif not self.accept("("):
-                return ast.Ref(name, t.line, t.col)
-            args = self.args()
-            self.tall(max(height, self.height) + 1, t)
-            return ast.Call(name, args, t.line, t.col, type_args=type_args, settings=settings)
+            return self.name_or_call(t)
         if self.accept("("):
-            self.enter()
-            items = [self.expr()]
-            height = self.height
-            while self.accept(","):
-                if self.at(")"):
-                    break
-                items.append(self.expr())
-                height = max(height, self.height)
-            self.expect(")")
-            self.leave()
-            if len(items) == 1:
-                return items[0]
-            self.tall(height + 1, t)
-            return ast.Tuple(items, t.line, t.col)
+            return self.group(t)
         self.fail(f"expression expected, found {describe(t)}")
+
+    def number(self, t):
+        """The number `t` holds, read."""
+        if t.text in WORD_NUMBERS:
+            return ast.Number(float(t.text), False, t.line, t.col)
+        is_int = not any(c in t.text for c in ".eE")
+        # Digits are counted first: Python refuses to read an integer of thousands of them
+        if is_int and (len(t.text) > 19 or int(t.text) > MAX_INT) or not is_int and math.isinf(float(t.text)):
+            self.fail("number too large", t)
+        return ast.Number(int(t.text) if is_int else float(t.text), is_int, t.line, t.col)
+
+    def name_or_call(self, t):
+        """After the name `t`: the rest of a qualified name `a::b`, then a call's types, settings and
+        inputs, or nothing for a reference to a value."""
+        name = t.text
+        while self.accept("::"):
+            part = self.accept("STRING") or self.expect("IDENT", what="identifier or name after '::'")
+            name = f"{name}::{part.text}"
+        type_args = self.type_args() if self.at_type_args(name) else None
+        settings, height = [], 0
+        if self.at("["):
+            # Right after a call's name, brackets are its settings: its inputs follow
+            settings = self.settings()
+            height = self.height
+            self.expect("(", what="'(' and the inputs after the settings: Name[SETTING](…)")
+        elif not self.accept("("):
+            return ast.Ref(name, t.line, t.col)
+        args = self.args()
+        self.tall(max(height, self.height) + 1, t)
+        return ast.Call(name, args, t.line, t.col, type_args=type_args, settings=settings)
+
+    def type_args(self):
+        """`<Vector, Float>`: the types a call is called with."""
+        self.advance()
+        types = [self.advance().text]
+        while self.accept(","):
+            types.append(self.advance().text)
+        self.expect(">")
+        return types
+
+    def group(self, t):
+        """After `(` at `t`: an expression in parentheses, or a tuple of several."""
+        self.enter()
+        items = [self.expr()]
+        height = self.height
+        while self.accept(","):
+            if self.at(")"):
+                break
+            items.append(self.expr())
+            height = max(height, self.height)
+        self.expect(")")
+        self.leave()
+        if len(items) == 1:
+            return items[0]
+        self.tall(height + 1, t)
+        return ast.Tuple(items, t.line, t.col)
 
     def at_match(self):
         """`match subject {`, the subject a name and its outputs: `match(m) {}` stays a call and a frame,
@@ -751,15 +784,7 @@ class Parser:
         cases = []
         while not self.accept("}"):
             c = self.expect("IDENT", what="case name, or _ for the others")
-            bindings = None
-            if self.accept("("):
-                bindings = []
-                while not self.accept(")"):
-                    bindings.append(self.expect("IDENT", what="name of a field the case binds").text)
-                    if self.ends_list(")"):
-                        break
-                if not bindings:
-                    self.fail(f"a case that binds no field writes no parentheses: {c.text}", c)
+            bindings = self.case_bindings(c) if self.accept("(") else None
             self.expect(":", what=f"':' and the value of the case, {c.text}: value")
             outer = self.values
             self.values = outer | set(bindings or ())
@@ -776,53 +801,72 @@ class Parser:
         self.tall(height + 1, t)
         return ast.Match(subject, cases, t.line, t.col, end.line)
 
+    def case_bindings(self, c):
+        """After `(` of the case `c`: the names of the fields it binds, up to `)`, which is consumed."""
+        bindings = []
+        while not self.accept(")"):
+            bindings.append(self.expect("IDENT", what="name of a field the case binds").text)
+            if self.ends_list(")"):
+                break
+        if not bindings:
+            self.fail(f"a case that binds no field writes no parentheses: {c.text}", c)
+        return bindings
+
     def args(self, named_only=False):
         """Arguments up to `)`, which is consumed. Leaves the height of the tallest, 0 for none."""
         self.enter()
         args = []
         height = 0
         while not self.accept(")"):
-            t = self.tok
             self.height = 0
-            if self.peek().kind == ":" or t.kind in ("IDENT", "STRING") and self.peek().text == "as":
-                self.not_reserved(self.peek(2) if self.peek().text == "as" else t)
-            if t.kind in ("IDENT", "STRING") and self.peek().text == "as" and self.peek().kind == "IDENT" \
-                    and self.peek(2).kind == "IDENT" and self.peek(3).kind in (":", "("):
-                # `Selection as captured: m`, an item under a key of its own
-                self.advance()
-                self.advance()
-                alias = self.advance()
-                if named_only:
-                    self.fail("'as' aliases an item in an item node call or an input in a graph header", alias)
-                options = self.args(named_only=True) if self.accept("(") else []
-                height = max(height, self.height)
-                self.expect(":")
-                args.append(self.item(t, options))
-                args[-1].alias = alias.text
-            elif t.kind in ("IDENT", "STRING") and self.peek().kind == ":":
-                self.advance()
-                self.advance()
-                args.append(self.item(t, []))
-            elif not named_only and self.at_item_options():
-                # `Smooth(description: "…"): a`, an item and its options
-                self.advance()
-                self.advance()
-                options = self.args(named_only=True)
-                height = max(height, self.height)
-                self.expect(":")
-                args.append(self.item(t, options))
-            elif named_only:
-                self.fail("named field expected (name: value)")
-            else:
-                if any(a.name for a in args):
-                    self.fail("positional argument after named argument")
-                args.append(ast.Arg(None, self.expr(), t.line, t.col))
+            args.append(self.arg(named_only, positional=not any(a.name for a in args)))
             height = max(height, self.height)
             if self.ends_list(")"):
                 break
         self.leave()
         self.height = height
         return args
+
+    def arg(self, named_only, positional):
+        """One argument: `name: value`, `name as key(options): value`, `name(options): value`, or a
+        value alone where `positional`. Leaves its height, its options' included."""
+        t = self.tok
+        if self.peek().kind == ":" or t.kind in ("IDENT", "STRING") and self.peek().text == "as":
+            self.not_reserved(self.peek(2) if self.peek().text == "as" else t)
+        if t.kind in ("IDENT", "STRING") and self.peek().text == "as" and self.peek().kind == "IDENT" \
+                and self.peek(2).kind == "IDENT" and self.peek(3).kind in (":", "("):
+            # `Selection as captured: m`, an item under a key of its own
+            self.advance()
+            self.advance()
+            alias = self.advance()
+            if named_only:
+                self.fail("'as' aliases an item in an item node call or an input in a graph header", alias)
+            options = self.args(named_only=True) if self.accept("(") else []
+            arg = self.item_after_options(t, options)
+            arg.alias = alias.text
+            return arg
+        if t.kind in ("IDENT", "STRING") and self.peek().kind == ":":
+            self.advance()
+            self.advance()
+            return self.item(t, [])
+        if not named_only and self.at_item_options():
+            # `Smooth(description: "…"): a`, an item and its options
+            self.advance()
+            self.advance()
+            return self.item_after_options(t, self.args(named_only=True))
+        if named_only:
+            self.fail("named field expected (name: value)")
+        if not positional:
+            self.fail("positional argument after named argument")
+        return ast.Arg(None, self.expr(), t.line, t.col)
+
+    def item_after_options(self, t, options):
+        """After an item's options: `:` and its value. Leaves the taller of the two."""
+        height = self.height
+        self.expect(":")
+        arg = self.item(t, options)
+        self.height = max(height, self.height)
+        return arg
 
     def settings(self):
         """`[ADD, use_clamp: true]` after a call's name, `[` the current token: its settings, up to
@@ -832,25 +876,9 @@ class Parser:
         self.enter()
         if self.at("]"):
             self.fail("empty settings: a call with none writes no brackets, Name(…)", start)
-        out, height = [], 0
-        while not self.accept("]"):
-            t = self.tok
-            if self.peek().kind == ":":
-                self.not_reserved()
-            if t.kind == "IDENT" and self.peek().kind == ":":
-                self.advance()
-                self.advance()
-                out.append(ast.Setting(t.text, self.setting_value(), t.line, t.col))
-            else:
-                if any(s.name for s in out):
-                    self.fail("positional setting after named setting")
-                out.append(ast.Setting(None, self.setting_value(), t.line, t.col))
-            height = max(height, self.height)
-            if self.ends_list("]", what="',' or ']' after a setting"):
-                break
+        items = self.named_values("]", "',' or ']' after a setting", ("IDENT",), "setting")
         self.leave()
-        self.height = height
-        return out
+        return [ast.Setting(name, value, t.line, t.col) for name, value, t in items]
 
     def setting_value(self):
         """What a setting holds: a literal, a name (an enum value, a template's type, `_`), a tuple
@@ -866,55 +894,71 @@ class Parser:
             return ast.Number(-n.value, n.is_int, t.line, t.col)
         if t.kind == "IDENT":
             self.advance()
-            if self.accept("("):
-                args = self.setting_args()
-                self.tall(self.height + 1, t)
-                return ast.Call(t.text, args, t.line, t.col)
-            if t.text in self.values:
-                self.fail(f"'{t.text}' holds a value, and no wire feeds a setting: "
-                          "give it in the parentheses, Name[SETTING](input: value)", t)
-            return ast.Ref(t.text, t.line, t.col)
+            return self.setting_name(t)
         if self.accept("("):
-            # A set of enum values is a tuple too: `(LEFT, RIGHT)`, `(LEFT,)`, `()`
-            self.enter()
-            items, height, comma = [], 0, False
-            while not self.at(")"):
-                items.append(self.setting_value())
-                height = max(height, self.height)
-                if not self.accept(","):
-                    break
-                comma = True
-            self.expect(")")
-            self.leave()
-            if len(items) == 1 and not comma:
-                return items[0]
-            self.tall(height + 1, t)
-            return ast.Tuple(items, t.line, t.col)
+            return self.setting_tuple(t)
         self.fail(f"expected a setting's value (a literal, an enum value, a tuple), found {describe(t)}")
+
+    def setting_name(self, t):
+        """After the name `t` in a setting: a call of setting values, or a name that holds no value."""
+        if self.accept("("):
+            args = self.setting_args()
+            self.tall(self.height + 1, t)
+            return ast.Call(t.text, args, t.line, t.col)
+        if t.text in self.values:
+            self.fail(f"'{t.text}' holds a value, and no wire feeds a setting: "
+                      "give it in the parentheses, Name[SETTING](input: value)", t)
+        return ast.Ref(t.text, t.line, t.col)
+
+    def setting_tuple(self, t):
+        """After `(` at `t` in a setting: a value in parentheses, or a tuple of values, a set of enum
+        values."""
+        # A set of enum values is a tuple too: `(LEFT, RIGHT)`, `(LEFT,)`, `()`
+        self.enter()
+        items, height, comma = [], 0, False
+        while not self.at(")"):
+            items.append(self.setting_value())
+            height = max(height, self.height)
+            if not self.accept(","):
+                break
+            comma = True
+        self.expect(")")
+        self.leave()
+        if len(items) == 1 and not comma:
+            return items[0]
+        self.tall(height + 1, t)
+        return ast.Tuple(items, t.line, t.col)
 
     def setting_args(self):
         """The arguments of a call in a setting, `Ramp((0.0, (0.0, 0.0, 0.0)), interpolation: EASE)`,
         up to `)`, which is consumed: values as a setting holds. Leaves the height of the tallest."""
         self.enter()
-        args, height = [], 0
-        while not self.accept(")"):
+        items = self.named_values(")", None, ("IDENT", "STRING"), "argument")
+        self.leave()
+        return [ast.Arg(name, value, t.line, t.col) for name, value, t in items]
+
+    def named_values(self, close, what, names, item):
+        """`name: value` or a value, as a setting holds, the positional ones first, up to `close`,
+        which is consumed: (name or None, value, first token) each, a name a token of a kind in
+        `names`. Leaves the height of the tallest."""
+        items, height = [], 0
+        while not self.accept(close):
             t = self.tok
             name = None
             if self.peek().kind == ":":
                 self.not_reserved()
-            if t.kind in ("IDENT", "STRING") and self.peek().kind == ":":
+            if t.kind in names and self.peek().kind == ":":
                 name = t.text
                 self.advance()
                 self.advance()
-            elif any(a.name for a in args):
-                self.fail("positional argument after named argument")
-            args.append(ast.Arg(name, self.setting_value(), t.line, t.col))
+            elif any(n for n, _value, _t in items):
+                self.fail(f"positional {item} after named {item}")
+            items.append((name, self.setting_value(), t))
             height = max(height, self.height)
-            if self.ends_list(")"):
+            if self.ends_list(close, what=what):
                 break
-        self.leave()
         self.height = height
-        return args
+        return items
 
     def at_item_options(self):
         """`name(` … `):` ahead: an item with options, not a call given as a value."""

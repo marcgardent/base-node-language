@@ -162,10 +162,7 @@ class Printer:
     def header(self, g):
         lead = f"{g.kind}{f'({self.args(g.settings)})' if g.settings else ''} graph {self.name(g.name)}{self.type_params(g)}"
         params = [self.param(p) for p in g.params]
-        if g.single_output:
-            outputs = g.outputs[0].type
-        else:
-            outputs = "(" + ", ".join(self.param(o) for o in g.outputs) + ")"
+        outputs = self.signature_outputs(g.outputs, g.single_output)
         head = f"{lead}({', '.join(params)}) -> {outputs}{self.opens}"
         # Panels always take one line per item, their contents one step further in
         paneled = g.param_tree is not None, g.output_tree is not None
@@ -295,15 +292,9 @@ class Printer:
             head = self.frame_head(s)
             if not s.body:
                 return [(s.line, f"{pad}{head}{' pass' if self.bny else '}'}")]
-            lines = [(s.line, pad + head)]
-            for inner in s.body:
-                lines += self.statement(inner, pad + self.indent)
-            return lines + self.end(s.end, pad)
+            return self.block([(s.line, pad + head)], s.body, s.end, pad)
         if isinstance(s, ast.Assign) and isinstance(s.value, ast.BODIES):
-            lines = self.body_head(s, pad)
-            for inner in s.value.body:
-                lines += self.statement(inner, pad + self.indent)
-            return lines + self.end(s.value.end, pad)
+            return self.block(self.body_head(s, pad), s.value.body, s.value.end, pad)
         tail = f" {self.look_text(s.look)}" if s.look is not None else ""
         if isinstance(s, ast.Assign):
             return self.value(f"{pad}{self.key(s.name)} = ", s.value, s.line, pad, tail)
@@ -313,6 +304,12 @@ class Printer:
                 return [(s.line, line)]
             return self.spread(f"{pad}return (", s.value.fields, s.line, pad, ")" + tail)
         return self.value(f"{pad}return ", s.value, s.line, pad, tail)
+
+    def block(self, lines, body, end, pad):
+        """`lines`, then the statements of its block one step further in than `pad`, then its end."""
+        for inner in body:
+            lines = lines + self.statement(inner, pad + self.indent)
+        return lines + self.end(end, pad)
 
     def look_text(self, look):
         """`@ "Label" #color hide mute`, each part only when there is one."""
@@ -384,23 +381,13 @@ class Printer:
             return [(origin, flat)]
         if self.parenthesized(e, outer):
             return self.layout(e, lead + "(", pad, ")" + tail, 0, origin)
-        inner = pad + self.indent
         if isinstance(e, ast.Call) and (e.args or e.settings):
-            outputs = f" -> {self.signature_outputs(e.outputs, e.single_output)}" if e.outputs is not None else ""
-            lines = self.call_lines(lead, e, origin, pad, ")" + outputs + tail)
-            if len(lines[-1][1]) > WIDTH and e.outputs and not e.single_output:
-                # Declared outputs too long for the closing line: one per line as well
-                lines = self.call_lines(lead, e, origin, pad, ") -> (")
-                for i, o in enumerate(e.outputs):
-                    lines += self.param_lines(o, inner, ")" + tail if i == len(e.outputs) - 1 else ",")
-            return lines
+            return self.call_layout(e, lead, pad, tail, origin)
         if isinstance(e, ast.Tuple) and e.items:
-            lines = [(origin, lead + "(")]
-            for i, item in enumerate(e.items):
-                last = i == len(e.items) - 1
-                close = ("," if len(e.items) == 1 else "") + ")" + tail
-                lines += self.layout(item, inner, inner, close if last else ",", 0, item.line)
-            return lines
+            # One item takes a comma, else it reads as the item alone: `(LEFT,)`
+            close = ("," if len(e.items) == 1 else "") + ")" + tail
+            return self.spread(lead + "(", e.items, origin, pad, close,
+                               lambda item, p, t: self.layout(item, p, p, t, 0, item.line))
         if isinstance(e, ast.Member):
             return self.layout(e.target, lead, pad, f".{self.name(e.socket)}{tail}", 9, origin)
         if isinstance(e, ast.Pipe):
@@ -412,10 +399,8 @@ class Printer:
             return lines + self.spread(last, e.fields, at, pad, ")" + tail)
         if isinstance(e, ast.Match):
             # The subject on the line, then each case on a line of its own, the brace on its own line
-            lines = [(origin, f"{lead}match {self.expr(e.subject, 9)} {{")]
-            for i, c in enumerate(e.cases):
-                close = "" if i == len(e.cases) - 1 else ","
-                lines += self.layout(c.value, f"{inner}{self.case_head(c)}: ", inner, close, 0, c.line)
+            lines = self.spread(f"{lead}match {self.expr(e.subject, 9)} {{", e.cases, origin, pad, "",
+                                lambda c, p, t: self.layout(c.value, f"{p}{self.case_head(c)}: ", p, t, 0, c.line))
             return lines + [(e.end, f"{pad}}}{tail}")]
         if isinstance(e, ast.BinOp):
             return self.chained(e, lead, pad, tail, origin)
@@ -424,20 +409,35 @@ class Printer:
         if isinstance(e, ast.Not):
             return self.layout(e.value, lead + "not ", pad, tail, PRECEDENCE["not"], origin)
         if isinstance(e, ast.Cond):
-            if self.bny:
-                # The value after `lead`, then `if c` and `else b` each on a line of its own
-                lines = self.layout(e.then, lead, inner, "", 1, origin)
-                lines += self.layout(e.cond, f"{inner}if ", inner, "", 1, e.line)
-                return lines + self.layout(e.orelse, f"{inner}else ", inner, tail, 0, e.orelse.line)
-            # The condition after `lead`, then `? a` and `: b` each on a line of its own, like operators
-            lines = self.layout(e.cond, lead, inner, "", 1, origin)
-            lines += self.layout(e.then, f"{inner}? ", inner, "", 1, e.line)
-            return lines + self.layout(e.orelse, f"{inner}: ", inner, tail, 0, e.orelse.line)
+            return self.cond_layout(e, lead, pad, tail, origin)
         return [(origin, flat)]
+
+    def call_layout(self, e, lead, pad, tail, origin):
+        """A call too long for its line, after `lead`: its arguments spread, and its declared outputs
+        too when they are too long for the closing line."""
+        outputs = f" -> {self.signature_outputs(e.outputs, e.single_output)}" if e.outputs is not None else ""
+        lines = self.call_lines(lead, e, origin, pad, ")" + outputs + tail)
+        if len(lines[-1][1]) > WIDTH and e.outputs and not e.single_output:
+            # Declared outputs too long for the closing line: one per line as well
+            lines = self.call_lines(lead, e, origin, pad, ") -> (")
+            at, last = lines.pop()
+            lines += self.spread(last, e.outputs, at, pad, ")" + tail, self.param_lines)
+        return lines
+
+    def cond_layout(self, e, lead, pad, tail, origin):
+        """A conditional too long for its line: its first part after `lead`, then each of the two
+        others on a line of its own, one indent further in, like operators. In .bn the condition
+        comes first (`c`, `? a`, `: b`); in .bny the value (`a`, `if c`, `else b`)."""
+        inner = pad + self.indent
+        first, second, words = (e.then, e.cond, ("if ", "else ")) if self.bny else (e.cond, e.then, ("? ", ": "))
+        lines = self.layout(first, lead, inner, "", 1, origin)
+        lines += self.layout(second, inner + words[0], inner, "", 1, e.line)
+        return lines + self.layout(e.orelse, inner + words[1], inner, tail, 0, e.orelse.line)
 
     def parenthesized(self, e, outer):
         """Whether `expr(e, outer)` puts `e` in parentheses."""
         if isinstance(e, ast.Call):
+            # Declared outputs end a call: picking one of them takes parentheses
             return e.outputs is not None and outer >= 9
         if isinstance(e, ast.Neg):
             return outer > 8
@@ -545,6 +545,11 @@ class Printer:
         return f"{a.type.type} = " if a.type is not None else ""
 
     def expr(self, e, outer=0):
+        text = self.plain_expr(e)
+        return f"({text})" if self.parenthesized(e, outer) else text
+
+    def plain_expr(self, e):
+        """The text of `e` alone: `expr` adds the parentheses its place calls for."""
         if isinstance(e, ast.Number):
             return str(int(e.value)) if e.is_int else repr(float(e.value))
         if isinstance(e, ast.String):
@@ -559,39 +564,28 @@ class Printer:
         if isinstance(e, ast.Member):
             return f"{self.expr(e.target, 9)}.{self.name(e.socket)}"
         if isinstance(e, ast.Call):
+            call = f"{self.callee(e)}({self.args(e.args)})"
             if e.outputs is None:
-                return f"{self.callee(e)}({self.args(e.args)})"
-            text = f"{self.callee(e)}({self.args(e.args)}) -> {self.signature_outputs(e.outputs, e.single_output)}"
-            # Declared outputs end a call: picking one of them takes parentheses
-            return f"({text})" if outer >= 9 else text
+                return call
+            return f"{call} -> {self.signature_outputs(e.outputs, e.single_output)}"
         if isinstance(e, ast.Neg):
-            text = "-" + self.expr(e.value, 9)
-            return f"({text})" if outer > 8 else text
+            return "-" + self.expr(e.value, 9)
         if isinstance(e, ast.Not):
-            text = "not " + self.expr(e.value, PRECEDENCE["not"])
-            return f"({text})" if outer > PRECEDENCE["not"] else text
+            return "not " + self.expr(e.value, PRECEDENCE["not"])
         if isinstance(e, ast.Cond):
             # A ternary as condition or as the first branch takes parentheses; as the last one it chains
             if self.bny:
-                text = f"{self.expr(e.then, 1)} if {self.expr(e.cond, 1)} else {self.expr(e.orelse)}"
-            else:
-                text = f"{self.expr(e.cond, 1)} ? {self.expr(e.then, 1)} : {self.expr(e.orelse)}"
-            return f"({text})" if outer > 0 else text
+                return f"{self.expr(e.then, 1)} if {self.expr(e.cond, 1)} else {self.expr(e.orelse)}"
+            return f"{self.expr(e.cond, 1)} ? {self.expr(e.then, 1)} : {self.expr(e.orelse)}"
         if isinstance(e, ast.With):
-            p = PRECEDENCE["with"]
-            text = f"{self.expr(e.target, p)} with ({self.args(e.fields)})"
-            return f"({text})" if p < outer else text
+            return f"{self.expr(e.target, PRECEDENCE['with'])} with ({self.args(e.fields)})"
         if isinstance(e, ast.Match):
             cases = ", ".join(f"{self.case_head(c)}: {self.expr(c.value)}" for c in e.cases)
             return f"match {self.expr(e.subject, 9)} {{ {cases} }}"
-        if isinstance(e, (ast.BinOp, ast.Pipe)):
-            op = e.op if isinstance(e, ast.BinOp) else "|>"
-            p = PRECEDENCE[op]
-            right = e.right if isinstance(e, ast.BinOp) else e.call
-            outer_left = self.pipe_head(e.left) if isinstance(e, ast.Pipe) else self.left_outer(e)
-            left = self.expr(e.left, outer_left)
-            text = f"{left} {self.pipe if op == '|>' else op} {self.expr(right, p + 1)}"
-            return f"({text})" if p < outer else text
+        if isinstance(e, ast.BinOp):
+            return f"{self.expr(e.left, self.left_outer(e))} {e.op} {self.expr(e.right, PRECEDENCE[e.op] + 1)}"
+        if isinstance(e, ast.Pipe):
+            return f"{self.expr(e.left, self.pipe_head(e.left))} {self.pipe} {self.expr(e.call, PRECEDENCE['|>'] + 1)}"
         raise TypeError(e)
 
 
