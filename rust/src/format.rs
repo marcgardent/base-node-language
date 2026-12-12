@@ -792,19 +792,9 @@ impl Printer {
             self.type_params(g)
         );
         let params: Vec<String> = g.params.iter().map(|a| self.format_param(a)).collect();
-        let outputs = if g.single_output {
-            g.outputs[0].type_name.clone()
-        } else {
-            format!(
-                "({})",
-                g.outputs
-                    .iter()
-                    .map(|a| self.format_param(a))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )
-        };
+        let outputs = self.signature_outputs(&g.outputs, g.single_output);
         let head = format!("{lead}({}) -> {}{}", params.join(", "), outputs, self.opens);
+        // Panels always take one line per item, their contents one step further in
         let paneled = (g.param_tree.is_some(), g.output_tree.is_some());
         if char_len(&head) <= WIDTH && !paneled.0 && !paneled.1 {
             return vec![(g.line, head)];
@@ -824,7 +814,7 @@ impl Printer {
         if (char_len(&lines.last().unwrap().1) <= WIDTH && !paneled.1) || g.single_output {
             return lines;
         }
-
+        // Outputs too long for the closing line: one per line as well
         let close = if lines.len() > 1 {
             ") -> (".to_string()
         } else {
@@ -955,24 +945,14 @@ impl Printer {
                     let empty = if self.bny { " pass" } else { "}" };
                     return vec![(f.line, format!("{}{}{}", pad, head, empty))];
                 }
-                let mut lines = vec![(f.line, format!("{}{}", pad, head))];
-                let inner_pad = format!("{}{}", pad, self.indent);
-                for inner in &f.body {
-                    lines.extend(self.format_statement(inner, &inner_pad));
-                }
-                lines.extend(self.end(f.end, pad));
-                lines
+                let head = vec![(f.line, format!("{}{}", pad, head))];
+                self.block(head, &f.body, f.end, pad)
             }
             Stmt::Assign(a) => match &a.value {
                 AssignValue::BodyCall(_) | AssignValue::NamelessGraph(_) => {
-                    let mut lines = self.body_head(&a.name, &a.value, pad, a.line);
-                    let (inner_body, end) = a.value.body().unwrap();
-                    let inner_pad = format!("{}{}", pad, self.indent);
-                    for inner in inner_body {
-                        lines.extend(self.format_statement(inner, &inner_pad));
-                    }
-                    lines.extend(self.end(end, pad));
-                    lines
+                    let head = self.body_head(&a.name, &a.value, pad, a.line);
+                    let (body, end) = a.value.body().unwrap();
+                    self.block(head, body, end, pad)
                 }
                 AssignValue::Expr(e) => {
                     let lead = format!("{}{} = ", pad, self.key(&a.name));
@@ -999,6 +979,22 @@ impl Printer {
                 }
             }
         }
+    }
+
+    /// `head`, then the statements of its block one step further in than `pad`, then its end.
+    fn block(
+        &self,
+        mut lines: Vec<(usize, String)>,
+        body: &[Stmt],
+        end: usize,
+        pad: &str,
+    ) -> Vec<(usize, String)> {
+        let inner_pad = format!("{}{}", pad, self.indent);
+        for inner in body {
+            lines.extend(self.format_statement(inner, &inner_pad));
+        }
+        lines.extend(self.end(end, pad));
+        lines
     }
 
     /// A statement's look (`@ mute`) as the tail of its last line, or nothing.

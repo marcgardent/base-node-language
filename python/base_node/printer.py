@@ -162,10 +162,7 @@ class Printer:
     def header(self, g):
         lead = f"{g.kind}{f'({self.args(g.settings)})' if g.settings else ''} graph {self.name(g.name)}{self.type_params(g)}"
         params = [self.param(p) for p in g.params]
-        if g.single_output:
-            outputs = g.outputs[0].type
-        else:
-            outputs = "(" + ", ".join(self.param(o) for o in g.outputs) + ")"
+        outputs = self.signature_outputs(g.outputs, g.single_output)
         head = f"{lead}({', '.join(params)}) -> {outputs}{self.opens}"
         # Panels always take one line per item, their contents one step further in
         paneled = g.param_tree is not None, g.output_tree is not None
@@ -295,15 +292,9 @@ class Printer:
             head = self.frame_head(s)
             if not s.body:
                 return [(s.line, f"{pad}{head}{' pass' if self.bny else '}'}")]
-            lines = [(s.line, pad + head)]
-            for inner in s.body:
-                lines += self.statement(inner, pad + self.indent)
-            return lines + self.end(s.end, pad)
+            return self.block([(s.line, pad + head)], s.body, s.end, pad)
         if isinstance(s, ast.Assign) and isinstance(s.value, ast.BODIES):
-            lines = self.body_head(s, pad)
-            for inner in s.value.body:
-                lines += self.statement(inner, pad + self.indent)
-            return lines + self.end(s.value.end, pad)
+            return self.block(self.body_head(s, pad), s.value.body, s.value.end, pad)
         tail = f" {self.look_text(s.look)}" if s.look is not None else ""
         if isinstance(s, ast.Assign):
             return self.value(f"{pad}{self.key(s.name)} = ", s.value, s.line, pad, tail)
@@ -313,6 +304,12 @@ class Printer:
                 return [(s.line, line)]
             return self.spread(f"{pad}return (", s.value.fields, s.line, pad, ")" + tail)
         return self.value(f"{pad}return ", s.value, s.line, pad, tail)
+
+    def block(self, lines, body, end, pad):
+        """`lines`, then the statements of its block one step further in than `pad`, then its end."""
+        for inner in body:
+            lines = lines + self.statement(inner, pad + self.indent)
+        return lines + self.end(end, pad)
 
     def look_text(self, look):
         """`@ "Label" #color hide mute`, each part only when there is one."""
