@@ -102,18 +102,13 @@ class Blocks:
 
     def statement(self, toks):
         """Writes one statement's .bn tokens; what kind of block it opens, or None."""
-        block = self.stack[-1]
-        if block["pass"] is not None or (toks[0].kind == "KEYWORD" and toks[0].text == "pass" and block["count"]):
-            self.fail("pass stands alone in its block, for a block with no statement", block["pass"] or toks[0])
-        if len(toks) == 1 and toks[0].kind == "KEYWORD" and toks[0].text == "pass":
-            if block["kind"] == "file":
-                self.fail("pass is the body of an empty block", toks[0])
-            block["pass"] = toks[0]
+        if self.lone_pass(toks):
             return None
+        block = self.stack[-1]
         block["count"] += 1
         self.last_line = max(self.last_line, toks[-1].line)
 
-        empty = len(toks) >= 2 and toks[-2].kind == ":" and toks[-1].kind == "KEYWORD" and toks[-1].text == "pass"
+        empty = len(toks) >= 2 and toks[-2].kind == ":" and is_pass(toks[-1])
         if empty:
             toks = toks[:-1]
         opener = toks[-1].kind == ":"
@@ -127,14 +122,7 @@ class Blocks:
             body = self.frame_head(body)
         else:
             kind = "body"
-        if any(t.kind == "DOCSTRING" for t in body):
-            d = next(t for t in body if t.kind == "DOCSTRING")
-            if len(body) > 1 or opener or block["kind"] != "graph" or block["count"] > 1:
-                self.fail(DOCSTRING_PLACE, d)
-            body = [Token("STRING", d.text, d.line, d.col, d.width)]
-        elif len(body) == 1 and body[0].kind == "STRING" and not opener and block["kind"] == "graph" \
-                and block["count"] == 1:
-            self.fail('a graph\'s description is written """…"""', body[0])
+        body = self.description(body, opener, block["kind"] == "graph" and block["count"] == 1)
         if opener and kind == "body" and len(body) > 2 and body[1].kind == "=" and \
                 not (body[2].kind == "KEYWORD" and body[2].text == "graph"):
             # `r = repeat(n, v: 0.0):` is `r = repeat(n, v: 0.0) -> {`
@@ -149,6 +137,32 @@ class Blocks:
                 return None
             return kind
         return None
+
+    def lone_pass(self, toks):
+        """Whether `toks` is a `pass` alone, then kept as its block's body: an error where a `pass`
+        does not stand alone in its block."""
+        block = self.stack[-1]
+        if block["pass"] is not None or (is_pass(toks[0]) and block["count"]):
+            self.fail("pass stands alone in its block, for a block with no statement", block["pass"] or toks[0])
+        if not (len(toks) == 1 and is_pass(toks[0])):
+            return False
+        if block["kind"] == "file":
+            self.fail("pass is the body of an empty block", toks[0])
+        block["pass"] = toks[0]
+        return True
+
+    def description(self, body, opener, first):
+        """A statement's tokens, a docstring as the string of a graph's description: only the
+        `first` line of a graph's body, alone, holds one, and a string there is written as a
+        docstring."""
+        d = next((t for t in body if t.kind == "DOCSTRING"), None)
+        if d is not None:
+            if len(body) > 1 or opener or not first:
+                self.fail(DOCSTRING_PLACE, d)
+            return [Token("STRING", d.text, d.line, d.col, d.width)]
+        if len(body) == 1 and body[0].kind == "STRING" and not opener and first:
+            self.fail('a graph\'s description is written """…"""', body[0])
+        return body
 
     def frame_head(self, body):
         """`"Title" teal`, `"Title" 0xe73`, `"Title" ..` or `""` before a frame's `:`: its color a
@@ -177,10 +191,11 @@ class Blocks:
 
 def opens(toks):
     """Whether a statement's tokens end with the `:` of a block, or with `: pass`."""
-    last = toks[-1]
-    if last.kind == "KEYWORD" and last.text == "pass":
-        return False
-    return last.kind == ":"
+    return not is_pass(toks[-1]) and toks[-1].kind == ":"
+
+
+def is_pass(t):
+    return t.kind == "KEYWORD" and t.text == "pass"
 
 
 def continues(t):

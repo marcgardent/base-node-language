@@ -224,25 +224,7 @@ impl<'a> Blocks<'a> {
 
     /// Writes one statement's .bn tokens; what kind of block it opens, if any.
     fn statement(&mut self, toks: Vec<Token>) -> Result<Option<Kind>, BnError> {
-        let file_level = self.top().kind == Kind::File;
-        if let Some(p) = &self.top().pass {
-            return Err(self.fail(
-                "pass stands alone in its block, for a block with no statement",
-                p,
-            ));
-        }
-        if is_pass(&toks[0]) && self.top().count > 0 {
-            return Err(self.fail(
-                "pass stands alone in its block, for a block with no statement",
-                &toks[0],
-            ));
-        }
-        if toks.len() == 1 && is_pass(&toks[0]) {
-            if file_level {
-                return Err(self.fail("pass is the body of an empty block", &toks[0]));
-            }
-            let pass = toks[0].clone();
-            self.stack.last_mut().expect("a block").pass = Some(pass);
+        if self.lone_pass(&toks)? {
             return Ok(None);
         }
         let block_kind = self.top().kind;
@@ -266,7 +248,7 @@ impl<'a> Blocks<'a> {
         } else {
             toks.to_vec()
         };
-        let kind = if file_level {
+        let kind = if block_kind == Kind::File {
             Kind::Graph
         } else if opener && body[0].is("STRING") {
             body = frame_head(body);
@@ -274,25 +256,7 @@ impl<'a> Blocks<'a> {
         } else {
             Kind::Body
         };
-        if let Some(d) = body.iter().find(|t| t.is(DOCSTRING)) {
-            if body.len() > 1 || opener || block_kind != Kind::Graph || count > 1 {
-                return Err(self.fail(DOCSTRING_PLACE, d));
-            }
-            body = vec![Token::new(
-                TokenKind::String,
-                d.text.clone(),
-                d.line,
-                d.col,
-                d.width,
-            )];
-        } else if body.len() == 1
-            && body[0].is("STRING")
-            && !opener
-            && block_kind == Kind::Graph
-            && count == 1
-        {
-            return Err(self.fail(r#"a graph's description is written """…""""#, &body[0]));
-        }
+        let mut body = self.description(body, opener, block_kind == Kind::Graph && count == 1)?;
         if opener
             && kind == Kind::Body
             && body.len() > 2
@@ -303,15 +267,61 @@ impl<'a> Blocks<'a> {
             body.push(punct("->", colon.line, colon.col, 1));
         }
         self.out.extend(look(body).into_iter().map(spell));
-        if opener {
-            self.out.push(punct("{", colon.line, colon.col, 1));
-            if empty {
-                self.out.push(punct("}", colon.line, colon.col, 0));
-                return Ok(None);
-            }
-            return Ok(Some(kind));
+        if !opener {
+            return Ok(None);
         }
-        Ok(None)
+        self.out.push(punct("{", colon.line, colon.col, 1));
+        if empty {
+            self.out.push(punct("}", colon.line, colon.col, 0));
+            return Ok(None);
+        }
+        Ok(Some(kind))
+    }
+
+    /// Whether `toks` is a `pass` alone, then kept as its block's body: an error where a `pass` does
+    /// not stand alone in its block.
+    fn lone_pass(&mut self, toks: &[Token]) -> Result<bool, BnError> {
+        let alone = "pass stands alone in its block, for a block with no statement";
+        if let Some(p) = &self.top().pass {
+            return Err(self.fail(alone, p));
+        }
+        if is_pass(&toks[0]) && self.top().count > 0 {
+            return Err(self.fail(alone, &toks[0]));
+        }
+        if !(toks.len() == 1 && is_pass(&toks[0])) {
+            return Ok(false);
+        }
+        if self.top().kind == Kind::File {
+            return Err(self.fail("pass is the body of an empty block", &toks[0]));
+        }
+        self.stack.last_mut().expect("a block").pass = Some(toks[0].clone());
+        Ok(true)
+    }
+
+    /// A statement's tokens, a docstring as the string of a graph's description: only the `first`
+    /// line of a graph's body, alone, holds one, and a string there is written as a docstring.
+    fn description(
+        &self,
+        body: Vec<Token>,
+        opener: bool,
+        first: bool,
+    ) -> Result<Vec<Token>, BnError> {
+        if let Some(d) = body.iter().find(|t| t.is(DOCSTRING)) {
+            if body.len() > 1 || opener || !first {
+                return Err(self.fail(DOCSTRING_PLACE, d));
+            }
+            return Ok(vec![Token::new(
+                TokenKind::String,
+                d.text.clone(),
+                d.line,
+                d.col,
+                d.width,
+            )]);
+        }
+        if body.len() == 1 && body[0].is("STRING") && !opener && first {
+            return Err(self.fail(r#"a graph's description is written """…""""#, &body[0]));
+        }
+        Ok(body)
     }
 }
 
