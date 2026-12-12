@@ -357,36 +357,48 @@ class Parser:
 
     def statement(self):
         t = self.tok
-        if self.at("{") or self.at("COLOR") or self.at("..") or \
-                self.at("STRING") and self.peek().kind in ("{", "COLOR", ".."):
+        if self.at_frame():
             return self.frame()
         if self.accept("KEYWORD", "return"):
-            if self.at("(") and (self.peek().kind == ")" or
-                                 self.peek().kind in ("IDENT", "STRING") and self.peek(2).kind == ":"):
-                self.advance()
-                fields = self.args(named_only=True)
-                return ast.Return(ast.Record(fields, t.line, t.col), t.line, t.col, self.look())
-            return ast.Return(self.expr(), t.line, t.col, self.look())
+            return self.return_statement(t)
         if self.peek().kind == "=":
             self.not_reserved()
         if self.at("IDENT") and self.peek().kind == "=":
-            if t.text in WORDS:
-                self.fail(f"'{t.text}' is reserved for {'dot' if t.text == 'dot' else 'cross'} product: "
-                          "choose another name")
-            self.advance()
-            self.advance()
-            if self.at("KEYWORD", "graph"):
-                value = self.nameless()
-            elif self.at_body_call():
-                value = self.body_call()
-            else:
-                value = self.expr()
-                self.values.add(t.text)
-                return ast.Assign(t.text, value, t.line, t.col, self.look())
-            self.values.add(t.text)
-            # What a body makes shows its look on the return of that body
-            return ast.Assign(t.text, value, t.line, t.col)
+            return self.assign(t)
         self.fail(f"statement expected (name = …, return, or a frame \"title\" {{ … }}), found {describe(t)}")
+
+    def at_frame(self):
+        """A frame starts: `{`, a color or `..`, after its title or not."""
+        return self.at("{") or self.at("COLOR") or self.at("..") or \
+            self.at("STRING") and self.peek().kind in ("{", "COLOR", "..")
+
+    def return_statement(self, t):
+        """After `return` at `t`: a record `(name: value, …)` or a value, then its look."""
+        if self.at("(") and (self.peek().kind == ")" or
+                             self.peek().kind in ("IDENT", "STRING") and self.peek(2).kind == ":"):
+            self.advance()
+            fields = self.args(named_only=True)
+            return ast.Return(ast.Record(fields, t.line, t.col), t.line, t.col, self.look())
+        return ast.Return(self.expr(), t.line, t.col, self.look())
+
+    def assign(self, t):
+        """`name = value` at `t`: a nameless graph, a call with a body or an expression."""
+        if t.text in WORDS:
+            self.fail(f"'{t.text}' is reserved for {'dot' if t.text == 'dot' else 'cross'} product: "
+                      "choose another name")
+        self.advance()
+        self.advance()
+        if self.at("KEYWORD", "graph"):
+            value = self.nameless()
+        elif self.at_body_call():
+            value = self.body_call()
+        else:
+            value = self.expr()
+            self.values.add(t.text)
+            return ast.Assign(t.text, value, t.line, t.col, self.look())
+        self.values.add(t.text)
+        # What a body makes shows its look on the return of that body
+        return ast.Assign(t.text, value, t.line, t.col)
 
     def look(self):
         """`@ "Label" #color hide mute` at the end of a statement, each part optional, or None.
