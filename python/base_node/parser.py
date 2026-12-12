@@ -670,13 +670,7 @@ class Parser:
         if self.at_match():
             return self.match()
         if self.accept("NUMBER"):
-            if t.text in WORD_NUMBERS:
-                return ast.Number(float(t.text), False, t.line, t.col)
-            is_int = not any(c in t.text for c in ".eE")
-            # Digits are counted first: Python refuses to read an integer of thousands of them
-            if is_int and (len(t.text) > 19 or int(t.text) > MAX_INT) or not is_int and math.isinf(float(t.text)):
-                self.fail("number too large", t)
-            return ast.Number(int(t.text) if is_int else float(t.text), is_int, t.line, t.col)
+            return self.number(t)
         if self.accept("STRING"):
             return ast.String(t.text, t.line, t.col)
         if self.accept("KEYWORD", "true") or self.accept("KEYWORD", "false"):
@@ -691,44 +685,66 @@ class Parser:
             self.tall(self.height + 1, t)
             return ast.Call("xor", args, t.line, t.col)
         if self.accept("IDENT"):
-            name = t.text
-            while self.accept("::"):
-                part = self.accept("STRING") or self.expect("IDENT", what="identifier or name after '::'")
-                name = f"{name}::{part.text}"
-            type_args = None
-            if self.at_type_args(name):
-                self.advance()
-                type_args = [self.advance().text]
-                while self.accept(","):
-                    type_args.append(self.advance().text)
-                self.expect(">")
-            settings, height = [], 0
-            if self.at("["):
-                # Right after a call's name, brackets are its settings: its inputs follow
-                settings = self.settings()
-                height = self.height
-                self.expect("(", what="'(' and the inputs after the settings: Name[SETTING](…)")
-            elif not self.accept("("):
-                return ast.Ref(name, t.line, t.col)
-            args = self.args()
-            self.tall(max(height, self.height) + 1, t)
-            return ast.Call(name, args, t.line, t.col, type_args=type_args, settings=settings)
+            return self.name_or_call(t)
         if self.accept("("):
-            self.enter()
-            items = [self.expr()]
-            height = self.height
-            while self.accept(","):
-                if self.at(")"):
-                    break
-                items.append(self.expr())
-                height = max(height, self.height)
-            self.expect(")")
-            self.leave()
-            if len(items) == 1:
-                return items[0]
-            self.tall(height + 1, t)
-            return ast.Tuple(items, t.line, t.col)
+            return self.group(t)
         self.fail(f"expression expected, found {describe(t)}")
+
+    def number(self, t):
+        """The number `t` holds, read."""
+        if t.text in WORD_NUMBERS:
+            return ast.Number(float(t.text), False, t.line, t.col)
+        is_int = not any(c in t.text for c in ".eE")
+        # Digits are counted first: Python refuses to read an integer of thousands of them
+        if is_int and (len(t.text) > 19 or int(t.text) > MAX_INT) or not is_int and math.isinf(float(t.text)):
+            self.fail("number too large", t)
+        return ast.Number(int(t.text) if is_int else float(t.text), is_int, t.line, t.col)
+
+    def name_or_call(self, t):
+        """After the name `t`: the rest of a qualified name `a::b`, then a call's types, settings and
+        inputs, or nothing for a reference to a value."""
+        name = t.text
+        while self.accept("::"):
+            part = self.accept("STRING") or self.expect("IDENT", what="identifier or name after '::'")
+            name = f"{name}::{part.text}"
+        type_args = self.type_args() if self.at_type_args(name) else None
+        settings, height = [], 0
+        if self.at("["):
+            # Right after a call's name, brackets are its settings: its inputs follow
+            settings = self.settings()
+            height = self.height
+            self.expect("(", what="'(' and the inputs after the settings: Name[SETTING](…)")
+        elif not self.accept("("):
+            return ast.Ref(name, t.line, t.col)
+        args = self.args()
+        self.tall(max(height, self.height) + 1, t)
+        return ast.Call(name, args, t.line, t.col, type_args=type_args, settings=settings)
+
+    def type_args(self):
+        """`<Vector, Float>`: the types a call is called with."""
+        self.advance()
+        types = [self.advance().text]
+        while self.accept(","):
+            types.append(self.advance().text)
+        self.expect(">")
+        return types
+
+    def group(self, t):
+        """After `(` at `t`: an expression in parentheses, or a tuple of several."""
+        self.enter()
+        items = [self.expr()]
+        height = self.height
+        while self.accept(","):
+            if self.at(")"):
+                break
+            items.append(self.expr())
+            height = max(height, self.height)
+        self.expect(")")
+        self.leave()
+        if len(items) == 1:
+            return items[0]
+        self.tall(height + 1, t)
+        return ast.Tuple(items, t.line, t.col)
 
     def at_match(self):
         """`match subject {`, the subject a name and its outputs: `match(m) {}` stays a call and a frame,
