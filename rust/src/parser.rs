@@ -1496,29 +1496,11 @@ impl<'a> Parser<'a> {
         let mut cases = Vec::new();
         while self.accept("}").is_none() {
             let c = self.expect("IDENT", Some("case name, or _ for the others"))?;
-            let mut bindings = None;
-            if self.accept("(").is_some() {
-                let mut names = Vec::new();
-                while self.accept(")").is_none() {
-                    names.push(
-                        self.expect("IDENT", Some("name of a field the case binds"))?
-                            .text,
-                    );
-                    if self.ends_list(")", None)? {
-                        break;
-                    }
-                }
-                if names.is_empty() {
-                    return Err(self.fail(
-                        format!(
-                            "a case that binds no field writes no parentheses: {}",
-                            c.text
-                        ),
-                        Some(&c),
-                    ));
-                }
-                bindings = Some(names);
-            }
+            let bindings = if self.accept("(").is_some() {
+                Some(self.case_bindings(&c)?)
+            } else {
+                None
+            };
             self.expect(
                 ":",
                 Some(&format!("':' and the value of the case, {}: value", c.text)),
@@ -1557,73 +1539,39 @@ impl<'a> Parser<'a> {
         }))
     }
 
+    /// After `(` of the case `c`: the names of the fields it binds, up to `)`, which is consumed.
+    fn case_bindings(&mut self, c: &Token) -> Result<Vec<String>, BnError> {
+        let mut names = Vec::new();
+        while self.accept(")").is_none() {
+            names.push(
+                self.expect("IDENT", Some("name of a field the case binds"))?
+                    .text,
+            );
+            if self.ends_list(")", None)? {
+                break;
+            }
+        }
+        if names.is_empty() {
+            return Err(self.fail(
+                format!(
+                    "a case that binds no field writes no parentheses: {}",
+                    c.text
+                ),
+                Some(c),
+            ));
+        }
+        Ok(names)
+    }
+
     /// Arguments up to `)`, which is consumed. Leaves the height of the tallest, 0 for none.
     fn args(&mut self, named_only: bool) -> Result<Vec<Arg>, BnError> {
         self.enter()?;
-        let mut args = Vec::new();
+        let mut args: Vec<Arg> = Vec::new();
         let mut height = 0;
         while self.accept(")").is_none() {
-            let t = self.tok().clone();
             self.height = 0;
-            let as_key =
-                (t.is("IDENT") || t.is("STRING")) && self.peek(1).is_with_text("IDENT", "as");
-            if as_key {
-                self.not_reserved(2)?;
-            } else if self.peek(1).is(":") {
-                self.not_reserved(0)?;
-            }
-            if (t.is("IDENT") || t.is("STRING"))
-                && self.peek(1).is_with_text("IDENT", "as")
-                && self.peek(2).is("IDENT")
-                && (self.peek(3).is(":") || self.peek(3).is("("))
-            {
-                self.advance(); // name
-                self.advance(); // as
-                let alias = self.advance();
-                if named_only {
-                    return Err(self.fail(
-                        "'as' is only allowed for items in itemized node calls or inputs in graph headers",
-                        Some(&alias),
-                    ));
-                }
-                let options = if self.accept("(").is_some() {
-                    self.args(true)?
-                } else {
-                    Vec::new()
-                };
-                height = height.max(self.height);
-                self.expect(":", None)?;
-                let mut it = self.item(&t, options)?;
-                it.alias = Some(alias.text);
-                args.push(it);
-            } else if (t.is("IDENT") || t.is("STRING")) && self.peek(1).is(":") {
-                self.advance();
-                self.advance();
-                args.push(self.item(&t, Vec::new())?);
-            } else if !named_only && self.at_item_options() {
-                self.advance();
-                self.advance();
-                let options = self.args(true)?;
-                height = height.max(self.height);
-                self.expect(":", None)?;
-                args.push(self.item(&t, options)?);
-            } else if named_only {
-                return Err(self.fail("expected named argument (name: value)", None));
-            } else {
-                if args.iter().any(|a| a.name.is_some()) {
-                    return Err(self.fail("positional argument after named argument", None));
-                }
-                let val = self.expr()?;
-                args.push(Arg {
-                    name: None,
-                    value: val,
-                    line: t.line,
-                    col: t.col,
-                    options: Vec::new(),
-                    type_decl: None,
-                    alias: None,
-                });
-            }
+            let positional = !args.iter().any(|a| a.name.is_some());
+            args.push(self.arg(named_only, positional)?);
             height = height.max(self.height);
             if self.ends_list(")", None)? {
                 break;
@@ -1632,6 +1580,74 @@ impl<'a> Parser<'a> {
         self.leave();
         self.height = height;
         Ok(args)
+    }
+
+    /// One argument: `name: value`, `name as key(options): value`, `name(options): value`, or a
+    /// value alone where `positional`. Leaves its height, its options' included.
+    fn arg(&mut self, named_only: bool, positional: bool) -> Result<Arg, BnError> {
+        let t = self.tok().clone();
+        let named = t.is("IDENT") || t.is("STRING");
+        let as_key = named && self.peek(1).is_with_text("IDENT", "as");
+        if as_key {
+            self.not_reserved(2)?;
+        } else if self.peek(1).is(":") {
+            self.not_reserved(0)?;
+        }
+        if as_key && self.peek(2).is("IDENT") && (self.peek(3).is(":") || self.peek(3).is("(")) {
+            self.advance(); // name
+            self.advance(); // as
+            let alias = self.advance();
+            if named_only {
+                return Err(self.fail(
+                    "'as' is only allowed for items in itemized node calls or inputs in graph headers",
+                    Some(&alias),
+                ));
+            }
+            let options = if self.accept("(").is_some() {
+                self.args(true)?
+            } else {
+                Vec::new()
+            };
+            let mut item = self.item_after_options(&t, options)?;
+            item.alias = Some(alias.text);
+            return Ok(item);
+        }
+        if named && self.peek(1).is(":") {
+            self.advance();
+            self.advance();
+            return self.item(&t, Vec::new());
+        }
+        if !named_only && self.at_item_options() {
+            self.advance();
+            self.advance();
+            let options = self.args(true)?;
+            return self.item_after_options(&t, options);
+        }
+        if named_only {
+            return Err(self.fail("expected named argument (name: value)", None));
+        }
+        if !positional {
+            return Err(self.fail("positional argument after named argument", None));
+        }
+        let value = self.expr()?;
+        Ok(Arg {
+            name: None,
+            value,
+            line: t.line,
+            col: t.col,
+            options: Vec::new(),
+            type_decl: None,
+            alias: None,
+        })
+    }
+
+    /// After an item's options: `:` and its value. Leaves the taller of the two.
+    fn item_after_options(&mut self, t: &Token, options: Vec<Arg>) -> Result<Arg, BnError> {
+        let height = self.height;
+        self.expect(":", None)?;
+        let item = self.item(t, options)?;
+        self.height = self.height.max(height);
+        Ok(item)
     }
 
     /// `[ADD, use_clamp: true]` after a call's name, `[` the current token: its settings, up to
