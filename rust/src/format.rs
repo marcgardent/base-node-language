@@ -1314,6 +1314,7 @@ impl Printer {
     /// Whether `format_expr(e, outer)` puts `e` in parentheses.
     fn parenthesized(&self, e: &Expr, outer: usize) -> bool {
         match e {
+            // Declared outputs end a call: picking one of them takes parentheses
             Expr::Call(c) => c.outputs.is_some() && outer >= 9,
             Expr::Neg(_) => outer > 8,
             Expr::Not(_) => outer > precedence("not"),
@@ -1579,127 +1580,74 @@ impl Printer {
     }
 
     fn format_expr(&self, e: &Expr, outer: usize) -> String {
+        let text = self.plain_expr(e);
+        if self.parenthesized(e, outer) {
+            format!("({text})")
+        } else {
+            text
+        }
+    }
+
+    /// The text of `e` alone: `format_expr` adds the parentheses its place calls for.
+    fn plain_expr(&self, e: &Expr) -> String {
         match e {
-            Expr::Number(num) => {
-                if num.is_int {
-                    format!("{}", num.value as i64)
-                } else {
-                    float_repr(num.value)
-                }
-            }
+            Expr::Number(num) if num.is_int => format!("{}", num.value as i64),
+            Expr::Number(num) => float_repr(num.value),
             Expr::String(s) => quote(&s.value),
             Expr::Bool(b) => match (b.value, self.bny) {
-                (true, true) => "True".to_string(),
-                (false, true) => "False".to_string(),
-                (true, false) => "true".to_string(),
-                (false, false) => "false".to_string(),
-            },
+                (true, true) => "True",
+                (false, true) => "False",
+                (true, false) => "true",
+                (false, false) => "false",
+            }
+            .to_string(),
             Expr::Tuple(t) => {
                 // One item takes a comma, else it reads as the item alone: `(LEFT,)`
-                format!(
-                    "({}{})",
-                    t.items
-                        .iter()
-                        .map(|i| self.format_expr(i, 0))
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                    if t.items.len() == 1 { "," } else { "" }
-                )
+                let items: Vec<String> = t.items.iter().map(|i| self.format_expr(i, 0)).collect();
+                let one = if t.items.len() == 1 { "," } else { "" };
+                format!("({}{one})", items.join(", "))
             }
             Expr::Ref(r) => self.key(&r.name),
-            Expr::Member(m) => {
-                format!(
-                    "{}.{}",
-                    self.format_expr(&m.target, 9),
-                    self.label_display(&m.socket)
-                )
-            }
+            Expr::Member(m) => format!(
+                "{}.{}",
+                self.format_expr(&m.target, 9),
+                self.label_display(&m.socket)
+            ),
             Expr::Call(c) => {
-                if let Some(ref outs) = c.outputs {
-                    let text = format!(
-                        "{}({}) -> {}",
-                        self.callee(c),
-                        self.format_args(&c.args),
-                        self.signature_outputs(outs, c.single_output)
-                    );
-                    if outer >= 9 {
-                        format!("({})", text)
-                    } else {
-                        text
+                let call = format!("{}({})", self.callee(c), self.format_args(&c.args));
+                match &c.outputs {
+                    Some(outs) => {
+                        format!(
+                            "{call} -> {}",
+                            self.signature_outputs(outs, c.single_output)
+                        )
                     }
-                } else {
-                    format!("{}({})", self.callee(c), self.format_args(&c.args))
+                    None => call,
                 }
             }
-            Expr::Neg(neg) => {
-                let text = format!("-{}", self.format_expr(&neg.value, 9));
-                if outer > 8 {
-                    format!("({})", text)
-                } else {
-                    text
-                }
-            }
-            Expr::Not(not) => {
-                let p = precedence("not");
-                let text = format!("not {}", self.format_expr(&not.value, p));
-                if outer > p {
-                    format!("({})", text)
-                } else {
-                    text
-                }
-            }
-            Expr::BinOp(b) => {
-                let p = precedence(&b.op);
-                let mixed = match b.left.as_ref() {
-                    Expr::BinOp(left_bin) => {
-                        left_bin.op != b.op
-                            && (["⋅", "×", "xor"].contains(&b.op.as_str())
-                                || ["⋅", "×", "xor"].contains(&left_bin.op.as_str()))
-                    }
-                    _ => false,
-                };
-                let left_outer = if p == precedence("==") || mixed {
-                    p + 1
-                } else {
-                    p
-                };
-                let left_str = self.format_expr(&b.left, left_outer);
-                let right_str = self.format_expr(&b.right, p + 1);
-                let text = format!("{} {} {}", left_str, b.op, right_str);
-                if p < outer {
-                    format!("({})", text)
-                } else {
-                    text
-                }
-            }
+            Expr::Neg(neg) => format!("-{}", self.format_expr(&neg.value, 9)),
+            Expr::Not(not) => format!("not {}", self.format_expr(&not.value, precedence("not"))),
+            Expr::BinOp(b) => format!(
+                "{} {} {}",
+                self.format_expr(&b.left, self.left_outer(b)),
+                b.op,
+                self.format_expr(&b.right, precedence(&b.op) + 1)
+            ),
             Expr::Cond(c) => {
                 // A ternary as condition or as the first branch takes parentheses; as the last one it chains
                 let (cond, then) = (self.format_expr(&c.cond, 1), self.format_expr(&c.then, 1));
                 let orelse = self.format_expr(&c.orelse, 0);
-                let text = if self.bny {
+                if self.bny {
                     format!("{then} if {cond} else {orelse}")
                 } else {
                     format!("{cond} ? {then} : {orelse}")
-                };
-                if outer > 0 {
-                    format!("({})", text)
-                } else {
-                    text
                 }
             }
-            Expr::With(w) => {
-                let p = precedence("with");
-                let text = format!(
-                    "{} with ({})",
-                    self.format_expr(&w.target, p),
-                    self.format_args(&w.fields)
-                );
-                if p < outer {
-                    format!("({})", text)
-                } else {
-                    text
-                }
-            }
+            Expr::With(w) => format!(
+                "{} with ({})",
+                self.format_expr(&w.target, precedence("with")),
+                self.format_args(&w.fields)
+            ),
             Expr::Match(m) => {
                 let cases: Vec<String> = m
                     .cases
@@ -1712,17 +1660,12 @@ impl Printer {
                     cases.join(", ")
                 )
             }
-            Expr::Pipe(p) => {
-                let prec = precedence("|>");
-                let left_str = self.format_expr(&p.left, self.pipe_head(&p.left));
-                let right_str = self.format_expr(&p.call, prec + 1);
-                let text = format!("{} {} {}", left_str, self.pipe, right_str);
-                if prec < outer {
-                    format!("({})", text)
-                } else {
-                    text
-                }
-            }
+            Expr::Pipe(p) => format!(
+                "{} {} {}",
+                self.format_expr(&p.left, self.pipe_head(&p.left)),
+                self.pipe,
+                self.format_expr(&p.call, precedence("|>") + 1)
+            ),
         }
     }
 
