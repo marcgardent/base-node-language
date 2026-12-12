@@ -430,35 +430,38 @@ impl<'a> Parser<'a> {
         self.expect("(", None)?;
         let param_tree = self.typed_list(")", true)?;
         self.expect("->", None)?;
-        let (output_tree, single) = if self.accept("(").is_some() {
-            (self.typed_list(")", true)?, false)
-        } else {
-            let t = self.expect("IDENT", Some("return type"))?;
-            (
-                vec![ParamTreeItem::Param(Param {
-                    name: t.text.clone(),
-                    type_name: t.text,
-                    line: t.line,
-                    col: t.col,
-                    default: None,
-                    range: None,
-                    options: Vec::new(),
-                    alias: None,
-                })],
-                true,
-            )
-        };
+        let (output_tree, single) = self.output_tree(true)?;
         let params = flatten(&param_tree);
         let outputs = flatten(&output_tree);
         self.values = params.iter().map(Param::key).collect();
         self.expect("{", None)?;
-        let mut description = None;
-        let mut description_line = 0;
-        if self.at_description() {
-            let desc_tok = self.advance();
-            description = Some(desc_tok.text);
-            description_line = desc_tok.line;
-        }
+        let (description, body, end) = self.graph_body()?;
+        Ok(Graph {
+            kind: kind.text,
+            name: name_tok.text,
+            params,
+            outputs,
+            single_output: single,
+            body,
+            line: kind.line,
+            col: kind.col,
+            end: end.line,
+            description: description.as_ref().map(|d| d.text.clone()),
+            description_line: description.map_or(0, |d| d.line),
+            settings,
+            param_tree: with_panels(param_tree),
+            output_tree: with_panels(output_tree),
+            type_params,
+        })
+    }
+
+    /// After a graph's `{`: its description, its statements and its `}`.
+    fn graph_body(&mut self) -> Result<(Option<Token>, Vec<Stmt>, Token), BnError> {
+        let description = if self.at_description() {
+            Some(self.advance())
+        } else {
+            None
+        };
         let mut body = Vec::new();
         while !self.at("}") {
             if self.at("EOF") {
@@ -472,38 +475,7 @@ impl<'a> Parser<'a> {
             }
             body.push(self.statement()?);
         }
-        let end = self.advance();
-        let has_panels_in_params = param_tree
-            .iter()
-            .any(|i| matches!(i, ParamTreeItem::Panel(_)));
-        let has_panels_in_outputs = output_tree
-            .iter()
-            .any(|i| matches!(i, ParamTreeItem::Panel(_)));
-        Ok(Graph {
-            kind: kind.text,
-            name: name_tok.text,
-            params,
-            outputs,
-            single_output: single,
-            body,
-            line: kind.line,
-            col: kind.col,
-            end: end.line,
-            description,
-            description_line,
-            settings,
-            param_tree: if has_panels_in_params {
-                Some(param_tree)
-            } else {
-                None
-            },
-            output_tree: if has_panels_in_outputs {
-                Some(output_tree)
-            } else {
-                None
-            },
-            type_params,
-        })
+        Ok((description, body, self.advance()))
     }
 
     /// `T: Float | Vector, U: Int | Float>` after `<`, which is consumed: a template's types.
@@ -959,25 +931,29 @@ impl<'a> Parser<'a> {
         })
     }
 
+    /// After `->`: `(name: Type, …)`, or one Type named as itself.
     fn outputs(&mut self) -> Result<(Vec<Param>, bool), BnError> {
+        let (tree, single) = self.output_tree(false)?;
+        Ok((flatten(&tree), single))
+    }
+
+    /// The same, its panels kept (`header`: those of a graph's header); whether it is one Type.
+    fn output_tree(&mut self, header: bool) -> Result<(Vec<ParamTreeItem>, bool), BnError> {
         if self.accept("(").is_some() {
-            Ok((flatten(&self.typed_list(")", false)?), false))
-        } else {
-            let t = self.expect("IDENT", Some("return type"))?;
-            Ok((
-                vec![Param {
-                    name: t.text.clone(),
-                    type_name: t.text,
-                    line: t.line,
-                    col: t.col,
-                    default: None,
-                    range: None,
-                    options: Vec::new(),
-                    alias: None,
-                }],
-                true,
-            ))
+            return Ok((self.typed_list(")", header)?, false));
         }
+        let t = self.expect("IDENT", Some("return type"))?;
+        let output = Param {
+            name: t.text.clone(),
+            type_name: t.text,
+            line: t.line,
+            col: t.col,
+            default: None,
+            range: None,
+            options: Vec::new(),
+            alias: None,
+        };
+        Ok((vec![ParamTreeItem::Param(output)], true))
     }
 
     /// A pipe, or `cond ? then : orelse`, which binds loosest: its branches are whole
@@ -1002,16 +978,7 @@ impl<'a> Parser<'a> {
             ":",
             Some("':' and the value when the condition is false, cond ? a : b"),
         )?;
-        let orelse = self.expr()?;
-        self.leave();
-        self.tall(height.max(self.height) + 1, &op)?;
-        Ok(Expr::Cond(Cond {
-            cond: Box::new(cond),
-            then: Box::new(then),
-            orelse: Box::new(orelse),
-            line: op.line,
-            col: op.col,
-        }))
+        self.orelse(cond, then, &op, height)
     }
 
     fn python_ternary(&mut self) -> Result<Expr, BnError> {
@@ -1029,9 +996,21 @@ impl<'a> Parser<'a> {
             "else",
             Some("else and the value when the condition is false, a if c else b"),
         )?;
+        self.orelse(cond, then, &op, height)
+    }
+
+    /// After `:` or `else`: the value when the condition is false, which ends the conditional at
+    /// `op`, entered, `height` the tallest of its other parts.
+    fn orelse(
+        &mut self,
+        cond: Expr,
+        then: Expr,
+        op: &Token,
+        height: usize,
+    ) -> Result<Expr, BnError> {
         let orelse = self.expr()?;
         self.leave();
-        self.tall(height.max(self.height) + 1, &op)?;
+        self.tall(height.max(self.height) + 1, op)?;
         Ok(Expr::Cond(Cond {
             cond: Box::new(cond),
             then: Box::new(then),
@@ -1901,4 +1880,11 @@ impl<'a> Parser<'a> {
         }
         Err(self.fail("type expected before '=': name: Type = value", Some(at)))
     }
+}
+
+/// A list of params or outputs when it holds a panel: else the flat list says it all.
+fn with_panels(tree: Vec<ParamTreeItem>) -> Option<Vec<ParamTreeItem>> {
+    tree.iter()
+        .any(|i| matches!(i, ParamTreeItem::Panel(_)))
+        .then_some(tree)
 }
