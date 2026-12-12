@@ -233,25 +233,11 @@ class Parser:
         self.expect("(")
         param_tree = self.typed_list(")", header=True)
         self.expect("->")
-        if self.accept("("):
-            output_tree, single = self.typed_list(")", header=True), False
-        else:
-            t = self.expect("IDENT", what="return type")
-            output_tree, single = [ast.Param(t.text, t.text, t.line, t.col)], True
+        output_tree, single = self.output_tree(header=True)
         params, outputs = ast.flatten(param_tree), ast.flatten(output_tree)
         self.values = {p.key for p in params}
         self.expect("{")
-        description = None
-        if self.at_description():
-            description = self.advance()
-        body = []
-        while not self.at("}"):
-            if self.at("EOF"):
-                self.fail("'}' expected before end of file")
-            if self.at_description():
-                self.fail("graph description must be on the first line of its body")
-            body.append(self.statement())
-        end = self.advance()
+        description, body, end = self.graph_body()
         g = ast.Graph(kind.text, name.text, params, outputs, single, body, kind.line, kind.col, end.line)
         g.settings = settings
         g.type_params = type_params
@@ -262,6 +248,18 @@ class Parser:
         if description is not None:
             g.description, g.description_line = description.text, description.line
         return g
+
+    def graph_body(self):
+        """After a graph's `{`: its description token or None, its statements and its `}`."""
+        description = self.advance() if self.at_description() else None
+        body = []
+        while not self.at("}"):
+            if self.at("EOF"):
+                self.fail("'}' expected before end of file")
+            if self.at_description():
+                self.fail("graph description must be on the first line of its body")
+            body.append(self.statement())
+        return description, body, self.advance()
 
     def type_params(self):
         """`T: Float | Vector, U: Int | Float>` after `<`, which is consumed: a template's types."""
@@ -500,8 +498,13 @@ class Parser:
 
     def outputs(self):
         """After `->`: `(name: Type, …)`, or one Type named as itself."""
+        tree, single = self.output_tree()
+        return ast.flatten(tree), single
+
+    def output_tree(self, header=False):
+        """The same, its panels kept (`header`: those of a graph's header); whether it is one Type."""
         if self.accept("("):
-            return self.typed_list(")"), False
+            return self.typed_list(")", header=header), False
         t = self.expect("IDENT", what="return type")
         return [ast.Param(t.text, t.text, t.line, t.col)], True
 
@@ -522,10 +525,7 @@ class Parser:
         then = self.expr()
         height = max(height, self.height)
         self.expect(":", what="':' and the value when the condition is false, cond ? a : b")
-        orelse = self.expr()
-        self.leave()
-        self.tall(max(height, self.height) + 1, op)
-        return ast.Cond(cond, then, orelse, op.line, op.col)
+        return self.orelse(cond, then, op, height)
 
     def python_ternary(self):
         then = self.piped()
@@ -537,6 +537,11 @@ class Parser:
         cond = self.piped()
         height = max(height, self.height)
         self.expect("KEYWORD", "else", what="else and the value when the condition is false, a if c else b")
+        return self.orelse(cond, then, op, height)
+
+    def orelse(self, cond, then, op, height):
+        """After `:` or `else`: the value when the condition is false, which ends the conditional at
+        `op`, entered, `height` the tallest of its other parts."""
         orelse = self.expr()
         self.leave()
         self.tall(max(height, self.height) + 1, op)
