@@ -1706,59 +1706,10 @@ impl<'a> Parser<'a> {
         }
         if t.is("IDENT") {
             self.advance();
-            if self.accept("(").is_some() {
-                let args = self.setting_args()?;
-                self.tall(self.height + 1, &t)?;
-                return Ok(Expr::Call(Call {
-                    name: t.text,
-                    args,
-                    line: t.line,
-                    col: t.col,
-                    outputs: None,
-                    single_output: false,
-                    type_args: None,
-                    settings: Vec::new(),
-                }));
-            }
-            if self.values.contains(&t.text) {
-                return Err(self.fail(
-                    format!(
-                        "'{}' holds a value, and no wire feeds a setting: give it in the parentheses, Name[SETTING](input: value)",
-                        t.text
-                    ),
-                    Some(&t),
-                ));
-            }
-            return Ok(Expr::Ref(Ref {
-                name: t.text,
-                line: t.line,
-                col: t.col,
-            }));
+            return self.setting_name(t);
         }
         if self.accept("(").is_some() {
-            // A set of enum values is a tuple too: `(LEFT, RIGHT)`, `(LEFT,)`, `()`
-            self.enter()?;
-            let mut items = Vec::new();
-            let (mut height, mut comma) = (0, false);
-            while !self.at(")") {
-                items.push(self.setting_value()?);
-                height = height.max(self.height);
-                if self.accept(",").is_none() {
-                    break;
-                }
-                comma = true;
-            }
-            self.expect(")", None)?;
-            self.leave();
-            if items.len() == 1 && !comma {
-                return Ok(items.remove(0));
-            }
-            self.tall(height + 1, &t)?;
-            return Ok(Expr::Tuple(Tuple {
-                items,
-                line: t.line,
-                col: t.col,
-            }));
+            return self.setting_tuple(&t);
         }
         Err(self.fail(
             format!(
@@ -1767,6 +1718,66 @@ impl<'a> Parser<'a> {
             ),
             None,
         ))
+    }
+
+    /// After the name `t` in a setting: a call of setting values, or a name that holds no value.
+    fn setting_name(&mut self, t: Token) -> Result<Expr, BnError> {
+        if self.accept("(").is_some() {
+            let args = self.setting_args()?;
+            self.tall(self.height + 1, &t)?;
+            return Ok(Expr::Call(Call {
+                name: t.text,
+                args,
+                line: t.line,
+                col: t.col,
+                outputs: None,
+                single_output: false,
+                type_args: None,
+                settings: Vec::new(),
+            }));
+        }
+        if self.values.contains(&t.text) {
+            return Err(self.fail(
+                format!(
+                    "'{}' holds a value, and no wire feeds a setting: give it in the parentheses, Name[SETTING](input: value)",
+                    t.text
+                ),
+                Some(&t),
+            ));
+        }
+        Ok(Expr::Ref(Ref {
+            name: t.text,
+            line: t.line,
+            col: t.col,
+        }))
+    }
+
+    /// After `(` at `t` in a setting: a value in parentheses, or a tuple of values, a set of enum
+    /// values.
+    fn setting_tuple(&mut self, t: &Token) -> Result<Expr, BnError> {
+        // A set of enum values is a tuple too: `(LEFT, RIGHT)`, `(LEFT,)`, `()`
+        self.enter()?;
+        let mut items = Vec::new();
+        let (mut height, mut comma) = (0, false);
+        while !self.at(")") {
+            items.push(self.setting_value()?);
+            height = height.max(self.height);
+            if self.accept(",").is_none() {
+                break;
+            }
+            comma = true;
+        }
+        self.expect(")", None)?;
+        self.leave();
+        if items.len() == 1 && !comma {
+            return Ok(items.remove(0));
+        }
+        self.tall(height + 1, t)?;
+        Ok(Expr::Tuple(Tuple {
+            items,
+            line: t.line,
+            col: t.col,
+        }))
     }
 
     /// The arguments of a call in a setting, `Ramp((0.0, (0.0, 0.0, 0.0)), interpolation: EASE)`,

@@ -894,31 +894,40 @@ class Parser:
             return ast.Number(-n.value, n.is_int, t.line, t.col)
         if t.kind == "IDENT":
             self.advance()
-            if self.accept("("):
-                args = self.setting_args()
-                self.tall(self.height + 1, t)
-                return ast.Call(t.text, args, t.line, t.col)
-            if t.text in self.values:
-                self.fail(f"'{t.text}' holds a value, and no wire feeds a setting: "
-                          "give it in the parentheses, Name[SETTING](input: value)", t)
-            return ast.Ref(t.text, t.line, t.col)
+            return self.setting_name(t)
         if self.accept("("):
-            # A set of enum values is a tuple too: `(LEFT, RIGHT)`, `(LEFT,)`, `()`
-            self.enter()
-            items, height, comma = [], 0, False
-            while not self.at(")"):
-                items.append(self.setting_value())
-                height = max(height, self.height)
-                if not self.accept(","):
-                    break
-                comma = True
-            self.expect(")")
-            self.leave()
-            if len(items) == 1 and not comma:
-                return items[0]
-            self.tall(height + 1, t)
-            return ast.Tuple(items, t.line, t.col)
+            return self.setting_tuple(t)
         self.fail(f"expected a setting's value (a literal, an enum value, a tuple), found {describe(t)}")
+
+    def setting_name(self, t):
+        """After the name `t` in a setting: a call of setting values, or a name that holds no value."""
+        if self.accept("("):
+            args = self.setting_args()
+            self.tall(self.height + 1, t)
+            return ast.Call(t.text, args, t.line, t.col)
+        if t.text in self.values:
+            self.fail(f"'{t.text}' holds a value, and no wire feeds a setting: "
+                      "give it in the parentheses, Name[SETTING](input: value)", t)
+        return ast.Ref(t.text, t.line, t.col)
+
+    def setting_tuple(self, t):
+        """After `(` at `t` in a setting: a value in parentheses, or a tuple of values, a set of enum
+        values."""
+        # A set of enum values is a tuple too: `(LEFT, RIGHT)`, `(LEFT,)`, `()`
+        self.enter()
+        items, height, comma = [], 0, False
+        while not self.at(")"):
+            items.append(self.setting_value())
+            height = max(height, self.height)
+            if not self.accept(","):
+                break
+            comma = True
+        self.expect(")")
+        self.leave()
+        if len(items) == 1 and not comma:
+            return items[0]
+        self.tall(height + 1, t)
+        return ast.Tuple(items, t.line, t.col)
 
     def setting_args(self):
         """The arguments of a call in a setting, `Ramp((0.0, (0.0, 0.0, 0.0)), interpolation: EASE)`,
