@@ -440,6 +440,7 @@ class Printer:
     def parenthesized(self, e, outer):
         """Whether `expr(e, outer)` puts `e` in parentheses."""
         if isinstance(e, ast.Call):
+            # Declared outputs end a call: picking one of them takes parentheses
             return e.outputs is not None and outer >= 9
         if isinstance(e, ast.Neg):
             return outer > 8
@@ -547,6 +548,11 @@ class Printer:
         return f"{a.type.type} = " if a.type is not None else ""
 
     def expr(self, e, outer=0):
+        text = self.plain_expr(e)
+        return f"({text})" if self.parenthesized(e, outer) else text
+
+    def plain_expr(self, e):
+        """The text of `e` alone: `expr` adds the parentheses its place calls for."""
         if isinstance(e, ast.Number):
             return str(int(e.value)) if e.is_int else repr(float(e.value))
         if isinstance(e, ast.String):
@@ -561,39 +567,28 @@ class Printer:
         if isinstance(e, ast.Member):
             return f"{self.expr(e.target, 9)}.{self.name(e.socket)}"
         if isinstance(e, ast.Call):
+            call = f"{self.callee(e)}({self.args(e.args)})"
             if e.outputs is None:
-                return f"{self.callee(e)}({self.args(e.args)})"
-            text = f"{self.callee(e)}({self.args(e.args)}) -> {self.signature_outputs(e.outputs, e.single_output)}"
-            # Declared outputs end a call: picking one of them takes parentheses
-            return f"({text})" if outer >= 9 else text
+                return call
+            return f"{call} -> {self.signature_outputs(e.outputs, e.single_output)}"
         if isinstance(e, ast.Neg):
-            text = "-" + self.expr(e.value, 9)
-            return f"({text})" if outer > 8 else text
+            return "-" + self.expr(e.value, 9)
         if isinstance(e, ast.Not):
-            text = "not " + self.expr(e.value, PRECEDENCE["not"])
-            return f"({text})" if outer > PRECEDENCE["not"] else text
+            return "not " + self.expr(e.value, PRECEDENCE["not"])
         if isinstance(e, ast.Cond):
             # A ternary as condition or as the first branch takes parentheses; as the last one it chains
             if self.bny:
-                text = f"{self.expr(e.then, 1)} if {self.expr(e.cond, 1)} else {self.expr(e.orelse)}"
-            else:
-                text = f"{self.expr(e.cond, 1)} ? {self.expr(e.then, 1)} : {self.expr(e.orelse)}"
-            return f"({text})" if outer > 0 else text
+                return f"{self.expr(e.then, 1)} if {self.expr(e.cond, 1)} else {self.expr(e.orelse)}"
+            return f"{self.expr(e.cond, 1)} ? {self.expr(e.then, 1)} : {self.expr(e.orelse)}"
         if isinstance(e, ast.With):
-            p = PRECEDENCE["with"]
-            text = f"{self.expr(e.target, p)} with ({self.args(e.fields)})"
-            return f"({text})" if p < outer else text
+            return f"{self.expr(e.target, PRECEDENCE['with'])} with ({self.args(e.fields)})"
         if isinstance(e, ast.Match):
             cases = ", ".join(f"{self.case_head(c)}: {self.expr(c.value)}" for c in e.cases)
             return f"match {self.expr(e.subject, 9)} {{ {cases} }}"
-        if isinstance(e, (ast.BinOp, ast.Pipe)):
-            op = e.op if isinstance(e, ast.BinOp) else "|>"
-            p = PRECEDENCE[op]
-            right = e.right if isinstance(e, ast.BinOp) else e.call
-            outer_left = self.pipe_head(e.left) if isinstance(e, ast.Pipe) else self.left_outer(e)
-            left = self.expr(e.left, outer_left)
-            text = f"{left} {self.pipe if op == '|>' else op} {self.expr(right, p + 1)}"
-            return f"({text})" if p < outer else text
+        if isinstance(e, ast.BinOp):
+            return f"{self.expr(e.left, self.left_outer(e))} {e.op} {self.expr(e.right, PRECEDENCE[e.op] + 1)}"
+        if isinstance(e, ast.Pipe):
+            return f"{self.expr(e.left, self.pipe_head(e.left))} {self.pipe} {self.expr(e.call, PRECEDENCE['|>'] + 1)}"
         raise TypeError(e)
 
 
