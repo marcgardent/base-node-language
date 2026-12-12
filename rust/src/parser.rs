@@ -543,73 +543,85 @@ impl<'a> Parser<'a> {
                     ));
                 }
                 items.push(ParamTreeItem::Panel(self.panel()?));
-                if self.ends_list(close, None)? {
-                    break;
-                }
-                continue;
-            }
-            let name_tok = if let Some(s) = self.accept("STRING") {
-                s
             } else {
-                self.expect("IDENT", Some("name"))?
-            };
-            let mut alias = None;
-            if self.at_text("IDENT", "as") {
-                self.not_reserved(1)?;
+                items.push(ParamTreeItem::Param(self.param(header)?));
             }
-            if self.at_text("IDENT", "as") && self.peek(1).is("IDENT") {
-                if !header {
-                    return Err(
-                        self.fail("'as' is only allowed in the header of a named graph", None)
-                    );
-                }
-                self.advance();
-                alias = Some(self.advance().text);
-            }
-            self.expect(":", None)?;
-            let t = self.expect("IDENT", Some("type"))?;
-            let mut options = Vec::new();
-            if self.accept("(").is_some() {
-                options = self.args(true)?;
-            }
-            let mut default = None;
-            if self.accept("=").is_some() {
-                default = Some(self.unary()?);
-            }
-            let mut range = None;
-            if self.at_text("IDENT", "in") && !self.peek(1).is(":") {
-                self.advance();
-                let lo = if self.at("..") {
-                    None
-                } else {
-                    Some(self.unary()?)
-                };
-                self.expect("..", Some("'..' between min and max"))?;
-                let hi = if self.tok().is("NUMBER") || self.tok().is("-") {
-                    Some(self.unary()?)
-                } else {
-                    None
-                };
-                if lo.is_none() && hi.is_none() {
-                    return Err(self.fail("empty bounds: specify at least min or max", None));
-                }
-                range = Some((lo, hi));
-            }
-            items.push(ParamTreeItem::Param(Param {
-                name: name_tok.text,
-                type_name: t.text,
-                line: name_tok.line,
-                col: name_tok.col,
-                default,
-                range,
-                options,
-                alias,
-            }));
             if self.ends_list(close, None)? {
                 break;
             }
         }
         Ok(items)
+    }
+
+    /// `name as key: Type(options) = default in lo..hi`, all but `name: Type` optional.
+    fn param(&mut self, header: bool) -> Result<Param, BnError> {
+        let name = match self.accept("STRING") {
+            Some(s) => s,
+            None => self.expect("IDENT", Some("name"))?,
+        };
+        let alias = self.param_alias(header)?;
+        self.expect(":", None)?;
+        let t = self.expect("IDENT", Some("type"))?;
+        let options = if self.accept("(").is_some() {
+            self.args(true)?
+        } else {
+            Vec::new()
+        };
+        let default = if self.accept("=").is_some() {
+            Some(self.unary()?)
+        } else {
+            None
+        };
+        let range = if self.at_text("IDENT", "in") && !self.peek(1).is(":") {
+            self.advance();
+            Some(self.param_range()?)
+        } else {
+            None
+        };
+        Ok(Param {
+            name: name.text,
+            type_name: t.text,
+            line: name.line,
+            col: name.col,
+            default,
+            range,
+            options,
+            alias,
+        })
+    }
+
+    /// The key after `as`, or none.
+    fn param_alias(&mut self, header: bool) -> Result<Option<String>, BnError> {
+        if self.at_text("IDENT", "as") {
+            self.not_reserved(1)?;
+        }
+        if !(self.at_text("IDENT", "as") && self.peek(1).is("IDENT")) {
+            return Ok(None);
+        }
+        if !header {
+            return Err(self.fail("'as' is only allowed in the header of a named graph", None));
+        }
+        self.advance();
+        Ok(Some(self.advance().text))
+    }
+
+    /// `lo..hi` after `in`: either side may be left open, `0.0..`, `..1.0`.
+    fn param_range(&mut self) -> Result<(Option<Expr>, Option<Expr>), BnError> {
+        let lo = if self.at("..") {
+            None
+        } else {
+            Some(self.unary()?)
+        };
+        self.expect("..", Some("'..' between min and max"))?;
+        let hi = if self.tok().is("NUMBER") || self.tok().is("-") {
+            Some(self.unary()?)
+        } else {
+            None
+        };
+        if lo.is_none() && hi.is_none() {
+            return Err(self.fail("empty bounds: specify at least min or max", None));
+        }
+        Ok((lo, hi))
     }
 
     fn panel(&mut self) -> Result<Panel, BnError> {
