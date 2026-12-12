@@ -232,37 +232,16 @@ pub fn read_head_by_in(
     syntax: Syntax,
 ) -> Head {
     let mut h = Header::default();
-    let mut diags: Vec<Diagnostic> = Vec::new();
-    let error = |diags: &mut Vec<Diagnostic>, line: usize, col: usize, message: String| {
-        diags.push(Diagnostic {
-            filename: filename.to_owned(),
-            line,
-            col,
-            message,
-        });
+    let mut errors = Errors {
+        filename,
+        diagnostics: Vec::new(),
     };
-
-    let mut written: HashMap<String, Directive> = HashMap::new();
-    for d in directives_in(source, syntax) {
-        if !KNOWN.contains(&d.name.as_str()) && !extra.contains(&d.name.as_str()) {
-            continue;
-        }
-        if let Some(first) = written.get(&d.name) {
-            let message = format!("@{} is already set on line {}", d.name, first.line);
-            error(&mut diags, d.line, d.col, message);
-            continue;
-        }
-        h.lines.insert(d.name.clone(), d.line);
-        if d.value.is_empty() {
-            error(
-                &mut diags,
-                d.line,
-                d.col,
-                format!("@{} needs a value", d.name),
-            );
-        }
-        written.insert(d.name.clone(), d);
-    }
+    let written = written_once(
+        directives_in(source, syntax),
+        extra,
+        &mut h.lines,
+        &mut errors,
+    );
     // A directive and where its value is, when it has one.
     let get = |name: &str| written.get(name).filter(|d| !d.value.is_empty()).cloned();
 
@@ -278,48 +257,103 @@ pub fn read_head_by_in(
     }
     if let (Some(d), Some(value)) = (get("edition"), h.edition.as_deref()) {
         if !EDITIONS.contains(&value) {
-            error(&mut diags, d.line, d.col, unknown_edition(value));
+            errors.add(d.line, d.col, unknown_edition(value));
         }
     }
     if let Some(d) = get("target") {
-        let mut at = d.col;
-        for part in d.value.split(',') {
-            let word = unquoted(part.trim());
-            let word = word.split_whitespace().collect::<Vec<_>>().join(" ");
-            let lead = part.chars().count() - part.trim_start().chars().count();
-            let where_ = at + lead;
-            at += part.chars().count() + 1;
-            if let Some(why) = refuse(&word) {
-                error(
-                    &mut diags,
-                    d.line,
-                    where_,
-                    format!("@target '{word}': {why}"),
-                );
-            } else if !h.target.contains(&word) {
-                h.target.push(word);
-            }
-        }
+        h.target = target_names(&d, refuse, &mut errors);
     }
     if let Some(d) = get("module") {
-        match unquote(&d.value).filter(|n| is_bare(n)) {
-            Some(name) => h.module = Some(name),
-            None => error(
-                &mut diags,
-                d.line,
-                d.col,
-                format!(
-                    "@module '{}': a module is named by an identifier (letters, digits, _), its file being <name>.bn",
-                    d.value
-                ),
-            ),
-        }
+        h.module = module_name(&d, &mut errors);
     }
     Head {
         header: h,
-        diagnostics: diags,
+        diagnostics: errors.diagnostics,
         written,
     }
+}
+
+/// The diagnostics of a head, as they are found.
+struct Errors<'a> {
+    filename: &'a str,
+    diagnostics: Vec<Diagnostic>,
+}
+
+impl Errors<'_> {
+    fn add(&mut self, line: usize, col: usize, message: String) {
+        self.diagnostics.push(Diagnostic {
+            filename: self.filename.to_owned(),
+            line,
+            col,
+            message,
+        });
+    }
+}
+
+/// The directives of the core and of `extra` in `found`, by name, each the first written: a second
+/// one, or one with no value, is an error. `lines` gets the line of each.
+fn written_once(
+    found: Vec<Directive>,
+    extra: &[&str],
+    lines: &mut HashMap<String, usize>,
+    errors: &mut Errors,
+) -> HashMap<String, Directive> {
+    let mut written: HashMap<String, Directive> = HashMap::new();
+    for d in found {
+        if !KNOWN.contains(&d.name.as_str()) && !extra.contains(&d.name.as_str()) {
+            continue;
+        }
+        if let Some(first) = written.get(&d.name) {
+            let message = format!("@{} is already set on line {}", d.name, first.line);
+            errors.add(d.line, d.col, message);
+            continue;
+        }
+        lines.insert(d.name.clone(), d.line);
+        if d.value.is_empty() {
+            errors.add(d.line, d.col, format!("@{} needs a value", d.name));
+        }
+        written.insert(d.name.clone(), d);
+    }
+    written
+}
+
+/// The names of `@target a, b`, each once, those `refuse` refuses left out with an error.
+fn target_names(
+    d: &Directive,
+    refuse: &dyn Fn(&str) -> Option<String>,
+    errors: &mut Errors,
+) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut at = d.col;
+    for part in d.value.split(',') {
+        let word = unquoted(part.trim());
+        let word = word.split_whitespace().collect::<Vec<_>>().join(" ");
+        let lead = part.chars().count() - part.trim_start().chars().count();
+        let where_ = at + lead;
+        at += part.chars().count() + 1;
+        if let Some(why) = refuse(&word) {
+            errors.add(d.line, where_, format!("@target '{word}': {why}"));
+        } else if !out.contains(&word) {
+            out.push(word);
+        }
+    }
+    out
+}
+
+/// The name of `@module name`, or none with an error when it is no identifier.
+fn module_name(d: &Directive, errors: &mut Errors) -> Option<String> {
+    let name = unquote(&d.value).filter(|n| is_bare(n));
+    if name.is_none() {
+        errors.add(
+            d.line,
+            d.col,
+            format!(
+                "@module '{}': a module is named by an identifier (letters, digits, _), its file being <name>.bn",
+                d.value
+            ),
+        );
+    }
+    name
 }
 
 /// The checked header of a .bn source. Fails on a malformed directive. `targets` are the names
