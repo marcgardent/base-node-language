@@ -1182,51 +1182,21 @@ impl Printer {
                 origin,
             );
         }
-        let inner = format!("{}{}", pad, self.indent);
         match e {
             Expr::Call(c) if !c.args.is_empty() || !c.settings.is_empty() => {
-                let outputs = c
-                    .outputs
-                    .as_ref()
-                    .map(|o| format!(" -> {}", self.signature_outputs(o, c.single_output)))
-                    .unwrap_or_default();
-                let name = self.typed(c);
-                let call = CallParts {
-                    name: &name,
-                    settings: &c.settings,
-                    args: &c.args,
-                };
-                let mut lines =
-                    self.call_lines(lead, &call, origin, pad, &format!("){}{}", outputs, tail));
-                if let Some(outs) = c.outputs.as_ref() {
-                    let too_long = char_len(&lines.last().unwrap().1) > WIDTH;
-                    if too_long && !outs.is_empty() && !c.single_output {
-                        // Declared outputs too long for the closing line: one per line as well
-                        lines = self.call_lines(lead, &call, origin, pad, ") -> (");
-                        for (i, o) in outs.iter().enumerate() {
-                            let close = if i + 1 == outs.len() {
-                                format!("){}", tail)
-                            } else {
-                                ",".to_string()
-                            };
-                            lines.extend(self.param_lines(o, &inner, &close));
-                        }
-                    }
-                }
-                lines
+                self.call_layout(c, lead, pad, tail, origin)
             }
             Expr::Tuple(t) if !t.items.is_empty() => {
-                let mut lines = vec![(origin, format!("{}(", lead))];
+                // One item takes a comma, else it reads as the item alone: `(LEFT,)`
                 let one = if t.items.len() == 1 { "," } else { "" };
-                for (i, item) in t.items.iter().enumerate() {
-                    let close = if i + 1 == t.items.len() {
-                        format!("{one}){}", tail)
-                    } else {
-                        ",".to_string()
-                    };
-                    lines.extend(self.layout(item, &inner, &inner, &close, 0, item.line()));
-                }
-                lines
+                self.spread_with(
+                    &format!("{lead}("),
+                    &t.items,
+                    origin,
+                    pad,
+                    &format!("{one}){tail}"),
+                    &|item, p, t| self.layout(item, p, p, t, 0, item.line()),
+                )
             }
             Expr::Member(m) => self.layout(
                 &m.target,
@@ -1248,15 +1218,11 @@ impl Printer {
             Expr::Match(m) => {
                 // The subject on the line, then each case on a line of its own, the brace on its
                 // own line
-                let mut lines = vec![(
-                    origin,
-                    format!("{}match {} {{", lead, self.format_expr(&m.subject, 9)),
-                )];
-                for (i, c) in m.cases.iter().enumerate() {
-                    let close = if i + 1 == m.cases.len() { "" } else { "," };
-                    let case_lead = format!("{}{}: ", inner, self.case_head(c));
-                    lines.extend(self.layout(&c.value, &case_lead, &inner, close, 0, c.line));
-                }
+                let head = format!("{}match {} {{", lead, self.format_expr(&m.subject, 9));
+                let mut lines = self.spread_with(&head, &m.cases, origin, pad, "", &|c, p, t| {
+                    let case_lead = format!("{}{}: ", p, self.case_head(c));
+                    self.layout(&c.value, &case_lead, p, t, 0, c.line)
+                });
                 lines.push((m.end, format!("{}}}{}", pad, tail)));
                 lines
             }
@@ -1270,36 +1236,79 @@ impl Printer {
                 precedence("not"),
                 origin,
             ),
-            Expr::Cond(c) if self.bny => {
-                // The value after `lead`, then `if c` and `else b` each on a line of its own
-                let mut lines = self.layout(&c.then, lead, &inner, "", 1, origin);
-                lines.extend(self.layout(&c.cond, &format!("{}if ", inner), &inner, "", 1, c.line));
-                lines.extend(self.layout(
-                    &c.orelse,
-                    &format!("{}else ", inner),
-                    &inner,
-                    tail,
-                    0,
-                    c.orelse.line(),
-                ));
-                lines
-            }
-            Expr::Cond(c) => {
-                // The condition after `lead`, then `? a` and `: b` each on a line of its own, like operators
-                let mut lines = self.layout(&c.cond, lead, &inner, "", 1, origin);
-                lines.extend(self.layout(&c.then, &format!("{}? ", inner), &inner, "", 1, c.line));
-                lines.extend(self.layout(
-                    &c.orelse,
-                    &format!("{}: ", inner),
-                    &inner,
-                    tail,
-                    0,
-                    c.orelse.line(),
-                ));
-                lines
-            }
+            Expr::Cond(c) => self.cond_layout(c, lead, pad, tail, origin),
             _ => vec![(origin, flat)],
         }
+    }
+
+    /// A call too long for its line, after `lead`: its arguments spread, and its declared outputs
+    /// too when they are too long for the closing line.
+    fn call_layout(
+        &self,
+        c: &Call,
+        lead: &str,
+        pad: &str,
+        tail: &str,
+        origin: usize,
+    ) -> Vec<(usize, String)> {
+        let outputs = c
+            .outputs
+            .as_ref()
+            .map(|o| format!(" -> {}", self.signature_outputs(o, c.single_output)))
+            .unwrap_or_default();
+        let name = self.typed(c);
+        let call = CallParts {
+            name: &name,
+            settings: &c.settings,
+            args: &c.args,
+        };
+        let lines = self.call_lines(lead, &call, origin, pad, &format!("){}{}", outputs, tail));
+        match c.outputs.as_ref() {
+            Some(outs)
+                if char_len(&lines.last().unwrap().1) > WIDTH
+                    && !outs.is_empty()
+                    && !c.single_output =>
+            {
+                // Declared outputs too long for the closing line: one per line as well
+                let mut lines = self.call_lines(lead, &call, origin, pad, ") -> (");
+                let (at, last) = lines.pop().unwrap();
+                lines.extend(self.spread_with(
+                    &last,
+                    outs,
+                    at,
+                    pad,
+                    &format!("){}", tail),
+                    &|o, p, t| self.param_lines(o, p, t),
+                ));
+                lines
+            }
+            _ => lines,
+        }
+    }
+
+    /// A conditional too long for its line: its first part after `lead`, then each of the two others
+    /// on a line of its own, one indent further in, like operators. In .bn the condition comes first
+    /// (`c`, `? a`, `: b`); in .bny the value (`a`, `if c`, `else b`).
+    fn cond_layout(
+        &self,
+        c: &Cond,
+        lead: &str,
+        pad: &str,
+        tail: &str,
+        origin: usize,
+    ) -> Vec<(usize, String)> {
+        let inner = format!("{}{}", pad, self.indent);
+        let (first, second, second_word, last_word) = if self.bny {
+            (&c.then, &c.cond, "if ", "else ")
+        } else {
+            (&c.cond, &c.then, "? ", ": ")
+        };
+        let mut lines = self.layout(first, lead, &inner, "", 1, origin);
+        let second_lead = format!("{inner}{second_word}");
+        lines.extend(self.layout(second, &second_lead, &inner, "", 1, c.line));
+        let last_lead = format!("{inner}{last_word}");
+        lines.extend(self.layout(&c.orelse, &last_lead, &inner, tail, 0, c.orelse.line()));
+        lines
     }
 
     /// Whether `format_expr(e, outer)` puts `e` in parentheses.
