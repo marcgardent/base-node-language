@@ -784,15 +784,7 @@ class Parser:
         cases = []
         while not self.accept("}"):
             c = self.expect("IDENT", what="case name, or _ for the others")
-            bindings = None
-            if self.accept("("):
-                bindings = []
-                while not self.accept(")"):
-                    bindings.append(self.expect("IDENT", what="name of a field the case binds").text)
-                    if self.ends_list(")"):
-                        break
-                if not bindings:
-                    self.fail(f"a case that binds no field writes no parentheses: {c.text}", c)
+            bindings = self.case_bindings(c) if self.accept("(") else None
             self.expect(":", what=f"':' and the value of the case, {c.text}: value")
             outer = self.values
             self.values = outer | set(bindings or ())
@@ -809,53 +801,72 @@ class Parser:
         self.tall(height + 1, t)
         return ast.Match(subject, cases, t.line, t.col, end.line)
 
+    def case_bindings(self, c):
+        """After `(` of the case `c`: the names of the fields it binds, up to `)`, which is consumed."""
+        bindings = []
+        while not self.accept(")"):
+            bindings.append(self.expect("IDENT", what="name of a field the case binds").text)
+            if self.ends_list(")"):
+                break
+        if not bindings:
+            self.fail(f"a case that binds no field writes no parentheses: {c.text}", c)
+        return bindings
+
     def args(self, named_only=False):
         """Arguments up to `)`, which is consumed. Leaves the height of the tallest, 0 for none."""
         self.enter()
         args = []
         height = 0
         while not self.accept(")"):
-            t = self.tok
             self.height = 0
-            if self.peek().kind == ":" or t.kind in ("IDENT", "STRING") and self.peek().text == "as":
-                self.not_reserved(self.peek(2) if self.peek().text == "as" else t)
-            if t.kind in ("IDENT", "STRING") and self.peek().text == "as" and self.peek().kind == "IDENT" \
-                    and self.peek(2).kind == "IDENT" and self.peek(3).kind in (":", "("):
-                # `Selection as captured: m`, an item under a key of its own
-                self.advance()
-                self.advance()
-                alias = self.advance()
-                if named_only:
-                    self.fail("'as' aliases an item in an item node call or an input in a graph header", alias)
-                options = self.args(named_only=True) if self.accept("(") else []
-                height = max(height, self.height)
-                self.expect(":")
-                args.append(self.item(t, options))
-                args[-1].alias = alias.text
-            elif t.kind in ("IDENT", "STRING") and self.peek().kind == ":":
-                self.advance()
-                self.advance()
-                args.append(self.item(t, []))
-            elif not named_only and self.at_item_options():
-                # `Smooth(description: "…"): a`, an item and its options
-                self.advance()
-                self.advance()
-                options = self.args(named_only=True)
-                height = max(height, self.height)
-                self.expect(":")
-                args.append(self.item(t, options))
-            elif named_only:
-                self.fail("named field expected (name: value)")
-            else:
-                if any(a.name for a in args):
-                    self.fail("positional argument after named argument")
-                args.append(ast.Arg(None, self.expr(), t.line, t.col))
+            args.append(self.arg(named_only, positional=not any(a.name for a in args)))
             height = max(height, self.height)
             if self.ends_list(")"):
                 break
         self.leave()
         self.height = height
         return args
+
+    def arg(self, named_only, positional):
+        """One argument: `name: value`, `name as key(options): value`, `name(options): value`, or a
+        value alone where `positional`. Leaves its height, its options' included."""
+        t = self.tok
+        if self.peek().kind == ":" or t.kind in ("IDENT", "STRING") and self.peek().text == "as":
+            self.not_reserved(self.peek(2) if self.peek().text == "as" else t)
+        if t.kind in ("IDENT", "STRING") and self.peek().text == "as" and self.peek().kind == "IDENT" \
+                and self.peek(2).kind == "IDENT" and self.peek(3).kind in (":", "("):
+            # `Selection as captured: m`, an item under a key of its own
+            self.advance()
+            self.advance()
+            alias = self.advance()
+            if named_only:
+                self.fail("'as' aliases an item in an item node call or an input in a graph header", alias)
+            options = self.args(named_only=True) if self.accept("(") else []
+            arg = self.item_after_options(t, options)
+            arg.alias = alias.text
+            return arg
+        if t.kind in ("IDENT", "STRING") and self.peek().kind == ":":
+            self.advance()
+            self.advance()
+            return self.item(t, [])
+        if not named_only and self.at_item_options():
+            # `Smooth(description: "…"): a`, an item and its options
+            self.advance()
+            self.advance()
+            return self.item_after_options(t, self.args(named_only=True))
+        if named_only:
+            self.fail("named field expected (name: value)")
+        if not positional:
+            self.fail("positional argument after named argument")
+        return ast.Arg(None, self.expr(), t.line, t.col)
+
+    def item_after_options(self, t, options):
+        """After an item's options: `:` and its value. Leaves the taller of the two."""
+        height = self.height
+        self.expect(":")
+        arg = self.item(t, options)
+        self.height = max(height, self.height)
+        return arg
 
     def settings(self):
         """`[ADD, use_clamp: true]` after a call's name, `[` the current token: its settings, up to
