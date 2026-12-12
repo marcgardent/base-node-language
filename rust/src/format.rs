@@ -50,8 +50,6 @@ pub(crate) struct Printer {
 /// The lines printed so far: origin in the source, text (None for the end of a .bny block), and
 /// whether the line may follow a kept blank line.
 type Printed = Vec<(usize, Option<String>, bool)>;
-/// Ends a block: (printed, ends, origin, pad, empty).
-type Close<'a> = dyn Fn(&mut Printed, &mut HashMap<usize, String>, usize, &str, bool) + 'a;
 /// The lines of one item of a list: (item, pad, tail).
 type Item<'a, T> = dyn Fn(&T, &str, &str) -> Vec<(usize, String)> + 'a;
 
@@ -70,271 +68,298 @@ pub fn format_source_with(
     to: Syntax,
 ) -> Result<String, BnError> {
     let file = parse_with(source, filename, syntax)?;
-    let p = Printer::new(to);
-    let rows: Vec<&str> = source.split('\n').collect();
+    Layout::new(source, filename, syntax, to)?.text(&file, filename)
+}
 
-    let comments: Vec<Token> = tokenize_with(source, filename, false, syntax)?
-        .into_iter()
-        .filter(|t| t.kind == TokenKind::Comment)
-        .map(|c| respell(c, syntax, to))
-        .collect();
+/// The printed lines of a file, then its comments put back where they were
+/// (python/base_node/format.py, the same).
+struct Layout<'a> {
+    rows: Vec<&'a str>,
+    printer: Printer,
+    comments: Vec<Token>,
+    /// The lines of the comments with nothing but blanks before them.
+    alone: HashSet<usize>,
+    /// (origin, text, starts): the source line the code comes from, the line, and whether it may
+    /// follow a kept blank line. The end of a .bny block is no line: its text is None, and `ends`
+    /// keeps the indent of the block it closes.
+    printed: Printed,
+    ends: HashMap<usize, String>,
+    /// Index into `printed` -> a blank line before it, in place of the source's.
+    gap: HashMap<usize, bool>,
+    /// The lines of the comments printed with their use.
+    moved: HashSet<usize>,
+    /// Use line -> index of the last printed line of that use.
+    last_printed: HashMap<usize, usize>,
+}
 
-    let mut alone = HashSet::new();
-    for c in &comments {
-        if c.line <= rows.len() {
-            let row = rows[c.line - 1];
-            let prefix: String = row.chars().take(c.col - 1).collect();
-            if prefix.trim().is_empty() {
-                alone.insert(c.line);
-            }
+/// The comments on lines of their own, (line, text), and those after code, by the index of the
+/// printed line they end.
+type Placed = (Vec<(usize, String)>, HashMap<usize, Vec<String>>);
+
+impl<'a> Layout<'a> {
+    fn new(source: &'a str, filename: &str, syntax: Syntax, to: Syntax) -> Result<Self, BnError> {
+        let rows: Vec<&str> = source.split('\n').collect();
+        let printer = Printer::new(to);
+        let comments: Vec<Token> = tokenize_with(source, filename, false, syntax)?
+            .into_iter()
+            .filter(|t| t.kind == TokenKind::Comment)
+            .map(|c| respell(c, syntax, to))
+            .collect();
+        let alone = comments
+            .iter()
+            .filter(|c| {
+                c.line <= rows.len()
+                    && rows[c.line - 1]
+                        .chars()
+                        .take(c.col - 1)
+                        .all(char::is_whitespace)
+            })
+            .map(|c| c.line)
+            .collect();
+        Ok(Layout {
+            rows,
+            printer,
+            comments,
+            alone,
+            printed: Vec::new(),
+            ends: HashMap::new(),
+            gap: HashMap::new(),
+            moved: HashSet::new(),
+            last_printed: HashMap::new(),
+        })
+    }
+
+    fn text(mut self, file: &File, filename: &str) -> Result<String, BnError> {
+        self.uses(file);
+        self.declarations(file);
+        self.printer.written(filename)?;
+        let (own, trailing) = self.place_comments(file);
+        Ok(self.emit(&own, &trailing))
+    }
+
+    /// Lines of one piece of code: only its first may follow a kept blank line.
+    fn add(&mut self, lines: Vec<(usize, String)>) {
+        self.printed.extend(
+            lines
+                .into_iter()
+                .enumerate()
+                .map(|(k, (o, t))| (o, Some(t), k == 0)),
+        );
+    }
+
+    fn close(&mut self, origin: usize, pad: &str, empty: bool) {
+        let step = self.printer.indent;
+        if !self.printer.bny {
+            self.printed.push((origin, Some(format!("{pad}}}")), false));
+        } else if empty {
+            // An empty frame holding comments: `pass` after them
+            self.printed
+                .push((origin, Some(format!("{pad}{step}pass")), false));
+        } else {
+            self.ends.insert(self.printed.len(), format!("{pad}{step}"));
+            self.printed.push((origin, None, false));
         }
     }
 
-    // (origin, text, starts): `starts` marks a line that may follow a kept blank line. The end of
-    // a .bny block is no line: its text is None, and `ends` keeps the indent of the block it closes
-    let mut printed: Vec<(usize, Option<String>, bool)> = Vec::new();
-    let mut ends: HashMap<usize, String> = HashMap::new();
-
-    let close = |printed: &mut Printed,
-                 ends: &mut HashMap<usize, String>,
-                 origin: usize,
-                 pad: &str,
-                 empty: bool| {
-        if !p.bny {
-            printed.push((origin, Some(format!("{pad}}}")), false));
-        } else if empty {
-            // An empty frame holding comments: `pass` after them
-            printed.push((origin, Some(format!("{pad}{}pass", p.indent)), false));
-        } else {
-            ends.insert(printed.len(), format!("{pad}{}", p.indent));
-            printed.push((origin, None, false));
-        }
-    };
-
-    fn walk(
-        p: &Printer,
-        statements: &[Stmt],
-        pad: &str,
-        alone: &HashSet<usize>,
-        printed: &mut Printed,
-        ends: &mut HashMap<usize, String>,
-        close: &Close<'_>,
-    ) {
-        let inner_pad = format!("{}{}", pad, p.indent);
+    fn statements(&mut self, statements: &[Stmt], pad: &str) {
+        let inner_pad = format!("{pad}{}", self.printer.indent);
         for s in statements {
             match s {
                 Stmt::Frame(f)
-                    if !f.body.is_empty() || alone.iter().any(|&n| f.line < n && n < f.end) =>
+                    if !f.body.is_empty()
+                        || self.alone.iter().any(|&n| f.line < n && n < f.end) =>
                 {
                     // An empty frame holding comments keeps its braces apart, around them
-                    printed.push((f.line, Some(format!("{}{}", pad, p.frame_head(f))), true));
-                    walk(p, &f.body, &inner_pad, alone, printed, ends, close);
-                    close(printed, ends, f.end, pad, f.body.is_empty());
+                    let head = format!("{pad}{}", self.printer.frame_head(f));
+                    self.printed.push((f.line, Some(head), true));
+                    self.statements(&f.body, &inner_pad);
+                    self.close(f.end, pad, f.body.is_empty());
                 }
                 Stmt::Assign(a) if a.value.body().is_some() => {
-                    for (k, (o, t)) in p
-                        .body_head(&a.name, &a.value, pad, a.line)
-                        .into_iter()
-                        .enumerate()
-                    {
-                        printed.push((o, Some(t), k == 0));
-                    }
-                    let (inner_body, end) = a.value.body().expect("a body");
-                    walk(p, inner_body, &inner_pad, alone, printed, ends, close);
-                    close(printed, ends, end, pad, false);
+                    let head = self.printer.body_head(&a.name, &a.value, pad, a.line);
+                    self.add(head);
+                    let (body, end) = a.value.body().expect("a body");
+                    self.statements(body, &inner_pad);
+                    self.close(end, pad, false);
                 }
                 _ => {
-                    for (k, (o, t)) in p.format_statement(s, pad).into_iter().enumerate() {
-                        printed.push((o, Some(t), k == 0));
-                    }
+                    let lines = self.printer.format_statement(s, pad);
+                    self.add(lines);
                 }
             }
         }
     }
 
-    let blank_fn = |line: usize| -> bool {
-        1 <= line && line <= rows.len() && rows[line - 1].trim().is_empty()
-    };
-
-    // Sorted, each use keeps its own line, and so its trailing comment. The comments on their own
-    // lines between two uses go with the use under them; the ones above the first use stay at the
-    // head of the file. The blank lines between uses stay where they were: the n-th use printed
-    // follows a blank line when the n-th use of the source did, but comments brought up first
-    // keep a blank line from the head comments of the file.
-    let mut gap: HashMap<usize, bool> = HashMap::new();
-    let mut moved: HashSet<usize> = HashSet::new();
-    let mut last_printed: HashMap<usize, usize> = HashMap::new();
-    let mut in_order: Vec<&Use> = file.uses.iter().collect();
-    in_order.sort_by_key(|u| u.line);
-    let mut above: HashMap<usize, Vec<(usize, String)>> = HashMap::new();
-    for (i, u) in in_order.iter().enumerate() {
-        let group: Vec<(usize, String)> = match i.checked_sub(1) {
-            Some(prev) => comments
+    /// Sorted, each use keeps its own line, and so its trailing comment. The comments on their own
+    /// lines between two uses go with the use under them; the ones above the first use stay at the
+    /// head of the file. The n-th use printed follows a blank line when the n-th use of the source
+    /// did, but comments brought up first keep a blank line from the head comments.
+    fn uses(&mut self, file: &File) {
+        let mut in_order: Vec<&Use> = file.uses.iter().collect();
+        in_order.sort_by_key(|u| u.line);
+        let mut above: HashMap<usize, Vec<(usize, String)>> =
+            in_order.iter().map(|u| (u.line, Vec::new())).collect();
+        for pair in in_order.windows(2) {
+            let (prev, u) = (pair[0].line, pair[1].line);
+            let group: Vec<(usize, String)> = self
+                .comments
                 .iter()
-                .filter(|c| {
-                    alone.contains(&c.line) && in_order[prev].line < c.line && c.line < u.line
-                })
+                .filter(|c| self.alone.contains(&c.line) && prev < c.line && c.line < u)
                 .map(|c| (c.line, c.text.trim_end().to_string()))
-                .collect(),
-            None => Vec::new(),
-        };
-        moved.extend(group.iter().map(|(l, _)| *l));
-        above.insert(u.line, group);
-    }
-    for (n, u) in sorted_uses(&file.uses).iter().enumerate() {
-        let source_nth = in_order[n];
-        let first_line = above[&source_nth.line]
-            .first()
-            .map_or(source_nth.line, |(l, _)| *l);
-        let group = &above[&u.line];
-        gap.insert(
-            printed.len(),
-            (n == 0 && !group.is_empty()) || blank_fn(first_line - 1),
-        );
-        for (l, t) in group {
-            printed.push((*l, Some(t.clone()), true));
+                .collect();
+            self.moved.extend(group.iter().map(|(l, _)| *l));
+            above.insert(u, group);
         }
-        for (k, (o, t)) in p.format_use(u).into_iter().enumerate() {
-            printed.push((o, Some(t), k == 0));
+        for (n, u) in sorted_uses(&file.uses).iter().enumerate() {
+            let source_nth = in_order[n].line;
+            let first_line = above[&source_nth].first().map_or(source_nth, |(l, _)| *l);
+            let group = &above[&u.line];
+            let gap = (n == 0 && !group.is_empty()) || blank(&self.rows, first_line - 1);
+            self.gap.insert(self.printed.len(), gap);
+            self.printed
+                .extend(group.iter().map(|(l, t)| (*l, Some(t.clone()), true)));
+            let lines = self.printer.format_use(u);
+            self.add(lines);
+            self.last_printed.insert(u.line, self.printed.len() - 1);
         }
-        last_printed.insert(u.line, printed.len() - 1);
-    }
-    if !file.uses.is_empty() {
-        let max_line = file.uses.iter().map(|u| u.line).max().unwrap_or(1);
-        printed.push((max_line, Some(String::new()), false));
+        if let Some(last) = file.uses.iter().map(|u| u.line).max() {
+            self.printed.push((last, Some(String::new()), false));
+        }
     }
 
-    // The graphs and the types, in source order: a blank line around each graph, and between two
-    // types where the source has one
-    let declarations = file.declarations();
-    let mut before: Option<&Declaration> = None;
-    for d in &declarations {
-        if let Some(b) = before {
-            if !(matches!(b, Declaration::Type(_)) && matches!(d, Declaration::Type(_))) {
-                printed.push((b.end(), Some(String::new()), false));
+    /// The graphs and the types, in source order: a blank line around each graph, and between two
+    /// types where the source has one.
+    fn declarations(&mut self, file: &File) {
+        let mut before: Option<&Declaration> = None;
+        for d in &file.declarations() {
+            if let Some(b) = before {
+                if !(matches!(b, Declaration::Type(_)) && matches!(d, Declaration::Type(_))) {
+                    self.printed.push((b.end(), Some(String::new()), false));
+                }
+            }
+            before = Some(d);
+            match d {
+                Declaration::Type(t) => {
+                    let lines = self.printer.format_type(t);
+                    self.add(lines);
+                }
+                Declaration::Graph(g) => self.graph(g),
             }
         }
-        before = Some(d);
-        let g = match d {
-            Declaration::Type(t) => {
-                for (k, (o, t)) in p.format_type(t).into_iter().enumerate() {
-                    printed.push((o, Some(t), k == 0));
-                }
+    }
+
+    fn graph(&mut self, g: &Graph) {
+        let header = self.printer.format_header(g);
+        self.add(header);
+        let description = self.printer.description(g);
+        self.printed
+            .extend(description.into_iter().map(|(o, t)| (o, Some(t), true)));
+        let step = self.printer.indent;
+        self.statements(&g.body, step);
+        self.close(g.end, "", false);
+    }
+
+    fn place_comments(&self, file: &File) -> Placed {
+        let mut own = Vec::new();
+        let mut trailing: HashMap<usize, Vec<String>> = HashMap::new();
+        let uses_end = file
+            .declarations()
+            .first()
+            .map_or(self.rows.len() + 1, |d| d.line());
+        for c in &self.comments {
+            if self.moved.contains(&c.line) {
                 continue;
             }
-            Declaration::Graph(g) => g,
-        };
-        for (k, (o, t)) in p.format_header(g).into_iter().enumerate() {
-            printed.push((o, Some(t), k == 0));
-        }
-        for (o, t) in p.description(g) {
-            printed.push((o, Some(t), true));
-        }
-        walk(
-            &p,
-            &g.body,
-            p.indent,
-            &alone,
-            &mut printed,
-            &mut ends,
-            &close,
-        );
-        close(&mut printed, &mut ends, g.end, "", false);
-    }
-    p.written(filename)?;
-
-    let mut own = Vec::new();
-    let mut trailing: HashMap<usize, Vec<String>> = HashMap::new();
-    let code = |t: &Option<String>| t.as_ref().is_some_and(|t| !t.is_empty());
-
-    let uses_end = declarations.first().map_or(rows.len() + 1, |d| d.line());
-    for c in &comments {
-        let text = c.text.trim_end().to_string();
-        if moved.contains(&c.line) {
-            continue;
-        }
-        if !alone.contains(&c.line) {
-            // After code: at the end of the printed line that code went to
-            // (its own line first: sorted uses are printed out of order)
-            let on = printed
-                .iter()
-                .enumerate()
-                .filter(|(_, (o, t, _))| *o == c.line && code(t))
-                .map(|(k, _)| k)
-                .next_back();
-            let within = file
-                .uses
-                .iter()
-                .map(|u| u.line)
-                .filter(|&l| l <= c.line && c.line < uses_end)
-                .max();
-            let at = if let Some(k) = on {
-                k
-            } else if let Some(l) = within {
-                // On a later line of a use split over several: at the end of that use
-                last_printed[&l]
+            let text = c.text.trim_end().to_string();
+            if self.alone.contains(&c.line) {
+                own.push((c.line, text));
             } else {
-                printed
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, (o, t, _))| *o <= c.line && code(t))
-                    .map(|(k, _)| k)
-                    .next_back()
-                    .unwrap_or(0)
-            };
-            trailing.entry(at).or_default().push(text);
-        } else {
-            own.push((c.line, text));
+                let at = self.trailing_at(file, c.line, uses_end);
+                trailing.entry(at).or_default().push(text);
+            }
+        }
+        (own, trailing)
+    }
+
+    /// The printed line a comment after code goes to the end of: that of its code (its own line
+    /// first: sorted uses are printed out of order), the end of a use split over several lines, or
+    /// the last line printed before it.
+    fn trailing_at(&self, file: &File, line: usize, uses_end: usize) -> usize {
+        if let Some(k) = self.last_code(|o| o == line) {
+            return k;
+        }
+        let within = file
+            .uses
+            .iter()
+            .map(|u| u.line)
+            .filter(|&l| l <= line && line < uses_end)
+            .max();
+        match within {
+            Some(l) => self.last_printed[&l],
+            None => self.last_code(|o| o <= line).unwrap_or(0),
         }
     }
 
-    let mut out: Vec<String> = Vec::new();
-    let opener = if p.bny { ':' } else { '{' };
+    /// The index of the last printed line of code whose origin `keep` takes.
+    fn last_code(&self, keep: impl Fn(usize) -> bool) -> Option<usize> {
+        self.printed
+            .iter()
+            .rposition(|(o, t, _)| keep(*o) && t.as_ref().is_some_and(|t| !t.is_empty()))
+    }
 
-    let mut emit = |origin: usize, text: String, starts: bool, after_blank: Option<bool>| {
-        if starts
-            && !out.is_empty()
-            && !out.last().unwrap().is_empty()
-            && !out.last().unwrap().ends_with(opener)
-            && after_blank.unwrap_or_else(|| blank_fn(origin - 1))
-        {
-            out.push(String::new());
-        }
-        out.push(text);
-    };
-
-    let mut j = 0;
-    for (k, (origin, text, starts)) in printed.into_iter().enumerate() {
-        // A comment on its own line goes before the first line whose code came after it
-        while j < own.len() && own[j].0 < origin {
-            let (line, comment) = &own[j];
-            let pad = match &text {
-                Some(t) => indent(t, p.indent),
-                None => ends[&k].clone(),
-            };
-            emit(*line, format!("{}{}", pad, comment), true, None);
-            j += 1;
-        }
-        let Some(text) = text else { continue };
-        let line_text = if let Some(tr) = trailing.get(&k) {
-            let mut parts = vec![text];
-            parts.extend(tr.clone());
-            parts.join("  ")
-        } else {
-            text
+    /// The text: each comment on its own line before the first line whose code came after it.
+    fn emit(self, own: &[(usize, String)], trailing: &HashMap<usize, Vec<String>>) -> String {
+        let Layout {
+            rows,
+            printer,
+            printed,
+            ends,
+            gap,
+            ..
+        } = self;
+        let opener = if printer.bny { ':' } else { '{' };
+        let mut out: Vec<String> = Vec::new();
+        let mut line = |origin: usize, text: String, starts: bool, after_blank: Option<bool>| {
+            let after_code = out
+                .last()
+                .is_some_and(|l| !l.is_empty() && !l.ends_with(opener));
+            if starts && after_code && after_blank.unwrap_or_else(|| blank(&rows, origin - 1)) {
+                out.push(String::new());
+            }
+            out.push(text);
         };
-        emit(origin, line_text, starts, gap.get(&k).copied());
-    }
 
-    while j < own.len() {
-        let (line, comment) = &own[j];
-        emit(*line, comment.clone(), true, None);
-        j += 1;
-    }
+        let mut own = own.iter().peekable();
+        for (k, (origin, text, starts)) in printed.into_iter().enumerate() {
+            while let Some((at, comment)) = own.next_if(|(at, _)| *at < origin) {
+                let pad = match &text {
+                    Some(t) => indent(t, printer.indent),
+                    None => ends[&k].clone(),
+                };
+                line(*at, format!("{pad}{comment}"), true, None);
+            }
+            let Some(text) = text else { continue };
+            let text = match trailing.get(&k) {
+                Some(tr) => std::iter::once(text)
+                    .chain(tr.iter().cloned())
+                    .collect::<Vec<_>>()
+                    .join("  "),
+                None => text,
+            };
+            line(origin, text, starts, gap.get(&k).copied());
+        }
+        for (at, comment) in own {
+            line(*at, comment.clone(), true, None);
+        }
 
-    let mut result = out.join("\n");
-    result.push('\n');
-    Ok(result)
+        let mut result = out.join("\n");
+        result.push('\n');
+        result
+    }
+}
+
+fn blank(rows: &[&str], line: usize) -> bool {
+    1 <= line && line <= rows.len() && rows[line - 1].trim().is_empty()
 }
 
 fn indent(text: &str, step: &str) -> String {
