@@ -1,7 +1,7 @@
 //! A name the printer writes, the lexer reads back as that name, wherever a name is written: the
 //! test of python/tests/test_names.py, with the Rust core.
 //!
-//! The names are those of the texts of conformance/ and of the fixtures, those of
+//! The names are those of the texts of conformance/, those of
 //! conformance/name-cases.json (adversarial and random ones) and random ones of this test; a
 //! host library tries those of its destination the same way. Each
 //! is put where a name goes in a syntax tree, printed by the formatter, which decides bare or
@@ -106,7 +106,6 @@ fn names() -> &'static (Vec<String>, BTreeSet<String>) {
 fn collect() -> (Vec<String>, BTreeSet<String>) {
     let mut all = BTreeSet::new();
     corpus(&root().join("conformance"), &mut all);
-    corpus(&root().join("python/tests/fixtures"), &mut all);
     let settings: BTreeSet<String> = SETTINGS.iter().map(|s| (*s).to_owned()).collect();
     all.extend(settings.iter().cloned());
     all.extend(
