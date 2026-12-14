@@ -60,6 +60,12 @@ def test_conformance_manifest_matches_bn_files():
         assert re_formatted == formatted, f"{entry['file']}: canonical formatting is not idempotent"
 
 
+def test_conformance_manifest_lists_every_bn_file():
+    """A text added to conformance/ without an entry would be checked by nothing that reads the manifest."""
+    listed = sorted(entry["file"] for entry in load_manifest()["files"])
+    assert listed == sorted(p.name for p in CONFORMANCE_DIR.glob("*.bn"))
+
+
 def test_cli_on_conformance_corpus():
     """Verify CLI behavior on the conformance corpus."""
     manifest = load_manifest()

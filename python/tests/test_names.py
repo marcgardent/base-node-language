@@ -1,6 +1,6 @@
 """A name the printer writes, the lexer reads back as that name, wherever a name is written.
 
-The names are those of the texts of conformance/ and of the fixtures, adversarial ones and random
+The names are those of the texts of conformance/, adversarial ones and random
 ones; a host library tries those of its destination the same way. Each is printed where a name
 goes, the printer deciding bare or quoted, and read back: the name must be the same. A name the
 grammar takes no quote for (a binding, a `use`, an `as`) is written by its key, which must be
@@ -78,7 +78,7 @@ def walk(node, out):
 
 def corpus_names():
     out = set()
-    for path in sorted((ROOT / "conformance").glob("*.bn")) + sorted((ROOT / "python" / "tests" / "fixtures").glob("*.bn")):
+    for path in sorted((ROOT / "conformance").glob("*.bn")):
         walk(parse(path.read_text(encoding="utf-8"), str(path)), out)
     return out
 

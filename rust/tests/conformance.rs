@@ -1,5 +1,4 @@
-//! The texts every implementation reads the same: those of `conformance/` and the fixtures of the
-//! Python tests parse, and are in canonical form. What a destination accepts of them is checked
+//! The texts every implementation reads the same: those of `conformance/` parse as its manifest says. What a destination accepts of them is checked
 //! with its host library.
 
 use std::fs;
@@ -7,66 +6,115 @@ use std::path::Path;
 
 use base_node::{format_source, format_source_with, parse, Syntax};
 
+/// Every `.bn` of `conformance/` is in `manifest.json`, which says what it holds: its types, its
+/// graphs with their inputs and outputs, and whether it is already in canonical form
+/// (python/tests/test_conformance.py checks the same).
 #[test]
-fn test_compat_1_0_files() {
-    let compat_dir = Path::new("../conformance");
-    if !compat_dir.exists() {
-        return;
-    }
+fn the_manifest_says_what_each_text_holds() {
+    let dir = Path::new("../conformance");
+    let manifest: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir.join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(manifest["version"], "1.0");
+    let entries = manifest["files"].as_array().unwrap();
+    assert!(entries.len() >= 3);
 
-    for entry in fs::read_dir(compat_dir).unwrap() {
-        let entry = entry.unwrap();
-        let path = entry.path();
-        if path.extension().and_then(|s| s.to_str()) == Some("bn") {
-            let filename = path.file_name().unwrap().to_str().unwrap();
-            let src = fs::read_to_string(&path).unwrap();
-            let file = parse(&src, filename)
-                .unwrap_or_else(|e| panic!("Parse error on compat {}: {}", filename, e));
-            assert!(!file.graphs.is_empty());
+    let mut listed: Vec<&str> = entries
+        .iter()
+        .map(|e| e["file"].as_str().unwrap())
+        .collect();
+    listed.sort_unstable();
+    let mut on_disk: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.ends_with(".bn"))
+        .collect();
+    on_disk.sort_unstable();
+    assert_eq!(
+        listed, on_disk,
+        "manifest.json and the .bn files of conformance/ differ"
+    );
 
-            let formatted = format_source(&src, filename)
-                .unwrap_or_else(|e| panic!("Formatting error on compat {}: {}", filename, e));
+    for entry in entries {
+        let filename = entry["file"].as_str().unwrap();
+        let src = fs::read_to_string(dir.join(filename)).unwrap();
+        let file = parse(&src, filename)
+            .unwrap_or_else(|e| panic!("Parse error on conformance {filename}: {e}"));
 
-            if filename == "shapes.bn" {
-                // shapes.bn contains 1.0 variants (dot, cross, ·) that the formatter canonicalizes
-                let idempotent = format_source(&formatted, filename).unwrap();
-                assert_eq!(
-                    idempotent, formatted,
-                    "Formatting not idempotent on shapes.bn"
-                );
-            } else {
-                assert_eq!(
-                    formatted, src,
-                    "Formatting not character-identical on compat {}",
-                    filename
-                );
-            }
+        let types: Vec<&str> = file.types.iter().map(|t| t.name()).collect();
+        let expected_types: Vec<&str> = entry["types"]
+            .as_array()
+            .map(|t| t.iter().map(|n| n.as_str().unwrap()).collect())
+            .unwrap_or_default();
+        assert_eq!(types, expected_types, "{filename}: types");
+
+        let expected_graphs = entry["graphs"].as_array().unwrap();
+        assert_eq!(
+            file.graphs.len() as u64,
+            entry["graphs_count"].as_u64().unwrap(),
+            "{filename}: graphs_count"
+        );
+        assert_eq!(
+            file.graphs.len(),
+            expected_graphs.len(),
+            "{filename}: graphs"
+        );
+        for (g, expected) in file.graphs.iter().zip(expected_graphs) {
+            assert_eq!(
+                g.name,
+                expected["name"].as_str().unwrap(),
+                "{filename}: graph name"
+            );
+            assert_eq!(
+                g.kind,
+                expected["kind"].as_str().unwrap(),
+                "{filename}: {}",
+                g.name
+            );
+            let ports = |params: &[base_node::ast::Param]| -> Vec<(String, String)> {
+                params
+                    .iter()
+                    .map(|p| (p.name.clone(), p.type_name.clone()))
+                    .collect()
+            };
+            let expected_ports = |key: &str| -> Vec<(String, String)> {
+                expected[key]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|p| {
+                        (
+                            p["name"].as_str().unwrap().to_owned(),
+                            p["type"].as_str().unwrap().to_owned(),
+                        )
+                    })
+                    .collect()
+            };
+            assert_eq!(
+                ports(&g.params),
+                expected_ports("inputs"),
+                "{filename}: {} inputs",
+                g.name
+            );
+            assert_eq!(
+                ports(&g.outputs),
+                expected_ports("outputs"),
+                "{filename}: {} outputs",
+                g.name
+            );
         }
-    }
-}
 
-#[test]
-fn test_examples_and_fixtures() {
-    let fixtures_dir = Path::new("../python/tests/fixtures");
-    if fixtures_dir.exists() {
-        for entry in fs::read_dir(fixtures_dir).unwrap() {
-            let entry = entry.unwrap();
-            let path = entry.path();
-            if path.extension().and_then(|s| s.to_str()) == Some("bn") {
-                let filename = path.file_name().unwrap().to_str().unwrap();
-                let src = fs::read_to_string(&path).unwrap();
-                let file = parse(&src, filename)
-                    .unwrap_or_else(|e| panic!("Parse error on fixture {}: {}", filename, e));
-                assert!(!file.graphs.is_empty());
-
-                let formatted = format_source(&src, filename).unwrap();
-                assert_eq!(
-                    formatted, src,
-                    "Formatting not character-identical on fixture {}",
-                    filename
-                );
-            }
-        }
+        let formatted = format_source(&src, filename)
+            .unwrap_or_else(|e| panic!("Formatting error on conformance {filename}: {e}"));
+        assert_eq!(
+            formatted == src,
+            entry["canonically_formatted"].as_bool().unwrap(),
+            "{filename}: canonically_formatted"
+        );
+        assert_eq!(
+            format_source(&formatted, filename).unwrap(),
+            formatted,
+            "{filename}: canonical formatting is not idempotent"
+        );
     }
 }
 

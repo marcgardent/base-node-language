@@ -1,0 +1,178 @@
+{
+  "about": "The layout the printer gives a text (spec/reference.md, formatting): `text` is read, `formatted` is how it prints back, and printing that again changes nothing. Read by python/tests/test_printer.py and rust/tests/printer.rs.",
+  "cases": [
+    {
+      "name": "canonical_1",
+      "about": "Canonical text: printing what was parsed gives it back unchanged",
+      "text": "geometry graph wave(geometry: Geometry, t: Float) -> Geometry {\n  p = Position()\n  s = Math[ADD](Value: SeparateXYZ(vector: p).x, Value_001: t)\n  h = Math[MULTIPLY](Value: Math[SINE](value: s), Value_001: 0.2)\n  return SetPosition(geometry, offset: CombineXYZ(z: h))\n}\n",
+      "formatted": "geometry graph wave(geometry: Geometry, t: Float) -> Geometry {\n  p = Position()\n  s = Math[ADD](Value: SeparateXYZ(vector: p).x, Value_001: t)\n  h = Math[MULTIPLY](Value: Math[SINE](value: s), Value_001: 0.2)\n  return SetPosition(geometry, offset: CombineXYZ(z: h))\n}\n"
+    },
+    {
+      "name": "canonical_2",
+      "about": "Canonical text: printing what was parsed gives it back unchanged",
+      "text": "geometry graph g(geometry: Geometry) -> Geometry {\n  return geometry\n    |> SubdivideMesh(level: 2)\n    |> SetShadeSmooth[FACE]()\n    |> SetMaterial(material: \"Rust\")\n}\n",
+      "formatted": "geometry graph g(geometry: Geometry) -> Geometry {\n  return geometry\n    |> SubdivideMesh(level: 2)\n    |> SetShadeSmooth[FACE]()\n    |> SetMaterial(material: \"Rust\")\n}\n"
+    },
+    {
+      "name": "canonical_3",
+      "about": "Canonical text: printing what was parsed gives it back unchanged",
+      "text": "geometry graph \"Smooth by Angle\"(mesh: Geometry, \"Fur Density\": Float) -> (Mesh: Geometry, n: Int) {\n  return (Mesh: mesh, n: 3)\n}\n\ngeometry graph main(geometry: Geometry) -> Geometry {\n  x = smooth_by_angle(geometry, fur_density: -0.5).Mesh\n  return SetMaterial(x, material: \"Rust\", \"Base Color\": (1.0, 0.5, 0.0, 1.0), enabled: true)\n}\n",
+      "formatted": "geometry graph \"Smooth by Angle\"(mesh: Geometry, \"Fur Density\": Float) -> (Mesh: Geometry, n: Int) {\n  return (Mesh: mesh, n: 3)\n}\n\ngeometry graph main(geometry: Geometry) -> Geometry {\n  x = smooth_by_angle(geometry, fur_density: -0.5).Mesh\n  return SetMaterial(x, material: \"Rust\", \"Base Color\": (1.0, 0.5, 0.0, 1.0), enabled: true)\n}\n"
+    },
+    {
+      "name": "canonical_4",
+      "about": "Canonical text: printing what was parsed gives it back unchanged",
+      "text": "geometry graph g(geometry: Geometry) -> Geometry {\n  return ()\n}\n",
+      "formatted": "geometry graph g(geometry: Geometry) -> Geometry {\n  return ()\n}\n"
+    },
+    {
+      "name": "canonical_5",
+      "about": "Canonical text: printing what was parsed gives it back unchanged",
+      "text": "geometry graph g(geometry: Geometry, t: Float) -> Geometry {\n  top = t + 1.0 >= t * 2.0\n  same = (t < 0.0) == (t > 1.0)\n  inside = t > 0.0 and not (t > 1.0 or t == 0.5) and (not same) == top\n  either = (t > 0.0 or same) and (top xor same)\n  flip = (top or same) xor inside\n  odd = top xor same xor inside\n  return SetPosition(geometry, selection: top != (t == 0.5), offset: (0.0, 0.0, -t))\n}\n",
+      "formatted": "geometry graph g(geometry: Geometry, t: Float) -> Geometry {\n  top = t + 1.0 >= t * 2.0\n  same = (t < 0.0) == (t > 1.0)\n  inside = t > 0.0 and not (t > 1.0 or t == 0.5) and (not same) == top\n  either = (t > 0.0 or same) and (top xor same)\n  flip = (top or same) xor inside\n  odd = top xor same xor inside\n  return SetPosition(geometry, selection: top != (t == 0.5), offset: (0.0, 0.0, -t))\n}\n"
+    },
+    {
+      "name": "canonical_6",
+      "about": "Canonical text: printing what was parsed gives it back unchanged",
+      "text": "geometry graph g(n: Vector, u: Vector) -> Float {\n  side = n × u\n  return (n ⋅ side) * 2.0 + (n × u) ⋅ (u + n) - n ⋅ u\n}\n",
+      "formatted": "geometry graph g(n: Vector, u: Vector) -> Float {\n  side = n × u\n  return (n ⋅ side) * 2.0 + (n × u) ⋅ (u + n) - n ⋅ u\n}\n"
+    },
+    {
+      "name": "canonical_7",
+      "about": "Canonical text: printing what was parsed gives it back unchanged",
+      "text": "shader graph rust(uv: Vector) -> Shader {\n  n = NoiseTexture(vector: uv, scale: 8)\n  return PrincipledBSDF(\n    base_color: ColorRamp(factor: n.fac),\n    roughness: n.fac * 0.5 + 0.4,\n    metallic: (n.fac - 0.1) * 2.0,\n    subsurface_weight: 0.25)\n}\n",
+      "formatted": "shader graph rust(uv: Vector) -> Shader {\n  n = NoiseTexture(vector: uv, scale: 8)\n  return PrincipledBSDF(\n    base_color: ColorRamp(factor: n.fac),\n    roughness: n.fac * 0.5 + 0.4,\n    metallic: (n.fac - 0.1) * 2.0,\n    subsurface_weight: 0.25)\n}\n"
+    },
+    {
+      "name": "messy_layout_is_normalized",
+      "about": "Spacing and braces on one line are laid out",
+      "text": "geometry graph g(geometry:Geometry)->Geometry{return geometry|>SetShadeSmooth()}",
+      "formatted": "geometry graph g(geometry: Geometry) -> Geometry {\n  return geometry\n    |> SetShadeSmooth()\n}\n"
+    },
+    {
+      "name": "long_signature_breaks_per_parameter",
+      "about": "A long signature takes one parameter per line",
+      "text": "geometry graph g(input_number_0: Float, input_number_1: Float, input_number_2: Float, input_number_3: Float, input_number_4: Float, input_number_5: Float) -> Float {\n  return input_number_0\n}",
+      "formatted": "geometry graph g(\n    input_number_0: Float,\n    input_number_1: Float,\n    input_number_2: Float,\n    input_number_3: Float,\n    input_number_4: Float,\n    input_number_5: Float\n) -> Float {\n  return input_number_0\n}\n"
+    },
+    {
+      "name": "words_print_as_signs",
+      "about": "dot and cross print as their signs",
+      "text": "geometry graph g(n: Vector, u: Vector) -> Float {\n  return n dot (u cross n)\n}",
+      "formatted": "geometry graph g(n: Vector, u: Vector) -> Float {\n  return n ⋅ (u × n)\n}\n"
+    },
+    {
+      "name": "xor_beside_or_takes_parentheses",
+      "about": "xor has the strength of or, read from the left: the parentheses say so",
+      "text": "geometry graph g(a: Bool, b: Bool) -> Bool {\n  return a or b xor a\n}",
+      "formatted": "geometry graph g(a: Bool, b: Bool) -> Bool {\n  return (a or b) xor a\n}\n"
+    },
+    {
+      "name": "one_step_goes_to_its_own_line",
+      "about": "A pipe's single step",
+      "text": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return geometry |> SetShadeSmooth()\n}\n",
+      "formatted": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return geometry\n    |> SetShadeSmooth()\n}\n"
+    },
+    {
+      "name": "every_step_goes_to_its_own_line",
+      "about": "Every step of a pipe, the first included",
+      "text": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  x = Cube(size: CombineXYZ(x: 2.0)) |> TransformGeometry(scale: (1.0, 1.0, 1.0))\n  return geometry |> SetPosition(offset: o) |> SetShadeSmooth()\n}\n",
+      "formatted": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  x = Cube(size: CombineXYZ(x: 2.0))\n    |> TransformGeometry(scale: (1.0, 1.0, 1.0))\n  return geometry\n    |> SetPosition(offset: o)\n    |> SetShadeSmooth()\n}\n"
+    },
+    {
+      "name": "long_step_takes_one_argument_per_line",
+      "text": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return geometry |> TransformGeometry(translation: CombineXYZ(x: 1.0, y: 1.0, z: 1.0), rotation: CombineXYZ(x: 1.0, y: 1.0, z: 1.0), scale: CombineXYZ(x: 1.0, y: 1.0, z: 1.0)) |> SetShadeSmooth()\n}\n",
+      "formatted": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return geometry\n    |> TransformGeometry(\n      translation: CombineXYZ(x: 1.0, y: 1.0, z: 1.0),\n      rotation: CombineXYZ(x: 1.0, y: 1.0, z: 1.0),\n      scale: CombineXYZ(x: 1.0, y: 1.0, z: 1.0))\n    |> SetShadeSmooth()\n}\n"
+    },
+    {
+      "name": "long_head_spreads_further_in",
+      "text": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return Join(input_0: CombineXYZ(x: 1.0, y: 2.0), input_1: CombineXYZ(x: 1.0, y: 2.0), input_2: CombineXYZ(x: 1.0, y: 2.0), input_3: CombineXYZ(x: 1.0, y: 2.0)) |> SetShadeSmooth()\n}\n",
+      "formatted": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return Join(\n      input_0: CombineXYZ(x: 1.0, y: 2.0),\n      input_1: CombineXYZ(x: 1.0, y: 2.0),\n      input_2: CombineXYZ(x: 1.0, y: 2.0),\n      input_3: CombineXYZ(x: 1.0, y: 2.0))\n    |> SetShadeSmooth()\n}\n"
+    },
+    {
+      "name": "what_fits_stays_on_its_line_1",
+      "about": "A pipe or call that fits stays on its line",
+      "text": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return SetPosition(geometry |> SubdivideMesh(level: 2), offset: o)\n}\n",
+      "formatted": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return SetPosition(geometry |> SubdivideMesh(level: 2), offset: o)\n}\n"
+    },
+    {
+      "name": "what_fits_stays_on_its_line_2",
+      "about": "A pipe or call that fits stays on its line",
+      "text": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  x = (geometry |> SubdivideMesh(level: 1)) + (geometry |> SetShadeSmooth())\n  return geometry\n}\n",
+      "formatted": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  x = (geometry |> SubdivideMesh(level: 1)) + (geometry |> SetShadeSmooth())\n  return geometry\n}\n"
+    },
+    {
+      "name": "what_fits_stays_on_its_line_3",
+      "about": "A pipe or call that fits stays on its line",
+      "text": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  x = (geometry |> SeparateGeometry(selection: true).selection).x\n  return geometry\n}\n",
+      "formatted": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  x = (geometry |> SeparateGeometry(selection: true).selection).x\n  return geometry\n}\n"
+    },
+    {
+      "name": "what_fits_stays_on_its_line_4",
+      "about": "A pipe or call that fits stays on its line",
+      "text": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return (a: geometry |> SetShadeSmooth(), b: geometry |> SubdivideMesh(level: 2))\n}\n",
+      "formatted": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return (a: geometry |> SetShadeSmooth(), b: geometry |> SubdivideMesh(level: 2))\n}\n"
+    },
+    {
+      "name": "what_fits_stays_on_its_line_5",
+      "about": "A pipe or call that fits stays on its line",
+      "text": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  x = CombineXYZ(x: 1.0, y: 1.0, z: 1.0) + (1.0, 2.0, 3.0) * 2.0\n  return geometry\n}\n",
+      "formatted": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  x = CombineXYZ(x: 1.0, y: 1.0, z: 1.0) + (1.0, 2.0, 3.0) * 2.0\n  return geometry\n}\n"
+    },
+    {
+      "name": "long_nested_pipe_one_step_per_line",
+      "text": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return JoinGeometry(geometry |> SetPosition(offset: CombineXYZ(x: 1.0, y: 2.0, z: 3.0)) |> SetPosition(offset: CombineXYZ(x: 1.0, y: 2.0, z: 3.0)), geometry)\n}\n",
+      "formatted": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return JoinGeometry(\n    geometry\n      |> SetPosition(offset: CombineXYZ(x: 1.0, y: 2.0, z: 3.0))\n      |> SetPosition(offset: CombineXYZ(x: 1.0, y: 2.0, z: 3.0)),\n    geometry)\n}\n"
+    },
+    {
+      "name": "long_pipe_in_parentheses_keeps_them",
+      "text": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  x = (geometry |> SetPosition(offset: CombineXYZ(x: 1.0, y: 2.0, z: 3.0))).geometry + (geometry |> SetPosition(offset: CombineXYZ(x: 1.0, y: 2.0, z: 3.0)) |> SetPosition(offset: CombineXYZ(x: 1.0, y: 2.0, z: 3.0)))\n  return x\n}\n",
+      "formatted": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  x = (geometry |> SetPosition(offset: CombineXYZ(x: 1.0, y: 2.0, z: 3.0))).geometry\n    + (geometry\n      |> SetPosition(offset: CombineXYZ(x: 1.0, y: 2.0, z: 3.0))\n      |> SetPosition(offset: CombineXYZ(x: 1.0, y: 2.0, z: 3.0)))\n  return x\n}\n"
+    },
+    {
+      "name": "long_tuple_one_item_per_line",
+      "text": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  x = Points(position: ((0.0, 0.5, 0.25), (1.0, 1.5, 1.25), (2.0, 2.5, 2.25), (3.0, 3.5, 3.25), (4.0, 4.5, 4.25), (5.0, 5.5, 5.25), (6.0, 6.5, 6.25), (7.0, 7.5, 7.25)))\n  return geometry\n}\n",
+      "formatted": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  x = Points(\n    position: (\n      (0.0, 0.5, 0.25),\n      (1.0, 1.5, 1.25),\n      (2.0, 2.5, 2.25),\n      (3.0, 3.5, 3.25),\n      (4.0, 4.5, 4.25),\n      (5.0, 5.5, 5.25),\n      (6.0, 6.5, 6.25),\n      (7.0, 7.5, 7.25)))\n  return geometry\n}\n"
+    },
+    {
+      "name": "long_record_one_field_per_line",
+      "text": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return (field_0: geometry, field_1: geometry, field_2: geometry, field_3: geometry, field_4: geometry, field_5: geometry)\n}\n",
+      "formatted": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return (\n    field_0: geometry,\n    field_1: geometry,\n    field_2: geometry,\n    field_3: geometry,\n    field_4: geometry,\n    field_5: geometry)\n}\n"
+    },
+    {
+      "name": "long_operator_chain_breaks_before_each_operator",
+      "text": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return Switch[GEOMETRY](switch: o.x > 0.0, true_: SetPosition(geometry, offset: o)) + Switch[GEOMETRY](switch: o.x > 0.0, true_: SetPosition(geometry, offset: o)) - geometry\n}\n",
+      "formatted": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return Switch[GEOMETRY](switch: o.x > 0.0, true_: SetPosition(geometry, offset: o))\n    + Switch[GEOMETRY](switch: o.x > 0.0, true_: SetPosition(geometry, offset: o))\n    - geometry\n}\n"
+    },
+    {
+      "name": "first_operand_too_long_spreads_further_in",
+      "text": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return SetPosition(geometry, offset: CombineXYZ(x: o.x, y: o.y, z: o.z), selection: o.x > 0.0) * SetPosition(geometry, offset: CombineXYZ(x: o.x, y: o.y, z: o.z), selection: o.x > 0.0)\n}\n",
+      "formatted": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return SetPosition(geometry, offset: CombineXYZ(x: o.x, y: o.y, z: o.z), selection: o.x > 0.0)\n    * SetPosition(geometry, offset: CombineXYZ(x: o.x, y: o.y, z: o.z), selection: o.x > 0.0)\n}\n"
+    },
+    {
+      "name": "long_tuple_then_operator",
+      "text": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return (SetPosition(geometry, offset: CombineXYZ(x: o.x, y: o.y, z: o.z), selection: o.x > 0.0), SetPosition(geometry, offset: CombineXYZ(x: o.x, y: o.y, z: o.z), selection: o.x > 0.0)).x + o\n}\n",
+      "formatted": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return (\n      SetPosition(geometry, offset: CombineXYZ(x: o.x, y: o.y, z: o.z), selection: o.x > 0.0),\n      SetPosition(geometry, offset: CombineXYZ(x: o.x, y: o.y, z: o.z), selection: o.x > 0.0)).x\n    + o\n}\n"
+    },
+    {
+      "name": "call_through_chosen_output_spreads",
+      "text": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return SeparateGeometry(geometry, input_0: CombineXYZ(x: 1.0), input_1: CombineXYZ(x: 1.0), input_2: CombineXYZ(x: 1.0), input_3: CombineXYZ(x: 1.0)).selection\n}\n",
+      "formatted": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return SeparateGeometry(\n    geometry,\n    input_0: CombineXYZ(x: 1.0),\n    input_1: CombineXYZ(x: 1.0),\n    input_2: CombineXYZ(x: 1.0),\n    input_3: CombineXYZ(x: 1.0)).selection\n}\n"
+    },
+    {
+      "name": "long_param_spreads_its_options",
+      "text": "geometry graph g(geometry: Geometry, o: Vector(subtype: TRANSLATION, description: \"How far each point moves, along each axis of the object\") = (1.0, 1.0, 1.0)) -> Geometry {\n  return geometry\n}\n",
+      "formatted": "geometry graph g(\n    geometry: Geometry,\n    o: Vector(\n      subtype: TRANSLATION,\n      description: \"How far each point moves, along each axis of the object\") = (1.0, 1.0, 1.0)\n) -> Geometry {\n  return geometry\n}\n"
+    },
+    {
+      "name": "no_line_wider_than_the_limit_but_one_long_token",
+      "text": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return SetPosition(SetPosition(SetPosition(SetPosition(SetPosition(SetPosition(SetPosition(SetPosition(SetPosition(SetPosition(SetPosition(SetPosition(geometry, offset: CombineXYZ(x: 0.0, y: o.y * 0.5, z: o.z - 0.25)), offset: CombineXYZ(x: 1.0, y: o.y * 1.5, z: o.z - 1.25)), offset: CombineXYZ(x: 2.0, y: o.y * 2.5, z: o.z - 2.25)), offset: CombineXYZ(x: 3.0, y: o.y * 3.5, z: o.z - 3.25)), offset: CombineXYZ(x: 4.0, y: o.y * 4.5, z: o.z - 4.25)), offset: CombineXYZ(x: 5.0, y: o.y * 5.5, z: o.z - 5.25)), offset: CombineXYZ(x: 6.0, y: o.y * 6.5, z: o.z - 6.25)), offset: CombineXYZ(x: 7.0, y: o.y * 7.5, z: o.z - 7.25)), offset: CombineXYZ(x: 8.0, y: o.y * 8.5, z: o.z - 8.25)), offset: CombineXYZ(x: 9.0, y: o.y * 9.5, z: o.z - 9.25)), offset: CombineXYZ(x: 10.0, y: o.y * 10.5, z: o.z - 10.25)), offset: CombineXYZ(x: 11.0, y: o.y * 11.5, z: o.z - 11.25)) + SetPosition(SetPosition(SetPosition(SetPosition(SetPosition(SetPosition(SetPosition(SetPosition(SetPosition(SetPosition(SetPosition(SetPosition(geometry, offset: CombineXYZ(x: 0.0, y: o.y * 0.5, z: o.z - 0.25)), offset: CombineXYZ(x: 1.0, y: o.y * 1.5, z: o.z - 1.25)), offset: CombineXYZ(x: 2.0, y: o.y * 2.5, z: o.z - 2.25)), offset: CombineXYZ(x: 3.0, y: o.y * 3.5, z: o.z - 3.25)), offset: CombineXYZ(x: 4.0, y: o.y * 4.5, z: o.z - 4.25)), offset: CombineXYZ(x: 5.0, y: o.y * 5.5, z: o.z - 5.25)), offset: CombineXYZ(x: 6.0, y: o.y * 6.5, z: o.z - 6.25)), offset: CombineXYZ(x: 7.0, y: o.y * 7.5, z: o.z - 7.25)), offset: CombineXYZ(x: 8.0, y: o.y * 8.5, z: o.z - 8.25)), offset: CombineXYZ(x: 9.0, y: o.y * 9.5, z: o.z - 9.25)), offset: CombineXYZ(x: 10.0, y: o.y * 10.5, z: o.z - 10.25)), offset: CombineXYZ(x: 11.0, y: o.y * 11.5, z: o.z - 11.25))\n}\n",
+      "formatted": "geometry graph g(geometry: Geometry, o: Vector) -> Geometry {\n  return SetPosition(\n      SetPosition(\n        SetPosition(\n          SetPosition(\n            SetPosition(\n              SetPosition(\n                SetPosition(\n                  SetPosition(\n                    SetPosition(\n                      SetPosition(\n                        SetPosition(\n                          SetPosition(\n                            geometry,\n                            offset: CombineXYZ(x: 0.0, y: o.y * 0.5, z: o.z - 0.25)),\n                          offset: CombineXYZ(x: 1.0, y: o.y * 1.5, z: o.z - 1.25)),\n                        offset: CombineXYZ(x: 2.0, y: o.y * 2.5, z: o.z - 2.25)),\n                      offset: CombineXYZ(x: 3.0, y: o.y * 3.5, z: o.z - 3.25)),\n                    offset: CombineXYZ(x: 4.0, y: o.y * 4.5, z: o.z - 4.25)),\n                  offset: CombineXYZ(x: 5.0, y: o.y * 5.5, z: o.z - 5.25)),\n                offset: CombineXYZ(x: 6.0, y: o.y * 6.5, z: o.z - 6.25)),\n              offset: CombineXYZ(x: 7.0, y: o.y * 7.5, z: o.z - 7.25)),\n            offset: CombineXYZ(x: 8.0, y: o.y * 8.5, z: o.z - 8.25)),\n          offset: CombineXYZ(x: 9.0, y: o.y * 9.5, z: o.z - 9.25)),\n        offset: CombineXYZ(x: 10.0, y: o.y * 10.5, z: o.z - 10.25)),\n      offset: CombineXYZ(x: 11.0, y: o.y * 11.5, z: o.z - 11.25))\n    + SetPosition(\n      SetPosition(\n        SetPosition(\n          SetPosition(\n            SetPosition(\n              SetPosition(\n                SetPosition(\n                  SetPosition(\n                    SetPosition(\n                      SetPosition(\n                        SetPosition(\n                          SetPosition(\n                            geometry,\n                            offset: CombineXYZ(x: 0.0, y: o.y * 0.5, z: o.z - 0.25)),\n                          offset: CombineXYZ(x: 1.0, y: o.y * 1.5, z: o.z - 1.25)),\n                        offset: CombineXYZ(x: 2.0, y: o.y * 2.5, z: o.z - 2.25)),\n                      offset: CombineXYZ(x: 3.0, y: o.y * 3.5, z: o.z - 3.25)),\n                    offset: CombineXYZ(x: 4.0, y: o.y * 4.5, z: o.z - 4.25)),\n                  offset: CombineXYZ(x: 5.0, y: o.y * 5.5, z: o.z - 5.25)),\n                offset: CombineXYZ(x: 6.0, y: o.y * 6.5, z: o.z - 6.25)),\n              offset: CombineXYZ(x: 7.0, y: o.y * 7.5, z: o.z - 7.25)),\n            offset: CombineXYZ(x: 8.0, y: o.y * 8.5, z: o.z - 8.25)),\n          offset: CombineXYZ(x: 9.0, y: o.y * 9.5, z: o.z - 9.25)),\n        offset: CombineXYZ(x: 10.0, y: o.y * 10.5, z: o.z - 10.25)),\n      offset: CombineXYZ(x: 11.0, y: o.y * 11.5, z: o.z - 11.25))\n}\n"
+    },
+    {
+      "name": "format_keeps_comments_by_their_code",
+      "text": "geometry graph g(geometry: Geometry) -> Geometry {\n  return geometry |> SubdivideMesh(level: 2)  // finer\n    // then shade\n    |> SetShadeSmooth()  // smooth\n}\n",
+      "formatted": "geometry graph g(geometry: Geometry) -> Geometry {\n  return geometry\n    |> SubdivideMesh(level: 2)  // finer\n    // then shade\n    |> SetShadeSmooth()  // smooth\n}\n"
+    }
+  ]
+}

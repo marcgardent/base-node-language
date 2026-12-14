@@ -110,7 +110,7 @@ def test_quote_cannot_be_left():
 
 
 def corpus():
-    paths = sorted((ROOT / "conformance").glob("*.bn")) + sorted((ROOT / "python" / "tests" / "fixtures").glob("*.bn"))
+    paths = sorted((ROOT / "conformance").glob("*.bn"))
     return [p.read_text(encoding="utf-8") for p in paths]
 
 
@@ -132,8 +132,8 @@ def mutated(source, rng):
 
 def test_text_cut_anywhere_only_raises_bn_errors():
     # A look ahead must not read past the end of file: `x = graph() ->` and nothing after
-    for name in ("conformance/all_features.bn", "conformance/tick.bn", "python/tests/fixtures/zones.bn",
-                 "python/tests/fixtures/bundles.bn"):
+    for name in ("conformance/all_features.bn", "conformance/tick.bn", "conformance/zones.bn",
+                 "conformance/bundles.bn"):
         source = (ROOT / name).read_text(encoding="utf-8")
         for end in range(len(source)):
             try:

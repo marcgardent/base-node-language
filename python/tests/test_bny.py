@@ -12,7 +12,6 @@ from base_node_cli.cli import main as cli_main
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFORMANCE = ROOT / "conformance"
-FIXTURES = Path(__file__).resolve().parent / "fixtures"
 CASES = json.loads((CONFORMANCE / "bny-cases.json").read_text(encoding="utf-8"))["cases"]
 TWINS = sorted(CONFORMANCE.glob("*.bny"))
 
@@ -54,8 +53,8 @@ def test_conformance_twins(twin):
     assert shape(parse(bny, twin.name, "bny")) == shape(parse(bn, twin.name))
 
 
-@pytest.mark.parametrize("path", sorted(FIXTURES.glob("*.bn")), ids=lambda p: p.name)
-def test_fixtures_go_there_and_back(path):
+@pytest.mark.parametrize("path", sorted(CONFORMANCE.glob("*.bn")), ids=lambda p: p.name)
+def test_corpus_goes_there_and_back(path):
     bn = format_source(path.read_text(encoding="utf-8"), path.name)
     bny = format_source(bn, path.name, to="bny")
     assert format_source(bny, path.name, syntax="bny") == bny
