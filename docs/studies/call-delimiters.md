@@ -184,9 +184,24 @@ C only adds: every text of Edition 2026 reads to the same tree, and the new form
 3. **What moves for others.** `fmt --check` fails once on every text formatted before, until it is
    run again; the round-trip baselines of the non-regression tests of base-node-for-blender are
    written again. No text is refused.
-4. **2.0, later, if wanted.** The old separators may be deprecated in a 1.x (a warning, at least one
-   minor version) and taken out of a new edition. Nothing forces it: accepting both costs one branch
-   in the reader.
+4. **Deprecated in 1.x.** A comma between two settings or options, and `:` before a setting's or an
+   option's value, read as before but with a warning at its place, which gives the new spelling
+   (`'use_clamp: true' is deprecated: write use_clamp=true`). `base-node fmt` takes every warning
+   away. The versioning asks one minor version at least between the warning and the removal
+   ([versioning, 3](../../spec/versioning.md#3-lifecycle--stability-policy-pre-lts-vs-lts)).
+5. **Taken out in 2.0.** The old form is refused: a text that was read is refused, so it is a major
+   version and a new edition (`2028`). A 2.0 reader still reads a text marked `// @edition 2026` as
+   that edition promises, the old form included; an unmarked text is read as the latest edition, so
+   it must be in the new form.
+
+The plan, decided by the author on 2026-12-15:
+
+| Version | Reads | Prints | Old form |
+|---|---|---|---|
+| 1.2 (today) | old | old | — |
+| 1.3 | both | new | accepted |
+| 1.x after 1.3 | both | new | accepted, with a warning |
+| 2.0, Edition 2028 | new; old in a text marked `@edition 2026` | new | refused |
 
 ## What other languages do
 
@@ -227,7 +242,8 @@ can take the first family's spaces and `=` safely.
   and the options, every list of constants. It makes `=` mean one thing, a fixed value, as in a
   default, and `:` another, a socket fed.
 - C is a minor version: a 1.3 reads both and prints the new one, as the author asked. No edition,
-  no `@edition` to write in every file, no text refused.
+  no `@edition` to write in every file, no text refused. The old form then warns in 1.x and is
+  taken out in 2.0.
 - B moves 72,420 inputs into braces that mean "block" everywhere else in the language, collides
   with 422 frames with no title and with `match`, and needs a new edition and a change of the
   default edition rule. It buys a shape close to KDL and `.usda`, which are data formats, at the
@@ -290,7 +306,8 @@ r = foreach(FACE) { geometry, selection: s, item: f } -> { … }
 
 - Whether the options of a graph, an input, an output and a panel follow the settings (this study
   says yes: they are constants too) or stay as they are.
-- Whether the old separators are ever taken out (a new edition) or kept for good.
+- Whether the warning comes in 1.3 itself or in the minor version after it (this study says after:
+  one version to migrate in peace).
 - The host's own printer (Tree → Text of base-node-for-blender) prints through the core: it follows
   with no change of its own, but its text baselines are written again.
 
