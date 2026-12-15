@@ -265,6 +265,12 @@ delimiters, and keeps `()` for the others:
 | VHDL | `generic (WIDTH : natural); port (a : in …)` | `generic map (WIDTH => 8) port map (a => x)` | *generics*, then *ports*, each list named |
 | Zig | `fn f(comptime n: u32, x: f32)` | `f(3, x)` | one list, the constant marked `comptime` |
 | Pascal, Delphi | `procedure p(const s: string; var n: Integer)` | `p('a', n)` | one list, each parameter marked `const`, `var` or `out` |
+| Nim | `proc f(n: static int, x: float)`, or `proc f[N: static int](x: float)` | `f(3, x)`, `f[3](x)` | either marked `static` in the one list, or in `[]` |
+| Scala 3 | `inline def f(inline n: Int, x: Float)` | `f(3, x)` | one list, marked `inline` |
+| Swift 6.2 | `struct InlineArray<let count: Int, Element>` | `InlineArray<5, Int>` | value generics, `let` in `<>` |
+| Julia | `struct V{N, T} … end` | `NTuple{3, Float64}`, `V{3, Float32}(x)` | type parameters, values among them, in `{}`, then the values in `()` |
+| Chisel (Scala) | `class Adder(width: Int) extends Module { val io = IO(…) }` | `Module(new Adder(8))`, then `adder.io.a := x` | elaboration-time values in `()`, the wires connected apart |
+| GLSL | `layout(local_size_x = 8, constant_id = 0) const int N = 8;` | — | qualifiers `name = value` in `layout(…)` |
 
 Mojo is the closest: a language of Python's family that writes `f[constants](values)`, which is
 Base Node today (`Math[ADD](a, b)`). The hardware languages are the closest in meaning: a circuit is
@@ -273,6 +279,8 @@ are wired; they are Base Node's settings and inputs, and both languages keep the
 the constants first. Zig's `comptime` and Pascal's `const` mark a constant inside the one list
 instead: in a call, it would cost a word on each of the 8,489 calls with settings
 (`Math(const ADD, a, b)`), for what the brackets say today with two characters.
+Julia is the one language where `{}` holds constants, and it puts them before the values in `()`:
+`V{3, Float32}(x)`, the reverse of the note's order.
 
 **A body, or a list of properties, in `{}` after a call.** The other family, the one the author
 points at, writes the name, its fixed values in `()`, then braces:
