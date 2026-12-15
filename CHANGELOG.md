@@ -5,6 +5,22 @@ What changed for a user of the Base Node language and its core, by version. The 
 [Semantic Versioning](https://semver.org/) as [`spec/versioning.md`](spec/versioning.md) says.
 Versions below 1.0.0 are pre-releases: the text format can change between them.
 
+## [Unreleased]
+
+### Language
+
+- Added: `// @written host@version`, the tool that wrote a text and its version
+  ([reference, 1.1](spec/reference.md#11-file-head)): `// @written blender@4.5`. What the version
+  means is the host's: a host whose defaults change between versions gives a value the text leaves
+  out the default of the version that wrote it. Every text read before reads as before.
+
+### Core
+
+- Added: `Header.written`, a `Written` (`host`, `version`) in Python and in Rust; a `@written` that is
+  not `host@version` is an error at its column (`@written 'blender': the tool that wrote the text and
+  its version, written host@version …`). The host judges the version, through `read_head`'s `get`.
+- Added: `conformance/written-cases.json`, read by the Python and the Rust tests.
+
 ## [1.2.0] - 2026-12-11
 
 ### Language

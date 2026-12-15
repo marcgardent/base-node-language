@@ -8,7 +8,7 @@ __version__ = "1.2.0"
 
 from .errors import BnError, Diagnostic
 from .format import format_source
-from .header import EDITIONS, Header, header
+from .header import EDITIONS, Header, Written, header
 from .lexer import tokenize
 from .parser import MAX_HEIGHT, MAX_NESTING, MAX_SOURCE_BYTES, parse, too_deep
 from .printer import to_source
@@ -40,5 +40,6 @@ __all__ = [
     "syntax_of",
     "format_source",
     "Header",
+    "Written",
     "header",
 ]

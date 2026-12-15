@@ -53,11 +53,14 @@ The comment lines before the first `use` or graph may hold directives, `// @name
 | `@version` | The version of the file, as its author numbers it |
 | `@edition` | The edition of the language the file is written in ([versioning, 2](versioning.md#2-tier-1-language-edition-edition)) |
 | `@target` | The targets the file promises to fit, separated by commas; optional. A target is written `name`, `name@version`, or either with words after it, spaces apart: which targets there are, and what a version and a word mean, are the host's |
+| `@written` | The tool that wrote the text, and its version: `host@version`, an identifier, `@`, and a version without spaces (`blender@4.5`); optional. What the version means is the host's (below) |
 | `@title`, `@author`, `@license` | Free text (an SPDX identifier for the license), shown to whoever opens the file |
 
 A value written in quotes is a string ([2](#2-identifiers-and-keywords)), its escapes read as in any string, wherever a directive is read: a name, a title, a target. Free text that is not one string (`"a" and "b"`) is read as written.
 
-A directive written twice or without a value, a `@module` that is not an identifier, and a target the host refuses, with its reason, are errors at their line and column. So is an `@edition` the reader does not know (`@edition '2028': not an edition this reader knows (2026)`): the parser and the formatter refuse the text too, a later edition being another language to them.
+A text says where it promises to build with `@target`, and what wrote it with `@written`: a tool that writes texts (a host's Tree → Text) writes it, its own name and version. A host whose defaults change between versions gives a value the text leaves out the default of the version that wrote it, as a file saved by an older version of a tool keeps its meaning in a newer one; a text without `@written` means what the host that reads it says. The core reads the tool and the version (`Header.written`, a `Written` with `host` and `version`, in both); which versions there are, and how one is numbered, are the host's, and its errors.
+
+A directive written twice or without a value, a `@module` that is not an identifier, a `@written` that is not `host@version`, and a target the host refuses, with its reason, are errors at their line and column. So is an `@edition` the reader does not know (`@edition '2028': not an edition this reader knows (2026)`): the parser and the formatter refuse the text too, a later edition being another language to them.
 
 ## 2. Identifiers and Keywords
 

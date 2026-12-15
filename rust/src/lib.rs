@@ -18,7 +18,8 @@ pub use ast::File;
 pub use errors::{BnError, Diagnostic};
 pub use format::{format_file, format_file_in, format_source, format_source_with};
 pub use header::{
-    header, header_in, read_head, read_head_by, read_head_by_in, read_head_in, Header, EDITIONS,
+    header, header_in, read_head, read_head_by, read_head_by_in, read_head_in, Header, Written,
+    EDITIONS,
 };
 pub use identifiers::UNICODE_VERSION;
 pub use lexer::{tokenize, tokenize_with};

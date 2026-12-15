@@ -1,0 +1,115 @@
+{
+ "about": "`@written host@version` in the head of a text, as the Python and the Rust cores read it (spec/reference.md, 1.1): the tool and its version, or the errors, each `line:col message`. What a version means is the host's. Read by python/tests/test_written.py and rust/tests/header.rs.",
+ "cases": [
+  {
+   "syntax": "bn",
+   "head": "// @written blender@4.5\n",
+   "written": {
+    "host": "blender",
+    "version": "4.5"
+   },
+   "errors": []
+  },
+  {
+   "syntax": "bn",
+   "head": "// @written \"blender@4.5\"\n",
+   "written": {
+    "host": "blender",
+    "version": "4.5"
+   },
+   "errors": []
+  },
+  {
+   "syntax": "bn",
+   "head": "// @target blender\n// @written blade@0.105.0\n",
+   "written": {
+    "host": "blade",
+    "version": "0.105.0"
+   },
+   "errors": []
+  },
+  {
+   "syntax": "bn",
+   "head": "// @written tool@1.2.3-rc.1+build\n",
+   "written": {
+    "host": "tool",
+    "version": "1.2.3-rc.1+build"
+   },
+   "errors": []
+  },
+  {
+   "syntax": "bny",
+   "head": "# @written blender@5.3\n",
+   "written": {
+    "host": "blender",
+    "version": "5.3"
+   },
+   "errors": []
+  },
+  {
+   "syntax": "bn",
+   "head": "",
+   "written": null,
+   "errors": []
+  },
+  {
+   "syntax": "bn",
+   "head": "// @written blender\n",
+   "written": null,
+   "errors": [
+    "1:13 @written 'blender': the tool that wrote the text and its version, written host@version (an identifier, @, a version without spaces)"
+   ]
+  },
+  {
+   "syntax": "bn",
+   "head": "// @written blender@\n",
+   "written": null,
+   "errors": [
+    "1:13 @written 'blender@': the tool that wrote the text and its version, written host@version (an identifier, @, a version without spaces)"
+   ]
+  },
+  {
+   "syntax": "bn",
+   "head": "// @written @4.5\n",
+   "written": null,
+   "errors": [
+    "1:13 @written '@4.5': the tool that wrote the text and its version, written host@version (an identifier, @, a version without spaces)"
+   ]
+  },
+  {
+   "syntax": "bn",
+   "head": "// @written blender@4.5 lts\n",
+   "written": null,
+   "errors": [
+    "1:13 @written 'blender@4.5 lts': the tool that wrote the text and its version, written host@version (an identifier, @, a version without spaces)"
+   ]
+  },
+  {
+   "syntax": "bn",
+   "head": "// @written 2d@1\n",
+   "written": null,
+   "errors": [
+    "1:13 @written '2d@1': the tool that wrote the text and its version, written host@version (an identifier, @, a version without spaces)"
+   ]
+  },
+  {
+   "syntax": "bn",
+   "head": "// @written\n",
+   "written": null,
+   "errors": [
+    "1:12 @written needs a value"
+   ]
+  },
+  {
+   "syntax": "bn",
+   "head": "// @written blender@4.5\n// @written blender@5.3\n",
+   "written": {
+    "host": "blender",
+    "version": "4.5"
+   },
+   "errors": [
+    "2:13 @written is already set on line 1"
+   ]
+  }
+ ]
+}
