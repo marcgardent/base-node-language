@@ -61,6 +61,7 @@ are mostly booleans (`clamp`, `use_clamp`, `clamp_factor`, `invert`, `keep_last_
 | B, the note | `(…)`, spaces, `=` | `{…}` | `Math(ADD use_clamp=true) { Value: a, Value_001: b }` |
 | C, spaces in the brackets | `[…]`, spaces, `=` | `(…)`, commas, `:` | `Math[ADD use_clamp=true](Value: a, Value_001: b)` |
 | D, B with its braces always written | `(…)`, spaces, `=` | `{…}`, always, commas, `:` | `Math(ADD use_clamp=true) { Value: a, Value_001: b }` |
+| E, `const` after the inputs | after `const`, spaces, `=` | `(…)`, commas, `:` | `Math(Value: a, Value_001: b) const(ADD use_clamp=true)` |
 
 Two other spellings came up and are set aside at once:
 
@@ -365,6 +366,52 @@ before it does, or the rule takes 2.0.
 learn but the braces; the shape of C#'s initializer, of KDL, Nuke and `.usda`; `name: value` in
 braces, Rust's and JavaScript's spelling of a record, for the inputs.
 
+### Variant E: `const` after the parentheses
+
+*Added on 2026-12-15, the author's form: `Math() const CLAMP=True { }`.*
+
+The inputs stay in `()`, as today; the settings follow the parentheses, after the word `const`,
+written `name=value` apart by spaces; braces may follow.
+
+```bn
+y = Math(Value: a, Value_001: b) const ADD use_clamp=true
+```
+
+**The precedent is C++.** `int size() const { … }`: a word after the parameter list, then the body.
+The same place takes `noexcept`, `override` and `-> T` in C++, `throws` in Java, `where` clauses in
+C#, Rust and Swift, `WITH RECOMPILE` in a T-SQL procedure (`CREATE PROCEDURE p @x INT WITH
+RECOMPILE AS BEGIN … END`), `IMMUTABLE` and `LANGUAGE sql` in a PostgreSQL function, a semantic
+in HLSL (`float4 main(…) : SV_Target`). Two things hold for every one of them:
+
+1. **They are declarations, never calls.** At a call, no language writes anything after the
+   arguments: the compile-time values of a call go before its `()` in all the languages of the
+   [table above](#the-precedents) (`f<3>(x)`, `f::<3>(x)`, `f[3](x)`, `f!(3)(x)`, `#(8)`,
+   `V{3}(x)`), or in the same list with a word (`comptime`, `static`, `inline`).
+2. **Something closes them**: the body's `{` or a `;`.
+
+**Where Base Node needs it closed.** Measured on the same 1,082 files, of the 8,494 calls with
+settings only 2,901 (34 %) are the whole value of a statement; the others sit inside an expression:
+1,661 are an argument of another call, 1,529 have an output picked (`.x`), 912 are an operand, 744 a
+field of a `return (…)`, 715 a stage of a pipe. Without a closing token, a list of constants apart by
+spaces has no end:
+
+- `x = Math(a) const ADD` then, on the next line, `y = f(b)`: whitespace means nothing, so `y=f(b)`
+  reads as a second setting, a call of values (`Ramp(…)` is one).
+- `Separate(v) const XYZ .x`: the output of the call, or a setting `XYZ.x`.
+- `f(Math(a) const ADD, b)`: the comma ends the list here, but would not if settings took commas.
+
+So E needs a closer, three ways:
+
+| | Example | Closed by | Cost |
+|---|---|---|---|
+| E1, the end of the line | `y = Math(a, b) const ADD use_clamp=true` | a line break, made significant there | 66 % of the calls with settings, the nested ones, must be bound to a name first |
+| E2, parentheses | `y = Math(a, b) const(ADD use_clamp=true)`, `Separate(v) const(XYZ).x` | `)` | a word and a pair of parentheses where today has a pair of brackets |
+| E3, the braces, the author's literal form | `y = Math(a, b) const ADD use_clamp=true {}` | `{` | `{}` on every node with settings, nested ones too (`Separate(v) const XYZ {}.x`), and `{ … }` on the next line is a frame with no title today |
+
+E2 is the sound one. It only adds (a name right after a call is an error today), so it follows the
+1.x plan like C. Beside C (`Math[ADD use_clamp=true](a, b)`), it is the same list, its place moved
+from before the inputs to after them, and a word.
+
 ### And `const`
 
 `const` has no call to mark in Base Node: the brackets, or D's parentheses, already say which values
@@ -398,6 +445,10 @@ spelling chosen here.
   the call, for two kinds of value that read apart at a glance.
 - Either way, C's rule for the constants holds: `name=value`, apart by spaces, for the settings and
   for the options of a graph, an input, an output and a panel.
+- Variant E (`const` after the inputs, the author's last form) has C++'s `() const` as its
+  precedent, in a declaration. At a call, every language puts compile-time values before the `()`,
+  none after. Written `const(…)` (E2) it is sound and fits the 1.x plan; without a closer it has
+  no end inside an expression, where 66 % of the calls with settings are.
 - Variant B as first read (`f(x)` alone in the new form, no braces required) stays not recommended:
   `f(x)` would mean two things.
 
@@ -469,7 +520,8 @@ r = foreach(FACE) { geometry, selection: s, item: f } -> { … }
 
 ## Open points
 
-- C or D: the spelling of a call (see [Recommendation](#recommendation)).
+- C, D or E: the spelling of a call (see [Recommendation](#recommendation)); for E, how the list of
+  constants is closed (E1, E2, E3).
 - If D: whether a graph's declaration moves its inputs into braces too, and whether the empty frame
   with no title right after a value warns in 1.3 or keeps its meaning until 2.0.
 - A `const` input, for a graph of the text to declare settings of its own: a study of its own.
