@@ -190,3 +190,44 @@ fn text_directives_read_escapes() {
     let h = header(&format!("// @title \"Waves\n{GRAPH}"), "f.bn", &[]).unwrap();
     assert_eq!(h.title.as_deref(), Some("\"Waves"));
 }
+
+/// conformance/written-cases.json, read by the Python core too: the Written of `@written`, or the
+/// errors, each `line:col message`.
+#[test]
+fn the_tool_that_wrote_a_text_reads_as_the_cases_say() {
+    use base_node::header::read_head_in;
+    use base_node::Syntax;
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../conformance/written-cases.json"
+    );
+    let doc: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    for case in doc["cases"].as_array().unwrap() {
+        let head = case["head"].as_str().unwrap();
+        let (syntax, body) = match case["syntax"].as_str().unwrap() {
+            "bny" => (Syntax::Bny, ""),
+            _ => (Syntax::Bn, GRAPH),
+        };
+        let read = read_head_in(&format!("{head}\n{body}"), "t.bn", &[], &[], syntax);
+        let written = read
+            .header
+            .written
+            .as_ref()
+            .map(|w| serde_json::json!({"host": w.host, "version": w.version}))
+            .unwrap_or(serde_json::Value::Null);
+        assert_eq!(written, case["written"], "{head}");
+        let errors: Vec<String> = read
+            .diagnostics
+            .iter()
+            .map(|d| format!("{}:{} {}", d.line, d.col, d.message))
+            .collect();
+        let want: Vec<String> = case["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e.as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(errors, want, "{head}");
+    }
+}

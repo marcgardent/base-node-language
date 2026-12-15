@@ -9,7 +9,8 @@
 //!
 //! The head is the comment and blank lines before the first `use` or graph. `@module`,
 //! `@version` and `@edition` are those of the standard library, `@target` the targets the file
-//! promises to fit, which the host says. A directive this module does not know is left alone, for
+//! promises to fit, which the host says, `@written` the tool that wrote the text and its version
+//! (`// @written host@1.2`), whose meaning is the host's too. A directive this module does not know is left alone, for
 //! other tools to read; one it knows is checked. `@edition` is the language's: a text of an edition
 //! this reader does not know is refused, here and by the parser ([`edition_error`]). A host has directives of its own, saying what it
 //! may do with the file: [`read_head`] checks that each is written once, with a value, and gives
@@ -26,13 +27,21 @@ use crate::lexer::string_literal;
 use crate::syntax::Syntax;
 
 const TEXT: [&str; 5] = ["title", "author", "license", "version", "edition"];
-const KNOWN: [&str; 7] = [
-    "module", "target", "title", "author", "license", "version", "edition",
+const KNOWN: [&str; 8] = [
+    "module", "target", "written", "title", "author", "license", "version", "edition",
 ];
 
 /// The editions of the language this reader knows, the latest last: a text that names none is of
 /// the latest.
 pub const EDITIONS: [&str; 1] = ["2026"];
+
+/// `@written host@version`: the tool that wrote the text, by the name its host gives it, and its
+/// version, as that tool numbers it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Written {
+    pub host: String,
+    pub version: String,
+}
 
 /// The directives of a file. `lines` keeps the line of each directive written.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -41,6 +50,7 @@ pub struct Header {
     pub version: Option<String>,
     /// The targets promised, none when not written.
     pub target: Vec<String>,
+    pub written: Option<Written>,
     pub edition: Option<String>,
     pub title: Option<String>,
     pub author: Option<String>,
@@ -266,6 +276,9 @@ pub fn read_head_by_in(
     if let Some(d) = get("module") {
         h.module = module_name(&d, &mut errors);
     }
+    if let Some(d) = get("written") {
+        h.written = writer(&d, &mut errors);
+    }
     Head {
         header: h,
         diagnostics: errors.diagnostics,
@@ -354,6 +367,29 @@ fn module_name(d: &Directive, errors: &mut Errors) -> Option<String> {
         );
     }
     name
+}
+
+/// The [`Written`] of `@written host@version`, or none with an error when it is not so written: a
+/// host named by an identifier, `@`, and a version without spaces. What the version means is the
+/// host's.
+fn writer(d: &Directive, errors: &mut Errors) -> Option<Written> {
+    let text = unquoted(&d.value);
+    if let Some((host, version)) = text.split_once('@') {
+        if is_bare(host) && !version.is_empty() && !version.chars().any(char::is_whitespace) {
+            return Some(Written {
+                host: host.to_owned(),
+                version: version.to_owned(),
+            });
+        }
+    }
+    errors.add(
+        d.line,
+        d.col,
+        format!(
+            "@written '{text}': the tool that wrote the text and its version, written host@version (an identifier, @, a version without spaces)"
+        ),
+    );
+    None
 }
 
 /// The checked header of a .bn source. Fails on a malformed directive. `targets` are the names

@@ -7,7 +7,8 @@
 
 The head is the comment and blank lines before the first `use` or graph. `@module`,
 `@version` and `@edition` are those of the standard library, `@target` the targets the file
-promises to fit, which the host says. A directive this module does not know is left alone, for
+promises to fit, which the host says, `@written` the tool that wrote the text and its version
+(`// @written host@1.2`), whose meaning is the host's too. A directive this module does not know is left alone, for
 other tools to read; one it knows is checked. `@edition` is the language's: a text of an edition
 this reader does not know is refused, here and by the parser (`edition_error`). A host has directives of its own, saying what it
 may do with the file: `read_head` checks that each is written once, with a value, and gives them
@@ -24,7 +25,7 @@ from .lexer import string_literal
 from .names import is_bare
 
 TEXT = ("title", "author", "license", "version", "edition")
-KNOWN = {"module", "target", *TEXT}
+KNOWN = {"module", "target", "written", *TEXT}
 # The editions of the language this reader knows, the latest last: a text that names none is of the latest
 EDITIONS = ("2026",)
 
@@ -33,12 +34,21 @@ DIRECTIVE = re.compile(r"(?://|#)\s*@(?P<name>[A-Za-z_][A-Za-z0-9_-]*)(?P<space>
 COMMENT = {"bn": "//", "bny": "#"}
 
 
+@dataclass(frozen=True)
+class Written:
+    """`@written host@version`: the tool that wrote the text, by the name its host gives it, and its
+    version, as that tool numbers it."""
+    host: str
+    version: str
+
+
 @dataclass
 class Header:
     """The directives of a file. `lines` keeps the line of each directive written."""
     module: str | None = None
     version: str | None = None
     target: list = field(default_factory=list)  # the targets promised, none when not written
+    written: Written | None = None
     edition: str | None = None
     title: str | None = None
     author: str | None = None
@@ -127,6 +137,9 @@ def read_head(source, filename="<text>", targets=(), extra=(), syntax="bn"):
     value, line, col = get("module")
     if value is not None:
         h.module = module_name(value, line, col, error)
+    value, line, col = get("written")
+    if value is not None:
+        h.written = writer(value, line, col, error)
     return h, get, diags
 
 
@@ -174,6 +187,18 @@ def module_name(value, line, col, error):
                          "(letters, digits, _), its file being <name>.bn")
         return None
     return name
+
+
+def writer(value, line, col, error):
+    """The Written of `@written host@version`, or None with an error when it is not so written: a host
+    named by an identifier, `@`, and a version without spaces. What the version means is the host's."""
+    text = unquoted(value)
+    host, at, version = text.partition("@")
+    if is_bare(host) and at and version and not any(c.isspace() for c in version):
+        return Written(host, version)
+    error(line, col, f"@written '{text}': the tool that wrote the text and its version, "
+                     "written host@version (an identifier, @, a version without spaces)")
+    return None
 
 
 def header(source, filename="<text>", targets=(), syntax="bn"):
