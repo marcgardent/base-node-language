@@ -1,7 +1,8 @@
 # Study: constants in `()` and `{}`, tokens apart by a space
 
-**State:** open, 2026-12-15. A study: no code is changed. It ends with a recommendation, for the
-author to decide.
+**State:** open, 2026-12-15, revised the same day after the author's answer (C#, VB, `const`):
+see [Reconsidered](#reconsidered-c-vb-and-const) and variant D. A study: no code is changed. It ends
+with a recommendation, for the author to decide.
 
 ## The question
 
@@ -59,6 +60,7 @@ are mostly booleans (`clamp`, `use_clamp`, `clamp_factor`, `invert`, `keep_last_
 | A, today | `[…]`, commas, `:` | `(…)`, commas, `:` | `Math[ADD, use_clamp: true](Value: a, Value_001: b)` |
 | B, the note | `(…)`, spaces, `=` | `{…}` | `Math(ADD use_clamp=true) { Value: a, Value_001: b }` |
 | C, spaces in the brackets | `[…]`, spaces, `=` | `(…)`, commas, `:` | `Math[ADD use_clamp=true](Value: a, Value_001: b)` |
+| D, B with its braces always written | `(…)`, spaces, `=` | `{…}`, always, commas, `:` | `Math(ADD use_clamp=true) { Value: a, Value_001: b }` |
 
 Two other spellings came up and are set aside at once:
 
@@ -118,6 +120,10 @@ language models that write `.bn` write: `f(a, b)`.
    Both stay as they are.
 
 ### Migration
+
+*Revised: variant D, [below](#variant-d-the-notes-shape-the-braces-as-the-marker), lifts (1) and
+(2) by always writing the braces, and so follows the 1.x plan. What follows holds for B as first
+read, where `f(x)` alone may be the new form.*
 
 Because of (1) and (2), B is a new edition (`// @edition 2028`), not a minor version. A 1.x
 toolchain could still read both, one per file, by its `@edition`, and print 2028; but today a text
@@ -234,26 +240,164 @@ to forbid it where a block can follow. Base Node is of the second family: its in
 expressions, its braces are blocks. Its settings, which hold no expression, are of the first: they
 can take the first family's spaces and `=` safely.
 
+## Reconsidered: C#, VB and `const`
+
+*Added on 2026-12-15, after the author's answer to the first version of this study.*
+
+The author's answer: the note's syntax is in no language as such, but putting information at that
+place, between a name and its body, is common: a class in C#, a stored procedure in VB, and `const`
+in another language. This section takes those precedents one by one, then asks again whether the
+note's shape (variant B) can be made to work.
+
+### The precedents
+
+**Constants before the values, in a list of their own.** Every language that tells a value fixed
+when the program is built from a value given when it runs writes the fixed ones first, in their own
+delimiters, and keeps `()` for the others:
+
+| Language | Declared | Called | The constants are |
+|---|---|---|---|
+| Mojo | `fn repeat[count: Int](msg: String)` | `repeat[3]("hi")` | *parameters*, known at compile time, in `[]`; *arguments* in `()` |
+| Rust | `fn f<const N: usize>(x: [f32; N])` | `f::<3>(x)` | `const` generics, in `<>` |
+| C++ | `template<int N> float f(float x)` | `f<3>(x)` | non-type template parameters, in `<>` |
+| D | `float f(int n)(float x)` | `f!3(x)`, `f!(3)(x)` | template arguments, after `!` |
+| Verilog | `module adder #(parameter WIDTH = 8) (input a, …)` | `adder #(.WIDTH(8)) u1 (.a(x), .b(y));` | *parameters* in `#()`, *ports*, the wires, in `()` |
+| VHDL | `generic (WIDTH : natural); port (a : in …)` | `generic map (WIDTH => 8) port map (a => x)` | *generics*, then *ports*, each list named |
+| Zig | `fn f(comptime n: u32, x: f32)` | `f(3, x)` | one list, the constant marked `comptime` |
+| Pascal, Delphi | `procedure p(const s: string; var n: Integer)` | `p('a', n)` | one list, each parameter marked `const`, `var` or `out` |
+
+Mojo is the closest: a language of Python's family that writes `f[constants](values)`, which is
+Base Node today (`Math[ADD](a, b)`). The hardware languages are the closest in meaning: a circuit is
+a graph of nodes, its *parameters* are fixed when it is built and no wire feeds them, its *ports*
+are wired; they are Base Node's settings and inputs, and both languages keep them in two lists,
+the constants first. Zig's `comptime` and Pascal's `const` mark a constant inside the one list
+instead: in a call, it would cost a word on each of the 8,489 calls with settings
+(`Math(const ADD, a, b)`), for what the brackets say today with two characters.
+
+**A body, or a list of properties, in `{}` after a call.** The other family, the one the author
+points at, writes the name, its fixed values in `()`, then braces:
+
+| Language | Example | The braces hold |
+|---|---|---|
+| C# 12, a class with a primary constructor | `class Point(double x, double y) { … }` | the class's members: a body |
+| C#, an object initializer | `new Slider(0, 10) { Value = 3, Clamp = true }` | properties set after the constructor |
+| C#, `with` on a record | `p with { Lives = 0 }` | fields changed: Base Node's `with (…)` |
+| Visual Basic | `New Slider(0, 10) With { .Value = 3, .Clamp = True }` | properties, after the word `With` |
+| VB, a procedure | `Sub Blend(ByVal mode As Mode, ByRef v As Double) … End Sub` | a body, closed by `End Sub` |
+| T-SQL, a stored procedure | `CREATE PROCEDURE blend @mode INT = 0 AS BEGIN … END`, called `EXEC blend @mode = 1` | a body; `=` gives a parameter its value |
+| Kotlin, a builder | `slider(0, 10) { value = 3 }` | a lambda, code |
+| OpenSCAD | `translate([1, 0, 0]) { cube(1); }` | the children, statements |
+
+So the note's shape exists: C#'s object initializer and VB's `With { … }` are exactly "the fixed
+values in `()`, the others in `{}`", and they map onto a node well (`new Math(ADD) { Value = a }`:
+the constructor's arguments make the kind of node, the properties feed it). Two things come with
+it in every one of these languages:
+
+1. **A word or a place says that the braces belong to the call.** C# needs `new` before an object
+   initializer: `Slider(0, 10) { … }` without it is a call, then a block. VB needs `With`. Kotlin
+   and Swift allow a trailing block only where a statement's block cannot start (Swift refuses it in
+   an `if` head). Base Node has the same clash: a call, then a frame with no title.
+2. **The braces never hold what the parentheses would.** In C# and VB the constructor's arguments
+   stay in `()`, and `f(x)` keeps its meaning. Variant B moves what is in `()` today into `{}`, and
+   gives `()` to the settings: the same text, `Math(ADD)`, would mean two things.
+
+### Variant D: the note's shape, the braces as the marker
+
+Both conditions can be met inside Base Node, without a word, if **a call in the new form always
+writes its braces**, empty when the node takes no input, as C#'s `new` always comes first:
+
+```bn
+y = Math(ADD use_clamp=true) { Value: a, Value_001: b }
+p = Position() {}
+o = Object(object="Thing") {}
+g |> StoreNamedAttribute(INT CURVE) { name: "i", value: Index() {} }
+return curve |> SetPosition() { offset: CombineXYZ() { z: h } }
+```
+
+The settings take variant C's rule inside their parentheses (`name=value`, apart by spaces; empty
+`()` when there are none). The inputs keep `name: value` and commas: they are expressions.
+
+**Reading both forms in a 1.x.** The reader tells the forms apart by the brace, not by the file:
+
+- a call **not** followed by `{` is the old form: its `()` are its inputs, its `[]` its settings;
+- a call followed by `{` is the new form: its `()` are its settings, the braces its inputs; inside
+  an expression (an argument, an operand, a pipe), a `{` can only be that;
+- at the end of a statement, where a frame with no title may follow, the reader looks at what the
+  braces open with: a frame holds statements, which open with `name =`, `return`, a title or a
+  brace; inputs open with a value, `name:`, `name,` or `}`.
+
+Measured again on the same 1,082 files: 112 frames with no title follow a binding or a `return`,
+90 of them after a call, a name or an output, where a `{` could go on with the value. Every one of
+them holds statements, so the rule reads them as frames, as today. The only text whose meaning
+changes is a call or a name followed by an **empty** frame with no title (`x = f(a) {}`): the
+corpus has one empty frame with no title, and it follows no value. `match(m) {}`, a call and an
+empty frame today ([5.2](../../spec/reference.md#52-with-and-match)), becomes a call with no input.
+
+So, contrary to what this study said of B, the note's shape **can** follow the plan the author
+decided: 1.3 reads both and prints D; a later 1.x warns on the old form; 2.0 refuses it. The one
+text that changes meaning, the empty frame with no title after a value, gets a warning in 1.3
+before it does, or the rule takes 2.0.
+
+**What D costs, beside C.**
+
+- **Every call moves.** 36,747 calls take braces, 72,420 inputs move into them; with C, only the
+  8,489 calls with settings change, inside their brackets. Every diff of the migration, every
+  baseline, every text a model learnt, changes on almost every line.
+- **The declaration and the call differ.** A graph declares its inputs in `()`
+  (`graph lift(distance: Float)`) and is called with them in `{}` (`lift() { distance: 1.0 }`). No
+  language of the table above declares a list in one pair of delimiters and fills it in another,
+  but C#'s properties, which are declared in the class's braces. The declaration could move too
+  (`graph lift { distance: Float }`), which is a larger change again.
+- **`.bny` leaves Python.** `.bny` writes Python's layout, and a model writes it as Python:
+  `Math[ADD use_clamp=True](a, b)` (C) is Mojo's very form and a Python subscript then call;
+  `Math(ADD, use_clamp=True) { Value: a }` (D) is no Python at all.
+- **Empty pairs.** `Position() {}`, `Index() {}`: two empty pairs where today has one.
+
+**What D gains.** The two kinds of value read apart at a glance on every call, with nothing to
+learn but the braces; the shape of C#'s initializer, of KDL, Nuke and `.usda`; `name: value` in
+braces, Rust's and JavaScript's spelling of a record, for the inputs.
+
+### And `const`
+
+`const` has no call to mark in Base Node: the brackets, or D's parentheses, already say which values
+are constant. Where it would add something is a graph's declaration: today only a host's nodes have
+settings, and a graph of the text has none but its template's types (`<T: …>`). A
+`const` input, as Rust's `const N: usize` or Mojo's `[count: Int]`, would let a graph declare a
+setting of its own, an enum or a boolean no wire feeds, that its callers write in the brackets:
+`graph blur(const mode: Mode, v: Float)` called `blur[mode=BOX](v)`. That is a feature of its own,
+with its own study (what a host builds for each value, as for a template); it does not depend on the
+spelling chosen here.
+
 ## Recommendation
 
-**Take variant C; do not take variant B.**
+*Revised on 2026-12-15.*
 
-- C gives the note's `clamp=true` and its space-separated tokens where they are safe: the settings
-  and the options, every list of constants. It makes `=` mean one thing, a fixed value, as in a
-  default, and `:` another, a socket fed.
-- C is a minor version: a 1.3 reads both and prints the new one, as the author asked. No edition,
-  no `@edition` to write in every file, no text refused. The old form then warns in 1.x and is
-  taken out in 2.0.
-- B moves 72,420 inputs into braces that mean "block" everywhere else in the language, collides
-  with 422 frames with no title and with `match`, and needs a new edition and a change of the
-  default edition rule. It buys a shape close to KDL and `.usda`, which are data formats, at the
-  price of what makes `.bn` read as code to its readers and to the models that write it.
+**Take variant C. Variant D is sound too, and is the author's call.**
 
-If B is still wanted, the study's advice is to prototype it on the branch of a 2028 edition with the
-corpus as the test, before any decision: it is the frames with no title and the `match` cases that
-will say whether it holds.
+- The author is right that the note's shape exists: C#'s `new T(…) { … }`, VB's `New T(…) With
+  { … }`, C#'s primary constructors, VB's and T-SQL's procedures all put fixed values in `()` right
+  after a name and something else in braces. The first version of this study missed them, and was
+  wrong that the shape needs a new edition: written with its braces always (D), a 1.3 reads it
+  beside today's form and prints it, as the author decided, and only an empty frame with no title
+  right after a value changes meaning (none in the corpus).
+- The `const` family (Mojo, Rust, C++, D, Verilog, VHDL) is the closest in meaning, values fixed
+  when the graph is built against values wired, and it writes the constants first in a list of
+  their own and keeps `()` for the wired values. That is today's `Math[ADD](a, b)`, and C.
+- So the choice is no longer about what can be parsed: both C and D can, within 1.x. It is about
+  cost. C changes the 8,489 calls with settings, inside their brackets, keeps `.bny` a Python form
+  (Mojo's), and keeps a graph declared and called with the same `()`. D changes all 36,747 calls,
+  writes two empty pairs on a node with nothing (`Position() {}`), and parts the declaration from
+  the call, for two kinds of value that read apart at a glance.
+- Either way, C's rule for the constants holds: `name=value`, apart by spaces, for the settings and
+  for the options of a graph, an input, an output and a panel.
+- Variant B as first read (`f(x)` alone in the new form, no braces required) stays not recommended:
+  `f(x)` would mean two things.
 
-## Before and after (variant C)
+If D is taken, the study's advice is to prototype the reading rule (the brace after a call, and what
+the braces open with) in the Python parser first, with the corpus as the test: every file read in
+the old form and printed in D must read back to the same tree.
+
+## Before and after
 
 ```bn
 // Edition 2026, canonical up to 1.2
@@ -292,7 +436,20 @@ y = Math[ADD use_clamp=True](Value: a, Value_001: b)
 n = NoiseTexture[normalize=False](detail: 1.0, roughness: math_3, lacunarity: 1.0)
 ```
 
-And variant B, for comparison, on the same lines:
+And variant D, the note's shape with its braces always written, on the same lines; a 1.3 would read
+it beside the form above:
+
+```bn
+y = Math(ADD use_clamp=true) { Value: a, Value_001: b }
+m = Mix(RGBA OVERLAY) { a: combine_color, b: mix }
+n = NoiseTexture(normalize=false) { detail: 1.0, roughness: math_3, lacunarity: 1.0 }
+o = Object(object="Thing") {}
+c = ColorRamp(color_ramp=Ramp((0.0, (0.0, 0.0, 0.0)), (1.0, (1.0, 0.5, 0.0)))) { factor: f }
+g |> StoreNamedAttribute(INT CURVE) { name: "i", value: Index() {} }
+r = foreach(FACE) { geometry, selection: s, item: f } -> { … }
+```
+
+And variant B as first read, for comparison, on the same lines:
 
 ```bn
 y = Math(ADD use_clamp=true) { Value: a, Value_001: b }
@@ -303,6 +460,11 @@ r = foreach(FACE) { geometry, selection: s, item: f } -> { … }
 ```
 
 ## Open points
+
+- C or D: the spelling of a call (see [Recommendation](#recommendation)).
+- If D: whether a graph's declaration moves its inputs into braces too, and whether the empty frame
+  with no title right after a value warns in 1.3 or keeps its meaning until 2.0.
+- A `const` input, for a graph of the text to declare settings of its own: a study of its own.
 
 - Whether the options of a graph, an input, an output and a panel follow the settings (this study
   says yes: they are constants too) or stay as they are.
@@ -315,6 +477,18 @@ r = foreach(FACE) { geometry, selection: s, item: f } -> { … }
 
 - Base Node: [reference](../../spec/reference.md), [versioning](../../spec/versioning.md); corpus
   figures measured with `base_node.parse` on base-node-for-blender `main`, 2026-12-15.
+- [Mojo, parameters and compile-time metaprogramming](https://docs.modular.com/mojo/manual/parameters/)
+- [Rust reference, const generics](https://doc.rust-lang.org/reference/items/generics.html#const-generics)
+- [C++, template parameters](https://en.cppreference.com/w/cpp/language/template_parameters)
+- [D, template functions](https://dlang.org/spec/template.html#function-templates)
+- [Zig, comptime](https://ziglang.org/documentation/master/#comptime)
+- [Verilog, IEEE 1364-2005, module parameters (12.2)](https://ieeexplore.ieee.org/document/1620780)
+- [VHDL, generic map and port map](https://en.wikipedia.org/wiki/VHDL)
+- [C#, primary constructors](https://learn.microsoft.com/en-us/dotnet/csharp/whats-new/tutorials/primary-constructors)
+- [C#, object and collection initializers](https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/classes-and-structs/object-and-collection-initializers)
+- [Visual Basic, object initializers](https://learn.microsoft.com/en-us/dotnet/visual-basic/programming-guide/language-features/objects-and-classes/object-initializers-named-and-anonymous-types)
+- [T-SQL, CREATE PROCEDURE](https://learn.microsoft.com/en-us/sql/t-sql/statements/create-procedure-transact-sql)
+- [Delphi, parameters (const, var, out)](https://docwiki.embarcadero.com/RADStudio/en/Parameters_(Delphi))
 - [Graphviz, the DOT language](https://graphviz.org/doc/info/lang.html)
 - [KDL specification](https://github.com/kdl-org/kdl/blob/main/SPEC.md)
 - [Foundry, example Nuke scripts](https://learn.foundry.com/nuke/content/example_scripts/example_scripts.html)
