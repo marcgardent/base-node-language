@@ -1,8 +1,8 @@
 # Study: a frame as a plain block, its look after it, and `@` as named annotations
 
-**State:** open, 2026-12-16. A study, no code: it structures a proposal of the author, weighs it
-against the frames of Edition 2026 and other languages, and lays out a path. The decisions it asks
-for are at the end.
+**State:** decided, 2026-12-16: variant E, with the recommended answer to every decision at the
+end. A study, no code: it structures a proposal of the author, weighs it against the frames of
+Edition 2026 and other languages, and lays out a path; the implementation is work of its own.
 
 ## The question
 
@@ -330,6 +330,11 @@ the reference changes in §4 (the table of statements, and §4.1, which would de
 `look` and `frame` among them) and §8.
 
 ## Decisions for the author
+
+Taken on 2026-12-16: each one as recommended below. Variant E; annotations read with and without
+parentheses, the printer choosing by the width; the new form canonical one minor version after it is
+read (1.4.0); `continues: true`; a bare CSS name for a color, the token for a code; the reader rule
+for a description followed by a frame.
 
 1. **Which variant?** A (named entries, frames only), B (the node's look after the block),
    C (one look for nodes and frames, both spellings), D (`@frame(…)` after a block or one
