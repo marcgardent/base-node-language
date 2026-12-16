@@ -49,21 +49,17 @@ geometry graph formulas(
 
 // Nodes: positional then named arguments, properties, outputs, chaining, + between geometries
 geometry graph nodes(geometry: Geometry, density: Float) -> Geometry {
-  "Scatter" #yellowgreen {
+  {
     points = DistributePointsOnFaces(geometry, density: density)
     pebbles = SetShadeSmooth(IcoSphere(radius: 0.1, subdivisions: 2).mesh)
-  }
-  "Border" #ee7733 {
-    "Nested" {
-      border = geometry
-        |> MeshToCurve()
-        |> CurveToMesh(profile_curve: CurveCircle(radius: 0.02))
-    }
-  }
+  } @frame title: "Scatter", color: yellowgreen
   {
-    scattered = InstanceOnPoints(points.points, instance: pebbles, rotation: points.rotation)
-  }
-  "To Adjust" #tomato {}
+    border = geometry
+      |> MeshToCurve()
+      |> CurveToMesh(profile_curve: CurveCircle(radius: 0.02)) @frame title: "Nested"
+  } @frame title: "Border", color: #ee7733
+  scattered = InstanceOnPoints(points.points, instance: pebbles, rotation: points.rotation) @frame
+  {} @frame title: "To Adjust", color: tomato
   return geometry + scattered + border
 }
 

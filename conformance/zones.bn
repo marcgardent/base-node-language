@@ -4,10 +4,10 @@ geometry graph chute(
     pause: Bool
 ) -> (Geometry: Geometry, Vitesse: Float) {
   s = simulate(points: geometry, vitesse: 0.0, cache: Bundle) -> {
-    "Pas" #steelblue {
+    {
       v = vitesse + gravité * delta_time
       tombés = SetPosition(points, offset: CombineXYZ(z: v * delta_time))
-    }
+    } @frame title: "Pas", color: steelblue
     return (points: tombés, vitesse: v, skip: pause)
   }
   return (Geometry: s.points, Vitesse: s.vitesse)

@@ -7,7 +7,22 @@ Versions below 1.0.0 are pre-releases: the text format can change between them.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-16
+
+1.3.0 was not published on its own: its annotations, read beside the forms before, come out here
+with their printing.
+
 ### Language
+
+- Changed: the printer and the formatter write annotations, the canonical form since 1.4.0
+  ([reference, 4.1](spec/reference.md#41-annotations-)). A look prints as `@look`:
+  `@ "Height" #e07030 hide` is `@look label: "Height", color: #e07030, hide`. A frame around one
+  statement prints as that statement and `@frame`, no braces: `"Scale" #teal { y = x }` is
+  `y = x @frame title: "Scale", color: teal`; a frame of several statements, of none or around a
+  frame prints `{ … } @frame …`, `"Title" .. {` with `continues`. Annotations stay on the line while
+  it fits, the statement spreading first; one that does not fit takes parentheses, an entry a line.
+  Every text reads to the tree it read to; the forms before are read as ever, no longer printed. A
+  `.bny` keeps a frame's head before a block, `"Title" teal:`.
 
 - Added: annotations after a statement or a frame's `}`, `@name` and its entries by name, with or
   without parentheses, several in a row ([reference, 4.1](spec/reference.md#41-annotations-);
@@ -17,10 +32,9 @@ Versions below 1.0.0 are pre-releases: the text format can change between them.
   puts a frame around the statement before it, or after a block `{ … }` gives it its `title`,
   `color` and `continues`, as `"Title" #color { … }` does. A color in an entry is a bare CSS name
   (`teal`) or a code (`#e07030`). Any other name is a host's, kept in the tree as written. Every text
-  read before reads as before, and the printer still writes the forms before.
+  read before reads as before.
 - Added: a string first in a graph's body, then a block that `@frame` follows, is the description
-  and a frame; a first frame with no title after a description, which no text could write, is
-  written `{ … } @frame`. In `.bny`, a docstring followed by a frame with no title reads as a
+  and a frame. In `.bny`, a docstring followed by a frame with no title reads as a
   description and that frame, no longer as a frame titled by the docstring.
 - Added: `// @written host@version`, the tool that wrote a text and its version
   ([reference, 1.1](spec/reference.md#11-file-head)): `// @written blender@4.5`. What the version
@@ -34,7 +48,8 @@ Versions below 1.0.0 are pre-releases: the text format can change between them.
   flag and a `Color` for `#teal`; in Rust an `Entry`, its value an `EntryValue`, a color or a value,
   and the field is left out of the JSON of the tree when empty. In Rust, a struct literal of
   `Assign`, `Return` or `Frame` gives `annotations: Vec::new()`.
-- Added: `conformance/annotation-cases.json`, read by the Python and the Rust tests.
+- Added: `conformance/annotation-cases.json`, read by the Python and the Rust tests, with the
+  printed form of each case. The `.bn` and `.bny` texts of `conformance/` are in the forms of 1.4.0.
 - Added: `Header.written`, a `Written` (`host`, `version`) in Python and in Rust; a `@written` that is
   not `host@version` is an error at its column (`@written 'blender': the tool that wrote the text and
   its version, written host@version …`). The host judges the version, through `read_head`'s `get`.

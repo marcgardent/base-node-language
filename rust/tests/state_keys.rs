@@ -63,5 +63,11 @@ fn a_call_then_a_frame_with_no_title_is_no_body() {
         "kind graph g(a: Float) -> Float {\n  x = repeat(a)\n  {\n    y = x\n  }\n  return y\n}\n";
     let file = parse(src, "t.bn").unwrap();
     assert_eq!(file.graphs[0].body.len(), 3);
-    assert_eq!(format_source(src, "t.bn").unwrap(), src);
+    // A frame around one statement is written as that statement and `@frame`
+    let formatted = format_source(src, "t.bn").unwrap();
+    assert_eq!(
+        formatted,
+        "kind graph g(a: Float) -> Float {\n  x = repeat(a)\n  y = x @frame\n  return y\n}\n"
+    );
+    assert_eq!(parse(&formatted, "t.bn").unwrap().graphs[0].body.len(), 3);
 }

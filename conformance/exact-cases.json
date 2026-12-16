@@ -17,7 +17,7 @@
       "name": "quoted_names_with_escapes",
       "about": "A name in quotes takes the escapes too: a graph, an input with its key, a panel, a description, a frame, a look, a socket",
       "text": "geometry graph \"say \\\"hi\\\"\"(\n    \"tab\\there\" as t: Float,\n    \"a \\\"panel\\\"\" {\n        \"back\\\\slash\" as b: Float\n    }\n) -> Float {\n  \"a line\\nanother\"\n  \"frame \\\"one\\\"\" {\n    x = SeparateXYZ(Position()) @ \"the \\\"x\\\"\"\n  }\n  return x.\"say \\\"x\\\"\" + t + b\n}\n",
-      "formatted": "geometry graph \"say \\\"hi\\\"\"(\n    \"tab\\there\" as t: Float,\n    \"a \\\"panel\\\"\" {\n        \"back\\\\slash\" as b: Float\n    }\n) -> Float {\n  \"a line\\nanother\"\n  \"frame \\\"one\\\"\" {\n    x = SeparateXYZ(Position()) @ \"the \\\"x\\\"\"\n  }\n  return x.\"say \\\"x\\\"\" + t + b\n}\n"
+      "formatted": "geometry graph \"say \\\"hi\\\"\"(\n    \"tab\\there\" as t: Float,\n    \"a \\\"panel\\\"\" {\n        \"back\\\\slash\" as b: Float\n    }\n) -> Float {\n  \"a line\\nanother\"\n  x = SeparateXYZ(Position()) @look label: \"the \\\"x\\\"\" @frame title: \"frame \\\"one\\\"\"\n  return x.\"say \\\"x\\\"\" + t + b\n}\n"
     },
     {
       "name": "use_source_with_escapes",
