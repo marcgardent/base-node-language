@@ -6,7 +6,6 @@ geometry graph shapes(
     b: Bool,
     geometry: Geometry
 ) -> (Geometry: Geometry, d: Float, x: Bool):
-    "Short" 0xe73:
-        d = u ⋅ v + length(u × v) + u ⋅ v + dot(u, v)
+    d = u ⋅ v + length(u × v) + u ⋅ v + dot(u, v) @frame title: "Short", color: 0xe73
     x = xor(a, b)
     return (Geometry: geometry >> SetShadeSmooth(), d: d, x: x)
