@@ -269,8 +269,9 @@ entry      := IDENT ':' value                                  value: a setting'
 - **One rule for every `@`.** An annotation is a name, then its entries, by name: in parentheses,
   where they may spread over lines as a call's arguments do, or without, to the end of the line
   (edge case 3's rule, kept only there). A `(` right after the name, a space between or not, opens
-  the parentheses: no entry starts with `(`. Several annotations follow each other, each `@` ending
-  the list before it.
+  the parentheses: no entry starts with `(`. Several annotations follow each other with nothing between them, each `@`
+  ending the list before it: `@look hide @frame title: "Scale", color: teal`. Commas separate the
+  entries of one annotation, never two annotations.
 - **Less obscure.** `@ "Height" #e07030 hide` says what it is only to who knows §4.1;
   `@look label: "Height", color: #e07030, hide` says it. The name is the documentation.
 - **Completion.** After `@`, an editor lists the names (`look`, `frame`, a host's); after `@look `,
