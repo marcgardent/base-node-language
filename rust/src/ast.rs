@@ -415,6 +415,32 @@ pub struct Look {
     pub color: Option<String>,
 }
 
+/// `@name key: value, flag` or `@name(…)` after a statement or a frame's `}`, of a name the core
+/// does not know (it knows `look` and `frame`): kept as written, for the host to read or refuse.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Annotation {
+    pub name: String,
+    pub entries: Vec<Entry>,
+    pub line: usize,
+    pub col: usize,
+}
+
+/// An entry of an annotation: `key: value`, or a flag, `fast`, with no value.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Entry {
+    pub name: String,
+    pub value: Option<EntryValue>,
+    pub line: usize,
+    pub col: usize,
+}
+
+/// What an entry holds: a color (`#teal`, its text with its `#`), or a value as a setting holds.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum EntryValue {
+    Color(String),
+    Value(Expr),
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Record {
     pub fields: Vec<Arg>,
@@ -434,6 +460,9 @@ pub struct Return {
     pub line: usize,
     pub col: usize,
     pub look: Option<Look>,
+    /// A host's annotations, after the look
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub annotations: Vec<Annotation>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -445,6 +474,9 @@ pub struct Frame {
     pub col: usize,
     pub end: usize,
     pub continued: bool,
+    /// A host's annotations, after its `}`
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub annotations: Vec<Annotation>,
 }
 
 /// `name[settings](arguments) -> { … return … }`: a call that takes a body, its settings optional,
@@ -510,6 +542,9 @@ pub struct Assign {
     pub line: usize,
     pub col: usize,
     pub look: Option<Look>,
+    /// A host's annotations, after the look
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub annotations: Vec<Annotation>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

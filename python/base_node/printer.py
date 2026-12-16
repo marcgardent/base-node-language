@@ -151,8 +151,10 @@ class Printer:
     def graph(self, g):
         """A graph as (origin, text) lines; origin is the source line the printed line's code starts on."""
         lines = self.header(g) + self.description(g)
-        for s in g.body:
-            lines += self.statement(s)
+        for i, s in enumerate(g.body):
+            # After a description, `{` and `#teal {` would read as a frame titled by it
+            after = i == 0 and g.description is not None and not self.bny
+            lines += self.statement(s, framed=after and isinstance(s, ast.Frame) and s.label is None)
         return lines + self.end(g.end, "")
 
     def end(self, origin, pad):
@@ -285,17 +287,21 @@ class Printer:
             text += f" in {lo}..{hi}"
         return text
 
-    def statement(self, s, pad=None):
-        """A statement indented by `pad`; a frame with its body one step further in."""
+    def statement(self, s, pad=None, framed=False):
+        """A statement indented by `pad`; a frame with its body one step further in. `framed`, a
+        frame is written `{ … } @frame …`, its look after its block."""
         pad = self.indent if pad is None else pad
         if isinstance(s, ast.Frame):
-            head = self.frame_head(s)
+            head, after = ("{", " " + self.frame_annotation(s)) if framed else (self.frame_head(s), "")
+            after += self.annotations_text(s.annotations, "a frame")
             if not s.body:
-                return [(s.line, f"{pad}{head}{' pass' if self.bny else '}'}")]
-            return self.block([(s.line, pad + head)], s.body, s.end, pad)
+                return [(s.line, f"{pad}{head}{' pass' if self.bny else '}'}{after}")]
+            return self.after(self.block([(s.line, pad + head)], s.body, s.end, pad), after)
         if isinstance(s, ast.Assign) and isinstance(s.value, ast.BODIES):
-            return self.block(self.body_head(s, pad), s.value.body, s.value.end, pad)
+            after = self.annotations_text(s.annotations, "a call with a body")
+            return self.after(self.block(self.body_head(s, pad), s.value.body, s.value.end, pad), after)
         tail = f" {self.look_text(s.look)}" if s.look is not None else ""
+        tail += self.annotations_text(s.annotations)
         if isinstance(s, ast.Assign):
             return self.value(f"{pad}{self.key(s.name)} = ", s.value, s.line, pad, tail)
         if isinstance(s.value, ast.Record):
@@ -310,6 +316,41 @@ class Printer:
         for inner in body:
             lines = lines + self.statement(inner, pad + self.indent)
         return lines + self.end(end, pad)
+
+    def after(self, lines, text):
+        """`lines` with `text` at the end of the last one: what follows a block's `}`."""
+        if not text:
+            return lines
+        return lines[:-1] + [(lines[-1][0], lines[-1][1] + text)]
+
+    def frame_annotation(self, f):
+        """`@frame color: teal, continues`: a frame's look after its block."""
+        parts = []
+        if f.label is not None:
+            parts.append(f"title: {quote(f.label)}")
+        if f.color is not None:
+            color = self.color(f.color)
+            # A name is written bare in an entry, as `color: teal`; a code keeps its `#`
+            parts.append(f"color: {color[1:] if color.startswith('#') and colors.rgb(color[1:]) and not colors.HEX.fullmatch(color[1:]) else color}")
+        if f.continued:
+            parts.append("continues")
+        return "@frame" + (" " + ", ".join(parts) if parts else "")
+
+    def annotations_text(self, annotations, block=None):
+        """` @name key: value, flag` for each annotation a host keeps; after a block's `}`, which a
+        .bny does not write, it has no .bny spelling."""
+        if not annotations:
+            return ""
+        if block is not None and self.bny:
+            raise ValueError(f"an annotation after {block} has no .bny spelling: @{annotations[0].name}")
+        return "".join(" " + self.annotation(a) for a in annotations)
+
+    def annotation(self, a):
+        entries = [e.name if e.value is None else f"{e.name}: {self.entry_value(e.value)}" for e in a.entries]
+        return f"@{a.name}" + (" " + ", ".join(entries) if entries else "")
+
+    def entry_value(self, v):
+        return self.color(v.text) if isinstance(v, ast.Color) else self.expr(v)
 
     def look_text(self, look):
         """`@ "Label" #color hide mute`, each part only when there is one."""

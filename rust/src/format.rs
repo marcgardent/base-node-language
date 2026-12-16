@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::*;
+use crate::colors::{is_css_name, is_hex};
 use crate::errors::BnError;
 use crate::lexer::tokenize_with;
 use crate::parser::parse_with;
@@ -43,7 +44,8 @@ pub(crate) struct Printer {
     opens: &'static str,
     /// How far in from the header its parameters go, one per line: Python's hanging indent.
     param_step: &'static str,
-    /// The first name with no spelling in the syntax, a .bn key that .bny keeps as a word.
+    /// Why the text has no spelling in the syntax, the first reason met: a .bn key that .bny
+    /// keeps as a word, an annotation after a block.
     unwritable: RefCell<Option<String>>,
 }
 
@@ -147,10 +149,12 @@ impl<'a> Layout<'a> {
         );
     }
 
-    fn close(&mut self, origin: usize, pad: &str, empty: bool) {
+    /// The end of a block; `after`, what follows its `}`: annotations.
+    fn close(&mut self, origin: usize, pad: &str, empty: bool, after: &str) {
         let step = self.printer.indent;
         if !self.printer.bny {
-            self.printed.push((origin, Some(format!("{pad}}}")), false));
+            self.printed
+                .push((origin, Some(format!("{pad}}}{after}")), false));
         } else if empty {
             // An empty frame holding comments: `pass` after them
             self.printed
@@ -161,29 +165,36 @@ impl<'a> Layout<'a> {
         }
     }
 
-    fn statements(&mut self, statements: &[Stmt], pad: &str) {
+    /// `described`, the statements of a graph with a description: a first frame with no title is
+    /// written `{ … } @frame`, as `"Description"` then `{` would read as a frame of that title.
+    fn statements(&mut self, statements: &[Stmt], pad: &str, described: bool) {
         let inner_pad = format!("{pad}{}", self.printer.indent);
-        for s in statements {
+        for (i, s) in statements.iter().enumerate() {
+            let framed = described && i == 0 && self.printer.framed(s);
             match s {
                 Stmt::Frame(f)
                     if !f.body.is_empty()
                         || self.alone.iter().any(|&n| f.line < n && n < f.end) =>
                 {
                     // An empty frame holding comments keeps its braces apart, around them
-                    let head = format!("{pad}{}", self.printer.frame_head(f));
-                    self.printed.push((f.line, Some(head), true));
-                    self.statements(&f.body, &inner_pad);
-                    self.close(f.end, pad, f.body.is_empty());
+                    let (head, after) = self.printer.frame_ends(f, framed);
+                    self.printed
+                        .push((f.line, Some(format!("{pad}{head}")), true));
+                    self.statements(&f.body, &inner_pad, false);
+                    self.close(f.end, pad, f.body.is_empty(), &after);
                 }
                 Stmt::Assign(a) if a.value.body().is_some() => {
                     let head = self.printer.body_head(&a.name, &a.value, pad, a.line);
                     self.add(head);
                     let (body, end) = a.value.body().expect("a body");
-                    self.statements(body, &inner_pad);
-                    self.close(end, pad, false);
+                    self.statements(body, &inner_pad, false);
+                    let after = self
+                        .printer
+                        .annotations_text(&a.annotations, Some("a call with a body"));
+                    self.close(end, pad, false, &after);
                 }
                 _ => {
-                    let lines = self.printer.format_statement(s, pad);
+                    let lines = self.printer.statement_lines(s, pad, framed);
                     self.add(lines);
                 }
             }
@@ -255,8 +266,8 @@ impl<'a> Layout<'a> {
         self.printed
             .extend(description.into_iter().map(|(o, t)| (o, Some(t), true)));
         let step = self.printer.indent;
-        self.statements(&g.body, step);
-        self.close(g.end, "", false);
+        self.statements(&g.body, step, g.description.is_some());
+        self.close(g.end, "", false, "");
     }
 
     fn place_comments(&self, file: &File) -> Placed {
@@ -380,6 +391,14 @@ fn respell(c: Token, syntax: Syntax, to: Syntax) -> Token {
     }
     let text = format!("{}{}", to.comment(), &c.text[syntax.comment().len()..]);
     Token::new(c.kind, text, c.line, c.col, c.width)
+}
+
+/// `lines` with `text` at the end of the last one: what follows a block's `}`.
+fn after_last(mut lines: Vec<(usize, String)>, text: &str) -> Vec<(usize, String)> {
+    if let Some(last) = lines.last_mut() {
+        last.1.push_str(text);
+    }
+    lines
 }
 
 /// The .bn text of a tree.
@@ -527,8 +546,9 @@ impl Printer {
                 Declaration::Graph(g) => {
                     let mut lines = self.format_header(g);
                     lines.extend(self.description(g));
-                    for s in &g.body {
-                        lines.extend(self.format_statement(s, self.indent));
+                    for (i, s) in g.body.iter().enumerate() {
+                        let framed = i == 0 && g.description.is_some() && self.framed(s);
+                        lines.extend(self.statement_lines(s, self.indent, framed));
                     }
                     lines.extend(self.end(g.end, ""));
                     lines
@@ -635,12 +655,7 @@ impl Printer {
     /// Fails when the text printed held a name with no spelling in its syntax.
     fn written(&self, filename: &str) -> Result<(), BnError> {
         match self.unwritable.borrow().as_ref() {
-            Some(n) => Err(BnError::new(
-                filename,
-                1,
-                1,
-                format!("'{n}' is a reserved word in .bny: rename it to write the text as .bny"),
-            )),
+            Some(why) => Err(BnError::new(filename, 1, 1, why.clone())),
             None => Ok(()),
         }
     }
@@ -668,9 +683,9 @@ impl Printer {
     /// or `pass`, has no spelling there (`written` fails).
     fn key(&self, n: &str) -> String {
         if self.bny && BNY_RESERVED.contains(&n) {
-            self.unwritable
-                .borrow_mut()
-                .get_or_insert_with(|| n.to_string());
+            self.unwritable.borrow_mut().get_or_insert_with(|| {
+                format!("'{n}' is a reserved word in .bny: rename it to write the text as .bny")
+            });
         }
         n.to_string()
     }
@@ -938,29 +953,39 @@ impl Printer {
     }
 
     fn format_statement(&self, s: &Stmt, pad: &str) -> Vec<(usize, String)> {
+        self.statement_lines(s, pad, false)
+    }
+
+    /// A statement indented by `pad`; a frame with its body one step further in. `framed`, a
+    /// frame is written `{ … } @frame …`, its look after its block.
+    fn statement_lines(&self, s: &Stmt, pad: &str, framed: bool) -> Vec<(usize, String)> {
         match s {
             Stmt::Frame(f) => {
-                let head = self.frame_head(f);
+                let (head, after) = self.frame_ends(f, framed);
                 if f.body.is_empty() {
                     let empty = if self.bny { " pass" } else { "}" };
-                    return vec![(f.line, format!("{}{}{}", pad, head, empty))];
+                    return vec![(f.line, format!("{}{}{}{}", pad, head, empty, after))];
                 }
                 let head = vec![(f.line, format!("{}{}", pad, head))];
-                self.block(head, &f.body, f.end, pad)
+                after_last(self.block(head, &f.body, f.end, pad), &after)
             }
             Stmt::Assign(a) => match &a.value {
                 AssignValue::BodyCall(_) | AssignValue::NamelessGraph(_) => {
                     let head = self.body_head(&a.name, &a.value, pad, a.line);
                     let (body, end) = a.value.body().unwrap();
-                    self.block(head, body, end, pad)
+                    let after = self.annotations_text(&a.annotations, Some("a call with a body"));
+                    after_last(self.block(head, body, end, pad), &after)
                 }
                 AssignValue::Expr(e) => {
                     let lead = format!("{}{} = ", pad, self.key(&a.name));
-                    self.value(&lead, e, a.line, pad, &self.look_tail(a.look.as_ref()))
+                    let tail = self.look_tail(a.look.as_ref())
+                        + &self.annotations_text(&a.annotations, None);
+                    self.value(&lead, e, a.line, pad, &tail)
                 }
             },
             Stmt::Return(r) => {
-                let tail = self.look_tail(r.look.as_ref());
+                let tail =
+                    self.look_tail(r.look.as_ref()) + &self.annotations_text(&r.annotations, None);
                 match &r.value {
                     ReturnValue::Record(rec) => {
                         let line =
@@ -995,6 +1020,86 @@ impl Printer {
         }
         lines.extend(self.end(end, pad));
         lines
+    }
+
+    /// Whether a first statement after a description is a frame with no title: `{` and `#teal {`
+    /// would read as a frame titled by the description, so it is written `{ … } @frame`.
+    fn framed(&self, s: &Stmt) -> bool {
+        !self.bny && matches!(s, Stmt::Frame(f) if f.label.is_none())
+    }
+
+    /// What opens a frame and what follows its `}`: its head, or `{` with `@frame …` after its
+    /// block when `framed`; then the annotations of a host.
+    fn frame_ends(&self, f: &Frame, framed: bool) -> (String, String) {
+        let (head, mut after) = if framed {
+            ("{".to_string(), format!(" {}", self.frame_annotation(f)))
+        } else {
+            (self.frame_head(f), String::new())
+        };
+        after.push_str(&self.annotations_text(&f.annotations, Some("a frame")));
+        (head, after)
+    }
+
+    /// `@frame color: teal, continues`: a frame's look after its block.
+    fn frame_annotation(&self, f: &Frame) -> String {
+        let mut parts = Vec::new();
+        if let Some(ref label) = f.label {
+            parts.push(format!("title: {}", quote(label)));
+        }
+        if let Some(ref color) = f.color {
+            let color = self.color(color);
+            // A name is written bare in an entry, as `color: teal`; a code keeps its `#`
+            let bare = match color.strip_prefix('#') {
+                Some(word) if is_css_name(word) && !is_hex(word) => word.to_string(),
+                _ => color,
+            };
+            parts.push(format!("color: {bare}"));
+        }
+        if f.continued {
+            parts.push("continues".to_string());
+        }
+        if parts.is_empty() {
+            "@frame".to_string()
+        } else {
+            format!("@frame {}", parts.join(", "))
+        }
+    }
+
+    /// ` @name key: value, flag` for each annotation a host keeps; after a block's `}`, which a
+    /// .bny does not write, it has no .bny spelling.
+    fn annotations_text(&self, annotations: &[Annotation], block: Option<&str>) -> String {
+        let Some(first) = annotations.first() else {
+            return String::new();
+        };
+        if let (Some(block), true) = (block, self.bny) {
+            self.unwritable.borrow_mut().get_or_insert_with(|| {
+                format!(
+                    "an annotation after {block} has no .bny spelling: @{}",
+                    first.name
+                )
+            });
+        }
+        annotations
+            .iter()
+            .map(|a| format!(" {}", self.annotation(a)))
+            .collect()
+    }
+
+    fn annotation(&self, a: &Annotation) -> String {
+        let entries: Vec<String> = a
+            .entries
+            .iter()
+            .map(|e| match &e.value {
+                None => e.name.clone(),
+                Some(EntryValue::Color(c)) => format!("{}: {}", e.name, self.color(c)),
+                Some(EntryValue::Value(v)) => format!("{}: {}", e.name, self.format_expr(v, 0)),
+            })
+            .collect();
+        if entries.is_empty() {
+            format!("@{}", a.name)
+        } else {
+            format!("@{} {}", a.name, entries.join(", "))
+        }
     }
 
     /// A statement's look (`@ mute`) as the tail of its last line, or nothing.

@@ -183,12 +183,31 @@ class Look:
 
 
 @dataclass
+class Color:
+    """`#teal`, `#e07030`: a color as the value of an annotation's entry, its text with its `#`."""
+    text: str
+    line: int
+    col: int
+
+
+@dataclass
+class Annotation:
+    """`@name key: value, flag` or `@name(…)` after a statement or a frame's `}`, of a name the core
+    does not know (it knows `look` and `frame`): kept as written, for the host to read or refuse."""
+    name: str
+    entries: list  # of Setting, each named; a flag's value is None
+    line: int
+    col: int
+
+
+@dataclass
 class Assign:
     name: str
     value: object
     line: int
     col: int
     look: Look | None = None
+    annotations: list = field(default_factory=list)  # of Annotation, a host's
 
 
 @dataclass
@@ -205,6 +224,7 @@ class Return:
     line: int
     col: int
     look: Look | None = None  # of the group output, or of what the body it ends makes
+    annotations: list = field(default_factory=list)  # of Annotation, a host's
 
 
 @dataclass
@@ -218,6 +238,7 @@ class Frame:
     end: int = 0  # line of the closing brace
     # `"Title" .. { … }`: more of the last frame of that title in the same block, not a new one
     continued: bool = False
+    annotations: list = field(default_factory=list)  # of Annotation after its `}`, a host's
 
 
 @dataclass

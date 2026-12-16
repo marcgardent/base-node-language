@@ -8,6 +8,7 @@
 //! each token at its place in the .bny text: the parser reads the result as it reads a .bn, and its
 //! errors point into the .bny. python/base_node/bny.py does the same.
 
+use crate::colors::is_css_name;
 use crate::errors::BnError;
 use crate::lexer::{DOCSTRING, NEWLINE};
 use crate::tokens::{Token, TokenKind};
@@ -341,7 +342,9 @@ fn frame_head(body: Vec<Token>) -> Vec<Token> {
     out
 }
 
-/// `@ "Label" teal hide`: the word after the label, when no flag, is the look's color.
+/// `@ "Label" teal hide`: the word after the label, when no flag, is the look's color; so is a CSS
+/// name right after `@`, `@ teal`. Any other word right after `@` names an annotation, `@look hide`,
+/// `@frame title: "A", color: teal`: its entries are read as written.
 fn look(mut body: Vec<Token>) -> Vec<Token> {
     let mut depth = 0i64;
     for i in 0..body.len() {
@@ -351,12 +354,16 @@ fn look(mut body: Vec<Token>) -> Vec<Token> {
         } else if CLOSE.contains(&k) {
             depth -= 1;
         } else if k == "@" && depth == 0 {
-            let j = i + 1 + usize::from(i + 1 < body.len() && body[i + 1].is("STRING"));
+            let mut j = i + 1;
+            if j < body.len() && body[j].is("STRING") {
+                j += 1;
+            } else if !(j < body.len() && body[j].is("IDENT") && is_css_name(&body[j].text)) {
+                continue;
+            }
             if j < body.len() && body[j].is("IDENT") && !LOOK_FLAGS.contains(&body[j].text.as_str())
             {
                 body[j] = color(&body[j]);
             }
-            break;
         }
     }
     body

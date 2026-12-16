@@ -58,30 +58,35 @@ class Layout:
         """Lines of one piece of code: only its first may follow a kept blank line."""
         self.printed.extend((o, t, k == 0) for k, (o, t) in enumerate(lines))
 
-    def close(self, origin, pad, empty=False):
+    def close(self, origin, pad, empty=False, after=""):
+        """The end of a block; `after`, what follows its `}`: annotations."""
         printer = self.printer
         if not printer.bny:
-            self.printed.append((origin, pad + "}", False))
+            self.printed.append((origin, pad + "}" + after, False))
         elif empty:
             self.printed.append((origin, pad + printer.indent + "pass", False))
         else:
             self.ends[len(self.printed)] = pad + printer.indent
             self.printed.append((origin, None, False))
 
-    def statements(self, statements, pad):
+    def statements(self, statements, pad, described=False):
+        """`described`, the statements of a graph with a description: a first frame with no title is
+        written `{ … } @frame`, as `"Description"` then `{` would read as a frame of that title."""
         printer = self.printer
-        for s in statements:
+        for i, s in enumerate(statements):
+            framed = described and i == 0 and isinstance(s, ast.Frame) and s.label is None and not printer.bny
             if isinstance(s, ast.Frame) and (s.body or any(s.line < n < s.end for n in self.alone)):
                 # An empty frame holding comments keeps its braces apart, around them
-                self.printed.append((s.line, pad + printer.frame_head(s), True))
+                head, after = ("{", " " + printer.frame_annotation(s)) if framed else (printer.frame_head(s), "")
+                self.printed.append((s.line, pad + head, True))
                 self.statements(s.body, pad + printer.indent)
-                self.close(s.end, pad, not s.body)
+                self.close(s.end, pad, not s.body, after + printer.annotations_text(s.annotations, "a frame"))
             elif isinstance(s, ast.Assign) and isinstance(s.value, ast.BODIES):
                 self.add(printer.body_head(s, pad))
                 self.statements(s.value.body, pad + printer.indent)
-                self.close(s.value.end, pad)
+                self.close(s.value.end, pad, after=printer.annotations_text(s.annotations, "a call with a body"))
             else:
-                self.add(printer.statement(s, pad))
+                self.add(printer.statement(s, pad, framed=framed))
 
     def uses(self, file):
         """Sorted, each use keeps its own line, and so its trailing comment. The comments on their
@@ -117,7 +122,7 @@ class Layout:
             g = d
             self.add(printer.header(g))
             self.printed.extend((o, t, True) for o, t in printer.description(g))
-            self.statements(g.body, printer.indent)
+            self.statements(g.body, printer.indent, g.description is not None)
             self.close(g.end, "")
 
     def place_comments(self, file):
