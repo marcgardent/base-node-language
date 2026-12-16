@@ -1,0 +1,295 @@
+{
+  "about": "Annotations after a statement or a frame's `}` (docs/studies/frame-annotations.md, variant E; spec/reference.md, 4.1): `@look` and `@frame`, which read to the look and the frame of the old forms, and a host's annotations, kept. A case is a whole `text`; `formatted` is how it prints back, and its .bny goes there and back to it unless `bny` is false; `error` is the line:col of the error that refuses it, with its `message`. Read by python/tests/test_conformance.py and rust/tests/conformance.rs.",
+  "cases": [
+    {
+      "name": "look_flag",
+      "about": "`@look hide` is `@ hide`",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x * 2.0 @look hide\n  return y\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x * 2.0 @ hide\n  return y\n}\n"
+    },
+    {
+      "name": "look_every_entry",
+      "about": "`@look` with every entry: label, color by its code, hide, mute",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x * 2.0 @look label: \"Height\", color: #e07030, hide, mute\n  return y\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x * 2.0 @ \"Height\" #e07030 hide mute\n  return y\n}\n"
+    },
+    {
+      "name": "look_color_name",
+      "about": "A color by its CSS name, bare: `color: teal` is `#teal`",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x * 2.0 @look color: teal\n  return y\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x * 2.0 @ #teal\n  return y\n}\n"
+    },
+    {
+      "name": "look_flag_false",
+      "about": "A flag given false is left out",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x * 2.0 @look hide: false, mute: true\n  return y\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x * 2.0 @ mute\n  return y\n}\n"
+    },
+    {
+      "name": "look_parentheses",
+      "about": "In parentheses, the entries may spread over lines",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x * 2.0 @look(\n    label: \"Height\",\n    hide)\n  return y\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x * 2.0 @ \"Height\" hide\n  return y\n}\n"
+    },
+    {
+      "name": "look_name_holding_value",
+      "about": "An entry holds no wire: a name that holds a value is a word there",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  teal = 1.0\n  y = teal @look color: teal\n  return y\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  teal = 1.0\n  y = teal @ #teal\n  return y\n}\n"
+    },
+    {
+      "name": "frame_statement",
+      "about": "`@frame` after a statement: a frame around that statement alone",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  a = x * 2.0 @frame title: \"Scale\", color: teal\n  return a\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  \"Scale\" #teal {\n    a = x * 2.0\n  }\n  return a\n}\n"
+    },
+    {
+      "name": "look_then_frame",
+      "about": "A look, then a frame, with nothing between the two annotations",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  a = x * 2.0 @look hide @frame title: \"Scale\", color: teal\n  return a\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  \"Scale\" #teal {\n    a = x * 2.0 @ hide\n  }\n  return a\n}\n"
+    },
+    {
+      "name": "frame_then_look",
+      "about": "The order of the annotations does not matter",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  a = x * 2.0 @frame title: \"Scale\" @look hide\n  return a\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  \"Scale\" {\n    a = x * 2.0 @ hide\n  }\n  return a\n}\n"
+    },
+    {
+      "name": "frame_block",
+      "about": "`@frame` after a block: a frame around its statements",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  a = x\n  {\n    b = a * 2.0\n    c = b + 1.0\n  } @frame title: \"Scale\", color: #e07030\n  return c\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  a = x\n  \"Scale\" #e07030 {\n    b = a * 2.0\n    c = b + 1.0\n  }\n  return c\n}\n"
+    },
+    {
+      "name": "frame_nested",
+      "about": "Frames nest as blocks do",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  a = x\n  {\n    {\n      b = a * 2.0\n    } @frame title: \"Inner\"\n    c = b + 1.0\n  } @frame title: \"Outer\"\n  return c\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  a = x\n  \"Outer\" {\n    \"Inner\" {\n      b = a * 2.0\n    }\n    c = b + 1.0\n  }\n  return c\n}\n"
+    },
+    {
+      "name": "frame_note",
+      "about": "A note: an empty block and its `@frame`",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  a = x\n  {} @frame title: \"Check the scale\", color: tomato\n  return a\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  a = x\n  \"Check the scale\" #tomato {}\n  return a\n}\n"
+    },
+    {
+      "name": "frame_continues",
+      "about": "`continues`: more of the last frame of that title, as `\"Title\" .. {`",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  a = x @frame title: \"Noise\"\n  b = a * 2.0\n  c = b + 1.0 @frame title: \"Noise\", continues\n  return c\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  \"Noise\" {\n    a = x\n  }\n  b = a * 2.0\n  \"Noise\" .. {\n    c = b + 1.0\n  }\n  return c\n}\n"
+    },
+    {
+      "name": "frame_no_title",
+      "about": "`@frame` alone: a frame with no title around the statement",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  a = x @frame\n  return a\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  {\n    a = x\n  }\n  return a\n}\n"
+    },
+    {
+      "name": "frame_return",
+      "about": "A return framed",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  return x * 2.0 @look mute @frame title: \"Out\"\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  \"Out\" {\n    return x * 2.0 @ mute\n  }\n}\n"
+    },
+    {
+      "name": "frame_body_call",
+      "about": "A call with a body framed by `@frame` after its `}`",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  r = repeat(3, v: x) -> {\n    return v * 2.0\n  } @frame title: \"Loop\"\n  return r.v\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  \"Loop\" {\n    r = repeat(3, v: x) -> {\n      return v * 2.0\n    }\n  }\n  return r.v\n}\n"
+    },
+    {
+      "name": "frame_match",
+      "about": "After a match, `@` stays the look of the statement; `@frame` frames it",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  s = match m { Walk: 4.0, _: 0.0 } @ \"Speed\" @frame title: \"Speed\"\n  return s\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  \"Speed\" {\n    s = match m { Walk: 4.0, _: 0.0 } @ \"Speed\"\n  }\n  return s\n}\n"
+    },
+    {
+      "name": "description_then_framed_block",
+      "about": "A string first, then a block with `@frame`: a description and a frame",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  \"Doubles x\"\n  {\n    y = x * 2.0\n  } @frame title: \"Scale\"\n  return y\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  \"Doubles x\"\n  \"Scale\" {\n    y = x * 2.0\n  }\n  return y\n}\n"
+    },
+    {
+      "name": "description_then_untitled_frame",
+      "about": "After a description, a frame with no title prints as `{ … } @frame`",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  \"Doubles x\"\n  {\n    y = x * 2.0\n  } @frame color: teal\n  return y\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  \"Doubles x\"\n  {\n    y = x * 2.0\n  } @frame color: teal\n  return y\n}\n"
+    },
+    {
+      "name": "description_then_bare_frame",
+      "about": "After a description, `{ … } @frame`: a frame with nothing",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  \"Doubles x\"\n  {\n    y = x * 2.0\n  } @frame\n  return y\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  \"Doubles x\"\n  {\n    y = x * 2.0\n  } @frame\n  return y\n}\n"
+    },
+    {
+      "name": "host_annotation",
+      "about": "A name the core does not know is kept, its entries as written",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x * 2.0 @bake cache: true, size: (1, 2), tint: #e07030, mode: FAST, name: \"a\", fast\n  return y\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x * 2.0 @bake cache: true, size: (1, 2), tint: #e07030, mode: FAST, name: \"a\", fast\n  return y\n}\n"
+    },
+    {
+      "name": "host_annotation_parentheses",
+      "about": "A host's annotation in parentheses prints on its line",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x * 2.0 @bake(\n    cache: true,\n    fast)\n  return y\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x * 2.0 @bake cache: true, fast\n  return y\n}\n"
+    },
+    {
+      "name": "host_annotation_empty",
+      "about": "A host's annotation with no entry",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x * 2.0 @bake @group()\n  return y\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x * 2.0 @bake @group\n  return y\n}\n"
+    },
+    {
+      "name": "host_annotations_with_look",
+      "about": "A look and a host's annotations, the old look kept",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x * 2.0 @ hide @bake fast\n  return y\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x * 2.0 @ hide @bake fast\n  return y\n}\n"
+    },
+    {
+      "name": "host_annotation_after_frame",
+      "about": "After a frame's `}`, a host's annotation stays there",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  a = x\n  {\n    b = a * 2.0\n  } @frame title: \"Scale\" @group id: 3\n  return b\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  a = x\n  \"Scale\" {\n    b = a * 2.0\n  } @group id: 3\n  return b\n}\n",
+      "bny": false
+    },
+    {
+      "name": "host_annotation_after_body",
+      "about": "After a call with a body, a host's annotation stays after its `}`",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  r = repeat(3, v: x) -> {\n    return v * 2.0\n  } @bake fast\n  return r.v\n}\n",
+      "formatted": "geometry graph g(x: Float, p: Vector) -> Float {\n  r = repeat(3, v: x) -> {\n    return v * 2.0\n  } @bake fast\n  return r.v\n}\n",
+      "bny": false
+    },
+    {
+      "name": "bny_annotations",
+      "about": "In .bny, `@look` and `@frame` read as in .bn; a color by its code is 0x and its digits, a CSS name right after `@` stays the old look's color",
+      "syntax": "bny",
+      "text": "geometry graph g(x: Float) -> Float:\n    y = x * 2.0 @look hide @frame title: \"A\", color: teal\n    z = y @look color: 0xe07030 @bake fast\n    w = z @ tan hide\n    return w\n",
+      "formatted": "geometry graph g(x: Float) -> Float {\n  \"A\" #teal {\n    y = x * 2.0 @ hide\n  }\n  z = y @ #e07030 @bake fast\n  w = z @ #tan hide\n  return w\n}\n"
+    },
+    {
+      "name": "look_unknown_entry",
+      "about": "@look takes label, color, hide and mute: 'nope'",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x @look nope\n  return y\n}\n",
+      "error": "2:15",
+      "message": "@look takes label, color, hide and mute: 'nope'"
+    },
+    {
+      "name": "look_empty",
+      "about": "@look with nothing: label, color, hide or mute",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x @look\n  return y\n}\n",
+      "error": "2:9",
+      "message": "@look with nothing: label, color, hide or mute"
+    },
+    {
+      "name": "look_twice",
+      "about": "a look is written once: @ … or @look …",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x @look hide @ mute\n  return y\n}\n",
+      "error": "2:20",
+      "message": "a look is written once: @ … or @look …"
+    },
+    {
+      "name": "look_label_not_string",
+      "about": "label is a string: @look label: \"Height\"",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x @look label: 3\n  return y\n}\n",
+      "error": "2:15",
+      "message": "label is a string: @look label: \"Height\""
+    },
+    {
+      "name": "look_color_not_a_color",
+      "about": "'nope' is no color: a CSS name, such as teal, or #e07030",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x @look color: nope\n  return y\n}\n",
+      "error": "2:22",
+      "message": "'nope' is no color: a CSS name, such as teal, or #e07030"
+    },
+    {
+      "name": "look_color_code_bare",
+      "about": "'e07030' is no color: a CSS name, such as teal, or #e07030",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x @look color: e07030\n  return y\n}\n",
+      "error": "2:22",
+      "message": "'e07030' is no color: a CSS name, such as teal, or #e07030"
+    },
+    {
+      "name": "look_color_not_a_name",
+      "about": "color is a CSS name or #e07030: color: teal",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x @look color: 3\n  return y\n}\n",
+      "error": "2:15",
+      "message": "color is a CSS name or #e07030: color: teal"
+    },
+    {
+      "name": "look_flag_not_bool",
+      "about": "hide is a flag: hide, or hide: true",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x @look hide: 2\n  return y\n}\n",
+      "error": "2:15",
+      "message": "hide is a flag: hide, or hide: true"
+    },
+    {
+      "name": "frame_twice",
+      "about": "@frame is written once",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x @frame title: \"A\" @frame title: \"B\"\n  return y\n}\n",
+      "error": "2:27",
+      "message": "@frame is written once"
+    },
+    {
+      "name": "frame_unknown_entry",
+      "about": "@frame takes title, color and continues: 'label'",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x @frame label: \"A\"\n  return y\n}\n",
+      "error": "2:16",
+      "message": "@frame takes title, color and continues: 'label'"
+    },
+    {
+      "name": "frame_continues_with_color",
+      "about": "a continued frame keeps its color: write @frame title: \"Title\", continues",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x @frame title: \"A\", continues, color: red\n  return y\n}\n",
+      "error": "2:39",
+      "message": "a continued frame keeps its color: write @frame title: \"Title\", continues"
+    },
+    {
+      "name": "frame_both_forms",
+      "about": "a frame's title and color are written once: before its '{' or in @frame after its '}'",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  a = x\n  \"A\" {\n    b = a\n  } @frame title: \"B\"\n  return b\n}\n",
+      "error": "5:5",
+      "message": "a frame's title and color are written once: before its '{' or in @frame after its '}'"
+    },
+    {
+      "name": "frame_takes_no_look",
+      "about": "a frame's look is @frame: { … } @frame title: \"Title\"",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  a = x\n  {\n    b = a\n  } @look hide\n  return b\n}\n",
+      "error": "5:6",
+      "message": "a frame's look is @frame: { … } @frame title: \"Title\""
+    },
+    {
+      "name": "body_takes_no_look",
+      "about": "a call with a body shows its look on the return of its body",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  r = repeat(3, v: x) -> {\n    return v\n  } @look hide\n  return r.v\n}\n",
+      "error": "4:6",
+      "message": "a call with a body shows its look on the return of its body"
+    },
+    {
+      "name": "entry_given_twice",
+      "about": "'a' given twice",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x @bake a, a\n  return y\n}\n",
+      "error": "2:18",
+      "message": "'a' given twice"
+    },
+    {
+      "name": "entry_after_comma_next_line",
+      "about": "an entry after ',', on the line of its @: or the entries in parentheses, @name(…)",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x @look hide,\n  z = y\n  return z\n}\n",
+      "error": "3:3",
+      "message": "an entry after ',', on the line of its @: or the entries in parentheses, @name(…)"
+    },
+    {
+      "name": "entry_reserved_word",
+      "about": "A word the language keeps is no entry: the line goes on with the next statement, which refuses it",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x @bake inf\n  return y\n}\n",
+      "error": "2:15"
+    },
+    {
+      "name": "entry_not_a_name",
+      "about": "expected an entry (name, or name: value), found '3'",
+      "text": "geometry graph g(x: Float, p: Vector) -> Float {\n  y = x @bake(3)\n  return y\n}\n",
+      "error": "2:15",
+      "message": "expected an entry (name, or name: value), found '3'"
+    }
+  ]
+}

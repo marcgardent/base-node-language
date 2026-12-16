@@ -7,7 +7,7 @@ expression ends where the next token cannot continue it.
 
 import math
 
-from . import ast
+from . import ast, colors
 from .errors import BnError, Diagnostic
 from .header import edition_error
 from .lexer import WORD_NUMBERS, lex, tokenize
@@ -250,8 +250,12 @@ class Parser:
         return g
 
     def graph_body(self):
-        """After a graph's `{`: its description token or None, its statements and its `}`."""
-        description = self.advance() if self.at_description() else None
+        """After a graph's `{`: its description token or None, its statements and its `}`.
+
+        A string first, then a block that `@frame` follows, is the description and a frame: the
+        frame's title is in its `@frame`, so the string is not."""
+        description = self.advance() if self.at_description() or self.before_framed_block() or \
+            self.at_docstring() else None
         body = []
         while not self.at("}"):
             if self.at("EOF"):
@@ -287,6 +291,28 @@ class Parser:
                 return False
             i += 2
         return self.peek(i).kind == ">" and self.peek(i + 1).kind in ("(", "[")
+
+    def at_docstring(self):
+        """In a .bny, the docstring: a string alone on its line, where a frame's title has its
+        color or its block after it on the same line."""
+        return self.bny and self.at("STRING") and self.peek().line > self.tok.line
+
+    def before_framed_block(self):
+        """A string, then `{ … } @frame` ahead."""
+        if not (self.at("STRING") and self.peek().kind == "{"):
+            return False
+        depth = 0
+        for j in range(self.i + 1, len(self.tokens)):
+            kind = self.tokens[j].kind
+            if kind == "{":
+                depth += 1
+            elif kind == "}":
+                depth -= 1
+                if depth == 0:
+                    at, name = self.tokens[j + 1], self.tokens[min(j + 2, len(self.tokens) - 1)]
+                    return at.kind == "@" and name.kind == "IDENT" and name.text == "frame" \
+                        and name.line == at.line
+        return False
 
     def at_description(self):
         # A string alone: `"Title" {` and `"Title" #color {` are frames
@@ -378,8 +404,8 @@ class Parser:
                              self.peek().kind in ("IDENT", "STRING") and self.peek(2).kind == ":"):
             self.advance()
             fields = self.args(named_only=True)
-            return ast.Return(ast.Record(fields, t.line, t.col), t.line, t.col, self.look())
-        return ast.Return(self.expr(), t.line, t.col, self.look())
+            return self.annotated(ast.Return(ast.Record(fields, t.line, t.col), t.line, t.col), "statement")
+        return self.annotated(ast.Return(self.expr(), t.line, t.col), "statement")
 
     def assign(self, t):
         """`name = value` at `t`: a nameless graph, a call with a body or an expression."""
@@ -395,10 +421,150 @@ class Parser:
         else:
             value = self.expr()
             self.values.add(t.text)
-            return ast.Assign(t.text, value, t.line, t.col, self.look())
+            return self.annotated(ast.Assign(t.text, value, t.line, t.col), "statement")
         self.values.add(t.text)
         # What a body makes shows its look on the return of that body
-        return ast.Assign(t.text, value, t.line, t.col)
+        return self.annotated(ast.Assign(t.text, value, t.line, t.col), "body")
+
+    def annotated(self, s, owner):
+        """A statement `s` given what follows it: its look, its annotations, and a frame around it
+        when `@frame` follows."""
+        s.look, frame, s.annotations = self.annotations(owner)
+        if frame is None:
+            return s
+        f = ast.Frame(frame["title"], frame["color"], [s], s.line, s.col, self.tokens[self.i - 1].line,
+                      frame["continues"])
+        return f
+
+    def annotations(self, owner):
+        """`@ …` and `@name …` after a statement or a frame's `}`: (its look or None, its `@frame` or
+        None, the others). `owner` is "statement", "body" (a call with a body, a graph with no
+        name: no look) or "frame" (a frame's `}`: no look). After a body or a frame, an `@` that
+        is no `@name` is left: the next statement refuses it."""
+        look = frame = None
+        others = []
+        while self.at("@"):
+            name = self.peek()
+            if not (name.kind == "IDENT" and name.text not in ast.LOOK_FLAGS and name.line == self.tok.line):
+                if owner != "statement":
+                    break
+                if look is not None:
+                    self.fail(LOOK_ONCE)
+                look = self.look()
+                continue
+            at = self.advance()
+            self.advance()
+            entries = self.annotation_entries(at)
+            if name.text == "look":
+                if owner == "frame":
+                    self.fail('a frame\'s look is @frame: { … } @frame title: "Title"', name)
+                if owner == "body":
+                    self.fail("a call with a body shows its look on the return of its body", name)
+                if look is not None:
+                    self.fail(LOOK_ONCE, at)
+                look = self.core_look(at, entries)
+            elif name.text == "frame":
+                if frame is not None:
+                    self.fail("@frame is written once", at)
+                frame = self.core_frame(entries)
+            else:
+                others.append(ast.Annotation(name.text, entries, at.line, at.col))
+        return look, frame, others
+
+    def annotation_entries(self, at):
+        """The entries of `@name` at `at`: in parentheses, where they may spread over lines, or
+        without, on the line of the `@`, up to its end or the next `@`."""
+        entries = []
+        if self.at("(") and self.tok.line == at.line:
+            self.advance()
+            self.enter()
+            while not self.accept(")"):
+                entries.append(self.annotation_entry(entries))
+                if self.ends_list(")", what="',' or ')' after an entry"):
+                    break
+            self.leave()
+            return entries
+        while self.at("IDENT") and self.tok.line == at.line:
+            entries.append(self.annotation_entry(entries))
+            if not self.accept(","):
+                break
+            if not (self.at("IDENT") and self.tok.line == at.line):
+                self.fail("an entry after ',', on the line of its @: or the entries in parentheses, @name(…)")
+        return entries
+
+    def annotation_entry(self, entries):
+        """`name: value` or `name`, a flag."""
+        self.not_reserved()
+        t = self.expect("IDENT", what="an entry (name, or name: value)")
+        if any(e.name == t.text for e in entries):
+            self.fail(f"'{t.text}' given twice", t)
+        if not self.accept(":"):
+            return ast.Setting(t.text, None, t.line, t.col)
+        if self.at("COLOR"):
+            c = self.advance()
+            return ast.Setting(t.text, ast.Color(c.text, c.line, c.col), t.line, t.col)
+        # An entry holds no wire: a name there is a word, even one that holds a value
+        values, self.values = self.values, set()
+        value = self.setting_value()
+        self.values = values
+        return ast.Setting(t.text, value, t.line, t.col)
+
+    def core_look(self, at, entries):
+        """`@look label: "Height", color: teal, hide, mute`: the look `@ "Height" #teal hide mute` reads to."""
+        look = ast.Look([], at.line, at.col)
+        for e in entries:
+            if e.name == "label":
+                look.label = self.text_entry(e, '@look label: "Height"')
+            elif e.name == "color":
+                look.color = self.color_entry(e)
+            elif e.name in ast.LOOK_FLAGS:
+                if self.flag_entry(e):
+                    look.flags.append(e.name)
+            else:
+                self.fail(f"@look takes label, color, hide and mute: '{e.name}'", e)
+        if not entries:
+            self.fail("@look with nothing: label, color, hide or mute", at)
+        return look
+
+    def core_frame(self, entries):
+        """`@frame title: "Noise", color: teal, continues`: what a frame's head says."""
+        frame = {"title": None, "color": None, "continues": False}
+        for e in entries:
+            if e.name == "title":
+                frame["title"] = self.text_entry(e, '@frame title: "Title"')
+            elif e.name == "color":
+                frame["color"] = self.color_entry(e)
+            elif e.name == "continues":
+                frame["continues"] = self.flag_entry(e)
+            else:
+                self.fail(f"@frame takes title, color and continues: '{e.name}'", e)
+        if frame["continues"] and frame["color"] is not None:
+            self.fail('a continued frame keeps its color: write @frame title: "Title", continues',
+                      next(e for e in entries if e.name == "color"))
+        return frame
+
+    def text_entry(self, e, example):
+        if not isinstance(e.value, ast.String):
+            self.fail(f"{e.name} is a string: {example}", e)
+        return e.value.value
+
+    def color_entry(self, e):
+        """`color: teal` or `color: #e07030`: the color's text with its `#`, as `#teal` reads."""
+        if isinstance(e.value, ast.Color):
+            return e.value.text
+        if isinstance(e.value, ast.Ref):
+            if colors.rgb(e.value.name) is None or colors.HEX.fullmatch(e.value.name):
+                self.fail(f"'{e.value.name}' is no color: a CSS name, such as teal, or #e07030", e.value)
+            return "#" + e.value.name
+        self.fail("color is a CSS name or #e07030: color: teal", e)
+
+    def flag_entry(self, e):
+        """`hide`, or `hide: true` / `hide: false`."""
+        if e.value is None:
+            return True
+        if not isinstance(e.value, ast.Bool):
+            self.fail(f"{e.name} is a flag: {e.name}, or {e.name}: true", e)
+        return e.value.value
 
     def look(self):
         """`@ "Label" #color hide mute` at the end of a statement, each part optional, or None.
@@ -428,7 +594,14 @@ class Parser:
             self.fail("continued frame keeps its color: write only \"title\" .. {")
         self.expect("{")
         body, end = self.block()
-        return ast.Frame(label and label.text, color and color.text, body, t.line, t.col, end.line, continued)
+        f = ast.Frame(label and label.text, color and color.text, body, t.line, t.col, end.line, continued)
+        at = self.tok
+        _look, frame, f.annotations = self.annotations("frame")
+        if frame is not None:
+            if label or color or continued:
+                self.fail("a frame's title and color are written once: before its '{' or in @frame after its '}'", at)
+            f.label, f.color, f.continued = frame["title"], frame["color"], frame["continues"]
+        return f
 
     def at_body_call(self):
         """`name(…) -> {` or `name[…](…) -> {`, the name qualified or not: a call that takes a body.
@@ -992,7 +1165,9 @@ class Parser:
         self.fail("type expected before '=': name: Type = value", at)
 
 
-CLOSES = {")": "(", "]": "["}  # what each closing bracket closes
+CLOSES = {")": "(", "]": "["}
+
+LOOK_ONCE = "a look is written once: @ … or @look …"  # what each closing bracket closes
 
 
 def reserved(tok):

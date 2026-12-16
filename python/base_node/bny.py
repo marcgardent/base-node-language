@@ -9,6 +9,7 @@ that layout into the braces, arrows and colors of a .bn text, each token at its 
 """
 
 from .ast import LOOK_FLAGS
+from .colors import rgb
 from .errors import BnError, Diagnostic
 from .lexer import Token
 OPEN = ("(", "[", "{")
@@ -173,7 +174,9 @@ class Blocks:
         return ([title] if title.text else []) + rest
 
     def look(self, body):
-        """`@ "Label" teal hide`: the word after the label, when no flag, is the look's color."""
+        """`@ "Label" teal hide`: the word after the label, when no flag, is the look's color; so is
+        a CSS name right after `@`, `@ teal`. Any other word right after `@` names an annotation,
+        `@look hide`, `@frame title: "A", color: teal`: its entries are read as written."""
         depth = 0
         for i, t in enumerate(body):
             if t.kind in OPEN:
@@ -181,11 +184,14 @@ class Blocks:
             elif t.kind in CLOSE:
                 depth -= 1
             elif t.kind == "@" and depth == 0:
-                j = i + 1 + (i + 1 < len(body) and body[i + 1].kind == "STRING")
+                j = i + 1
+                if j < len(body) and body[j].kind == "STRING":
+                    j += 1
+                elif not (j < len(body) and body[j].kind == "IDENT" and rgb(body[j].text) is not None):
+                    continue
                 if j < len(body) and body[j].kind == "IDENT" and body[j].text not in LOOK_FLAGS:
                     c = body[j]
                     body = body[:j] + [Token("COLOR", "#" + c.text, c.line, c.col, c.width)] + body[j + 1:]
-                break
         return body
 
 

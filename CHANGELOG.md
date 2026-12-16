@@ -9,6 +9,19 @@ Versions below 1.0.0 are pre-releases: the text format can change between them.
 
 ### Language
 
+- Added: annotations after a statement or a frame's `}`, `@name` and its entries by name, with or
+  without parentheses, several in a row ([reference, 4.1](spec/reference.md#41-annotations-);
+  [study](docs/studies/frame-annotations.md), variant E):
+  `a = b * 2.0 @look hide @frame title: "Scale", color: teal`. `@look` is the node's look
+  (`label`, `color`, `hide`, `mute`), the long spelling of `@ "Label" #color hide mute`; `@frame`
+  puts a frame around the statement before it, or after a block `{ … }` gives it its `title`,
+  `color` and `continues`, as `"Title" #color { … }` does. A color in an entry is a bare CSS name
+  (`teal`) or a code (`#e07030`). Any other name is a host's, kept in the tree as written. Every text
+  read before reads as before, and the printer still writes the forms before.
+- Added: a string first in a graph's body, then a block that `@frame` follows, is the description
+  and a frame; a first frame with no title after a description, which no text could write, is
+  written `{ … } @frame`. In `.bny`, a docstring followed by a frame with no title reads as a
+  description and that frame, no longer as a frame titled by the docstring.
 - Added: `// @written host@version`, the tool that wrote a text and its version
   ([reference, 1.1](spec/reference.md#11-file-head)): `// @written blender@4.5`. What the version
   means is the host's: a host whose defaults change between versions gives a value the text leaves
@@ -16,6 +29,12 @@ Versions below 1.0.0 are pre-releases: the text format can change between them.
 
 ### Core
 
+- Added: `Annotation` (`name`, `entries`) in the tree, the `annotations` of an `Assign`, a `Return`
+  and a `Frame`, in Python and in Rust. In Python an entry is a `Setting`, its value `None` for a
+  flag and a `Color` for `#teal`; in Rust an `Entry`, its value an `EntryValue`, a color or a value,
+  and the field is left out of the JSON of the tree when empty. In Rust, a struct literal of
+  `Assign`, `Return` or `Frame` gives `annotations: Vec::new()`.
+- Added: `conformance/annotation-cases.json`, read by the Python and the Rust tests.
 - Added: `Header.written`, a `Written` (`host`, `version`) in Python and in Rust; a `@written` that is
   not `host@version` is an error at its column (`@written 'blender': the tool that wrote the text and
   its version, written host@version …`). The host judges the version, through `read_head`'s `get`.

@@ -123,6 +123,22 @@ def test_records_enums_with_match_read_as_rust_reads_them(case):
         assert format_source(bny, syntax="bny", to="bn") == case["formatted"]
 
 
+ANNOTATION_CASES = json.loads((CONFORMANCE_DIR / "annotation-cases.json").read_text(encoding="utf-8"))["cases"]
+
+
+@pytest.mark.parametrize("case", ANNOTATION_CASES, ids=lambda c: c["name"])
+def test_annotations_read_as_rust_reads_them(case):
+    """`@look`, `@frame` and a host's annotations: read and printed as rust/tests/conformance.rs
+    does, and their .bny goes there and back."""
+    if case.get("syntax") == "bny":
+        assert format_source(case["text"], syntax="bny", to="bn") == case["formatted"]
+        return
+    read_as_written(case)
+    if "formatted" in case and case.get("bny", True):
+        bny = format_source(case["formatted"], to="bny")
+        assert format_source(bny, syntax="bny", to="bn") == case["formatted"]
+
+
 def read_as_written(case):
     """A case of conformance/: it prints back as `formatted`, or is refused at `error` with `message`."""
     if "error" in case:

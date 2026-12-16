@@ -5,6 +5,7 @@ pub const EDITION: &str = header::EDITIONS[header::EDITIONS.len() - 1];
 
 pub mod ast;
 mod bny;
+mod colors;
 pub mod errors;
 pub mod format;
 pub mod header;

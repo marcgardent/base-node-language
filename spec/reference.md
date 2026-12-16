@@ -215,18 +215,80 @@ text using them is refused by a toolchain before 1.2.0.
 | `"Title" #color { ... }` | Visual frame (`#e73` or named color `#teal`): a frame's or a look's color, never a value, which is a tuple |
 | `"Title" .. { ... }` | Continuation of a previously opened frame |
 | `"Note" #color {}` | Standalone frame note |
+| `{ ... } @frame title: "Title", color: teal` | The same frame, its look after its block ([4.1](#41-annotations-)) |
+| `x = f() @frame title: "Title"` | A frame around one statement, with no braces |
 
 A field of the return may be a literal: the value of that output when nothing feeds it (`return (color: (0.0, 0.0, 0.0, 0.0))`).
 
-### 4.1 Node Presentation (`@`)
+### 4.1 Annotations (`@`)
+
+*Named annotations since the specification version 1.3.0 ([study](../docs/studies/frame-annotations.md),
+variant E). The Python and Rust parsers read them beside the forms before; the printer writes the
+forms before, which stay canonical until a later minor version.*
+
+What follows a statement, or the `}` of a frame, after `@`, says how what it makes is shown: the
+look of its node, the frame around it, or what a host reads.
 
 ```bn
-p = Position() @ hide
-h = sin(p.x) @ "Height" #e07030
-out = SetPosition(g, offset: o) @ #orange hide mute
+p = Position() @look hide
+h = sin(p.x) @look label: "Height", color: #e07030
+a = b * 2.0 @look hide @frame title: "Scale", color: teal
+{
+  v = velocity.attribute + Normal
+  out = v - push
+} @frame(title: "New Velocity", color: tomato)
+r = Bake(g) @bake cache: true, fast
 ```
 
-Flags: `"Label"`, `#color`, `hide` (collapsed), `mute` (bypassed).
+```
+annotation := '@' IDENT ( '(' entries? ')' | entries? )      without ( : on the line of the @
+entries    := entry (',' entry)* ','?
+entry      := IDENT ':' value | IDENT                         value: a setting's value (5), or a #color
+```
+
+- **An annotation** is a name, then its entries, by name. In parentheses they may spread over lines
+  as a call's arguments do; without, they are on the line of the `@`, and the list ends at the end
+  of that line (`an entry after ',', on the line of its @: or the entries in parentheses, @name(…)`).
+  A `(` on the line of the `@` opens the parentheses. Annotations follow each other with nothing
+  between them, each `@` ending the list before it: commas separate the entries of one annotation,
+  never two annotations. An entry is given once (`'a' given twice`).
+- **An entry** is `name: value`, the value as a setting holds it ([5](#5-expressions)): a literal,
+  a name, a tuple, a call of them, or a color, `#teal`, `#e07030`. It holds no wire: a name there is a
+  word, even one that holds a value. A name alone is a flag: `hide` is `hide: true`.
+- **`@look`**, the look of the node a statement makes, takes `label` (a string), `color`, and the
+  flags `hide` (collapsed) and `mute` (bypassed); another entry, or none, is refused (`@look takes
+  label, color, hide and mute: 'x'`, `@look with nothing: …`). A color is a CSS name, bare and case
+  ignored (`color: teal`), or a code with its `#` (`color: #e07030`); a bare name that is no CSS name is
+  refused, a code with no `#` too (`'e07030' is no color: a CSS name, such as teal, or #e07030`).
+- **`@frame`** puts a frame around what precedes it: the statement it ends, or the block `{ … }` it
+  follows. It takes `title` (a string), `color` and the flag `continues`, more of the last frame of
+  that title in the same block (`"Title" .. {`); a continued frame keeps its color. Several statements
+  in one frame take a block; frames nest as blocks do.
+- **Any other name** is a host's: the core keeps it in the tree as written, its entries in order
+  (`annotations` of the statement or of the frame, each an `Annotation` with its `entries`), and
+  prints it back. What it means, and whether it is allowed there, the host says.
+- **Where.** After an assignment or a `return`, every annotation. After a call with a body or a graph
+  with no name, no look, which is on the `return` of its body (`a call with a body shows its look on
+  the return of its body`): `@frame` and a host's are kept. After a frame's `}`, `@frame` and a host's,
+  no look (`a frame's look is @frame: …`). After a `match`, `@` is the look of the statement, as
+  any `@`.
+- **The forms before** are read as ever: `@ "Label" #color hide mute`, the short spelling of `@look`
+  (a word right after `@` that is `hide` or `mute` is its flag, any other names an annotation), and a
+  frame's head before its block. A look or a frame is written once, in one of them (`a look is
+  written once: @ … or @look …`, `a frame's title and color are written once: before its '{' or in
+  @frame after its '}'`, `@frame is written once`).
+- **A description, then a frame.** A string first in a graph's body, then a block that `@frame`
+  follows, is the description and a frame: `"Doubles x"` then `{ … } @frame title: "Scale"`. A
+  string followed by `{` is otherwise a frame's title, as before.
+- **Printing.** `@look` and `@frame` read to the trees of the forms before, and print as them:
+  `@ "Height" #e07030`, `"Scale" #teal { … }`. A first frame with no title after a description, which
+  the form before cannot write, prints `{ … } @frame color: teal`, and a host's annotations print
+  without parentheses, on their line.
+
+**Edition and versions.** The syntax is added to Edition 2026: every text valid before reads as
+before, as `@` followed by a word other than `hide` or `mute`, and an `@` after a frame's `}`, were
+errors. It is a minor version of the specification and of the Python and Rust packages with it. A
+text using them is refused by a toolchain before 1.3.0.
 
 ## 5. Expressions
 
@@ -392,7 +454,7 @@ A `.bn` text may come from anyone. Reading one ends with a tree or an error, nev
 | Limit | Value | What counts |
 |---|---|---|
 | Source size | 4 MiB | The bytes of the text, in UTF-8 |
-| Nesting | 32 | What is open at once: `(…)`, the arguments or options of a call, a `{…}` block (frame, panel, the body of a call or of a nameless graph, the cases of a `match`), each prefix `-` or `not`, and the branches of each `? :` (a chain `a ? x : b ? y : …` opens one per `?`) |
+| Nesting | 32 | What is open at once: `(…)`, the arguments or options of a call, the entries of an annotation in parentheses, a `{…}` block (frame, panel, the body of a call or of a nameless graph, the cases of a `match`), each prefix `-` or `not`, and the branches of each `? :` (a chain `a ? x : b ? y : …` opens one per `?`) |
 | Expression height | 256 | The nodes one inside another in an expression: a name or a literal is 1, and each operator, call, tuple, `.socket`, `with` or `match` is one more than the tallest of what it holds. A chain counts for its length: `a + b + c` is 3, and so is a pipe of two steps |
 | Integer | 2⁶³ − 1 | The digits of an integer literal; a float literal written with digits must be finite (`1e999` is refused), infinity is written `inf` |
 
@@ -414,9 +476,11 @@ A `.bny` file is a Base Node text with Python's layout. It is not Python: it rea
 | `"description"`, first statement | `"""description"""`, first line of the graph's body, on several lines when it holds line breaks |
 | `#teal`, `#e07030`, `#e73` (frame, look) | `teal`, `0xe07030`, `0xe73` |
 
-Kept as in `.bn`: `name: value`, `@` looks, `in 2..` bounds, `[…]` settings, `<T>` templates, panels and their braces in a signature, `use`, `graph`, `return`, `_`, `record` and `enum` declarations, `with (…)`, `match subject { … }` and its braces, and the precedence: `a < b >> f()` is `(a < b) >> f()`, and the printer writes these parentheses.
+Kept as in `.bn`: `name: value`, `@` looks and annotations (`@look hide`, `@frame title: "A", color: teal` after a statement, a color by its code `0xe07030` there), `in 2..` bounds, `[…]` settings, `<T>` templates, panels and their braces in a signature, `use`, `graph`, `return`, `_`, `record` and `enum` declarations, `with (…)`, `match subject { … }` and its braces, and the precedence: `a < b >> f()` is `(a < b) >> f()`, and the printer writes these parentheses.
 
 **Layout.** A graph, a frame, a call with a body and a nameless graph open a block with `:`; its body is the lines indented further, to the first line back at the opener's level or less. An empty block is `pass` on the opener's line, or alone in the body. Indentation is spaces (a tab is refused); a line indented to no open level is refused (`unindent does not match any outer level`). Inside `(…)`, `[…]` and `{…}`, line breaks and indentation mean nothing. Outside them, a line indented further than a statement that opened no block continues it when it starts with `>>`, an operator (`+ - * / ⋅ × < <= > >= == != and or xor dot cross`), `if`, `else` or `@`; any other is refused (`unexpected indent`).
+
+**Annotations.** A word right after `@` that is a CSS name is the color of a look as before (`@ teal`); any other names an annotation, `hide` and `mute` aside. A `.bny` block has no `}`: an annotation after a frame or a call with a body has no `.bny` spelling, and printing it as `.bny` fails (`an annotation after a frame has no .bny spelling: @group`); a frame keeps its head, `"Title" teal:`. A docstring, a string alone on its line, is the description, a frame with no title after it too.
 
 **Words.** `if`, `else`, `pass`, `True` and `False` are reserved in `.bny`, beside the words of §2; `true` and `false` stay reserved too. A `.bn` text that uses `if`, `else` or `pass` as a name has no `.bny` spelling, and printing it as `.bny` fails. `|>`, `?`, `//`, `true` and `false` are refused, each with the `.bny` spelling in its message.
 

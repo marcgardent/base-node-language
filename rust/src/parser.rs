@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use crate::ast::*;
+use crate::colors::is_css_name;
 use crate::errors::BnError;
 use crate::lexer::{lex, tokenize};
 use crate::syntax::Syntax;
@@ -32,6 +33,31 @@ pub const ZONE_NAMES: [(&str, &[&str]); 3] = [
 /// The contextual words that declare a type at the top of a file, followed by its name: each stays
 /// a name anywhere else (spec/reference.md, 3.5).
 const TYPE_WORDS: [&str; 2] = ["record", "enum"];
+
+/// The words of a node's look after `@`, `@ hide mute`: no annotation takes their name.
+const LOOK_FLAGS: [&str; 2] = ["hide", "mute"];
+
+const LOOK_ONCE: &str = "a look is written once: @ … or @look …";
+
+/// What owns the annotations being read: a statement takes a look, a call with a body and a
+/// frame's `}` take none.
+#[derive(Clone, Copy, PartialEq)]
+enum Owner {
+    Statement,
+    Body,
+    Frame,
+}
+
+/// What `@frame` says: a frame's title, its color, whether it continues an earlier one.
+#[derive(Default)]
+struct FrameLook {
+    title: Option<String>,
+    color: Option<String>,
+    continues: bool,
+}
+
+/// A statement's look, its `@frame`, and the annotations of a host.
+type Annotated = (Option<Look>, Option<FrameLook>, Vec<Annotation>);
 /// What the word after `match` may not be, for `match` to open a choice: an operator or a word that
 /// goes on with a value named match (`match dot n`, `match in 0.0..1.0`).
 const NOT_A_SUBJECT: [&str; 5] = ["dot", "cross", "in", "as", "with"];
@@ -456,12 +482,16 @@ impl<'a> Parser<'a> {
     }
 
     /// After a graph's `{`: its description, its statements and its `}`.
+    ///
+    /// A string first, then a block that `@frame` follows, is the description and a frame: the
+    /// frame's title is in its `@frame`, so the string is not.
     fn graph_body(&mut self) -> Result<(Option<Token>, Vec<Stmt>, Token), BnError> {
-        let description = if self.at_description() {
-            Some(self.advance())
-        } else {
-            None
-        };
+        let description =
+            if self.at_description() || self.before_framed_block() || self.at_docstring() {
+                Some(self.advance())
+            } else {
+                None
+            };
         let mut body = Vec::new();
         while !self.at("}") {
             if self.at("EOF") {
@@ -523,6 +553,34 @@ impl<'a> Parser<'a> {
             i += 2;
         }
         self.peek(i).is(">") && (self.peek(i + 1).is("(") || self.peek(i + 1).is("["))
+    }
+
+    /// In a .bny, the docstring: a string alone on its line, where a frame's title has its color
+    /// or its block after it on the same line.
+    fn at_docstring(&self) -> bool {
+        self.bny && self.at("STRING") && self.peek(1).line > self.tok().line
+    }
+
+    /// A string, then `{ … } @frame` ahead.
+    fn before_framed_block(&self) -> bool {
+        if !(self.at("STRING") && self.peek(1).is("{")) {
+            return false;
+        }
+        let mut depth = 0usize;
+        for j in self.i + 1..self.tokens.len() {
+            if self.tokens[j].is("{") {
+                depth += 1;
+            } else if self.tokens[j].is("}") {
+                depth -= 1;
+                if depth == 0 {
+                    let (at, name) = (self.token(j + 1), self.token(j + 2));
+                    return at.is("@")
+                        && name.is_with_text("IDENT", "frame")
+                        && name.line == at.line;
+                }
+            }
+        }
+        false
     }
 
     fn at_description(&self) -> bool {
@@ -694,13 +752,14 @@ impl<'a> Parser<'a> {
         } else {
             ReturnValue::Expr(self.expr()?)
         };
-        let look = self.look()?;
-        Ok(Stmt::Return(Return {
+        let r = Stmt::Return(Return {
             value,
             line: t.line,
             col: t.col,
-            look,
-        }))
+            look: None,
+            annotations: Vec::new(),
+        });
+        self.annotated(r, Owner::Statement)
     }
 
     /// `name = value` at `t`: a nameless graph, a call with a body or an expression.
@@ -725,17 +784,279 @@ impl<'a> Parser<'a> {
         };
         self.values.insert(t.text.clone());
         // What a body makes shows its look on the return of that body
-        let look = match value {
-            AssignValue::Expr(_) => self.look()?,
-            _ => None,
+        let owner = match value {
+            AssignValue::Expr(_) => Owner::Statement,
+            _ => Owner::Body,
         };
-        Ok(Stmt::Assign(Assign {
+        let a = Stmt::Assign(Assign {
             name: t.text,
             value,
             line: t.line,
             col: t.col,
-            look,
+            look: None,
+            annotations: Vec::new(),
+        });
+        self.annotated(a, owner)
+    }
+
+    /// A statement `s` given what follows it: its look, its annotations, and a frame around it
+    /// when `@frame` follows.
+    fn annotated(&mut self, mut s: Stmt, owner: Owner) -> Result<Stmt, BnError> {
+        let (look, frame, others) = self.annotations(owner)?;
+        let (line, col) = match &mut s {
+            Stmt::Assign(a) => {
+                a.look = look;
+                a.annotations = others;
+                (a.line, a.col)
+            }
+            Stmt::Return(r) => {
+                r.look = look;
+                r.annotations = others;
+                (r.line, r.col)
+            }
+            Stmt::Frame(f) => (f.line, f.col),
+        };
+        let Some(frame) = frame else {
+            return Ok(s);
+        };
+        Ok(Stmt::Frame(Frame {
+            label: frame.title,
+            color: frame.color,
+            body: vec![s],
+            line,
+            col,
+            end: self.token(self.i - 1).line,
+            continued: frame.continues,
+            annotations: Vec::new(),
         }))
+    }
+
+    /// `@ …` and `@name …` after a statement or a frame's `}`: its look, its `@frame`, the others.
+    /// After a body or a frame, an `@` that is no `@name` is left: the next statement refuses it.
+    fn annotations(&mut self, owner: Owner) -> Result<Annotated, BnError> {
+        let (mut look, mut frame, mut others) = (None, None, Vec::new());
+        while self.at("@") {
+            let name = self.peek(1).clone();
+            if !(name.is("IDENT")
+                && !LOOK_FLAGS.contains(&name.text.as_str())
+                && name.line == self.tok().line)
+            {
+                if owner != Owner::Statement {
+                    break;
+                }
+                if look.is_some() {
+                    return Err(self.fail(LOOK_ONCE, None));
+                }
+                look = self.look()?;
+                continue;
+            }
+            let at = self.advance();
+            self.advance();
+            let entries = self.annotation_entries(&at)?;
+            match name.text.as_str() {
+                "look" => {
+                    if owner == Owner::Frame {
+                        return Err(self.fail(
+                            "a frame's look is @frame: { … } @frame title: \"Title\"",
+                            Some(&name),
+                        ));
+                    }
+                    if owner == Owner::Body {
+                        return Err(self.fail(
+                            "a call with a body shows its look on the return of its body",
+                            Some(&name),
+                        ));
+                    }
+                    if look.is_some() {
+                        return Err(self.fail(LOOK_ONCE, Some(&at)));
+                    }
+                    look = Some(self.core_look(&at, &entries)?);
+                }
+                "frame" => {
+                    if frame.is_some() {
+                        return Err(self.fail("@frame is written once", Some(&at)));
+                    }
+                    frame = Some(self.core_frame(&entries)?);
+                }
+                _ => others.push(Annotation {
+                    name: name.text.clone(),
+                    entries,
+                    line: at.line,
+                    col: at.col,
+                }),
+            }
+        }
+        Ok((look, frame, others))
+    }
+
+    /// The entries of `@name` at `at`: in parentheses, where they may spread over lines, or
+    /// without, on the line of the `@`, up to its end or the next `@`.
+    fn annotation_entries(&mut self, at: &Token) -> Result<Vec<Entry>, BnError> {
+        let mut entries = Vec::new();
+        if self.at("(") && self.tok().line == at.line {
+            self.advance();
+            self.enter()?;
+            while self.accept(")").is_none() {
+                let e = self.annotation_entry(&entries)?;
+                entries.push(e);
+                if self.ends_list(")", Some("',' or ')' after an entry"))? {
+                    break;
+                }
+            }
+            self.leave();
+            return Ok(entries);
+        }
+        while self.at("IDENT") && self.tok().line == at.line {
+            let e = self.annotation_entry(&entries)?;
+            entries.push(e);
+            if self.accept(",").is_none() {
+                break;
+            }
+            if !(self.at("IDENT") && self.tok().line == at.line) {
+                return Err(self.fail(
+                    "an entry after ',', on the line of its @: or the entries in parentheses, @name(…)",
+                    None,
+                ));
+            }
+        }
+        Ok(entries)
+    }
+
+    /// `name: value` or `name`, a flag.
+    fn annotation_entry(&mut self, entries: &[Entry]) -> Result<Entry, BnError> {
+        self.not_reserved(0)?;
+        let t = self.expect("IDENT", Some("an entry (name, or name: value)"))?;
+        if entries.iter().any(|e| e.name == t.text) {
+            return Err(self.fail(format!("'{}' given twice", t.text), Some(&t)));
+        }
+        let value = if self.accept(":").is_none() {
+            None
+        } else if self.at("COLOR") {
+            Some(EntryValue::Color(self.advance().text))
+        } else {
+            // An entry holds no wire: a name there is a word, even one that holds a value
+            let values = std::mem::take(&mut self.values);
+            let value = self.setting_value();
+            self.values = values;
+            Some(EntryValue::Value(value?))
+        };
+        Ok(Entry {
+            name: t.text,
+            value,
+            line: t.line,
+            col: t.col,
+        })
+    }
+
+    /// `@look label: "Height", color: teal, hide, mute`: the look `@ "Height" #teal hide mute`
+    /// reads to.
+    fn core_look(&self, at: &Token, entries: &[Entry]) -> Result<Look, BnError> {
+        let mut look = Look {
+            flags: Vec::new(),
+            line: at.line,
+            col: at.col,
+            label: None,
+            color: None,
+        };
+        for e in entries {
+            match e.name.as_str() {
+                "label" => look.label = Some(self.text_entry(e, "@look label: \"Height\"")?),
+                "color" => look.color = Some(self.color_entry(e)?),
+                "hide" | "mute" => {
+                    if self.flag_entry(e)? {
+                        look.flags.push(e.name.clone());
+                    }
+                }
+                _ => {
+                    return Err(self.fail_at(
+                        e.line,
+                        e.col,
+                        format!("@look takes label, color, hide and mute: '{}'", e.name),
+                    ))
+                }
+            }
+        }
+        if entries.is_empty() {
+            return Err(self.fail("@look with nothing: label, color, hide or mute", Some(at)));
+        }
+        Ok(look)
+    }
+
+    /// `@frame title: "Noise", color: teal, continues`: what a frame's head says.
+    fn core_frame(&self, entries: &[Entry]) -> Result<FrameLook, BnError> {
+        let mut frame = FrameLook::default();
+        for e in entries {
+            match e.name.as_str() {
+                "title" => frame.title = Some(self.text_entry(e, "@frame title: \"Title\"")?),
+                "color" => frame.color = Some(self.color_entry(e)?),
+                "continues" => frame.continues = self.flag_entry(e)?,
+                _ => {
+                    return Err(self.fail_at(
+                        e.line,
+                        e.col,
+                        format!("@frame takes title, color and continues: '{}'", e.name),
+                    ))
+                }
+            }
+        }
+        if frame.continues && frame.color.is_some() {
+            let e = entries.iter().find(|e| e.name == "color").expect("a color");
+            return Err(self.fail_at(
+                e.line,
+                e.col,
+                "a continued frame keeps its color: write @frame title: \"Title\", continues",
+            ));
+        }
+        Ok(frame)
+    }
+
+    fn text_entry(&self, e: &Entry, example: &str) -> Result<String, BnError> {
+        match &e.value {
+            Some(EntryValue::Value(Expr::String(s))) => Ok(s.value.clone()),
+            _ => Err(self.fail_at(
+                e.line,
+                e.col,
+                format!("{} is a string: {}", e.name, example),
+            )),
+        }
+    }
+
+    /// `color: teal` or `color: #e07030`: the color's text with its `#`, as `#teal` reads.
+    fn color_entry(&self, e: &Entry) -> Result<String, BnError> {
+        match &e.value {
+            Some(EntryValue::Color(c)) => Ok(c.clone()),
+            Some(EntryValue::Value(Expr::Ref(r))) => {
+                if !is_css_name(&r.name) {
+                    return Err(self.fail_at(
+                        r.line,
+                        r.col,
+                        format!(
+                            "'{}' is no color: a CSS name, such as teal, or #e07030",
+                            r.name
+                        ),
+                    ));
+                }
+                Ok(format!("#{}", r.name))
+            }
+            _ => Err(self.fail_at(e.line, e.col, "color is a CSS name or #e07030: color: teal")),
+        }
+    }
+
+    /// `hide`, or `hide: true` / `hide: false`.
+    fn flag_entry(&self, e: &Entry) -> Result<bool, BnError> {
+        match &e.value {
+            None => Ok(true),
+            Some(EntryValue::Value(Expr::Bool(b))) => Ok(b.value),
+            _ => Err(self.fail_at(
+                e.line,
+                e.col,
+                format!("{0} is a flag: {0}, or {0}: true", e.name),
+            )),
+        }
+    }
+
+    fn fail_at(&self, line: usize, col: usize, message: impl Into<String>) -> BnError {
+        BnError::new(self.filename, line, col, message)
     }
 
     fn look(&mut self) -> Result<Option<Look>, BnError> {
@@ -802,7 +1123,9 @@ impl<'a> Parser<'a> {
         }
         self.expect("{", None)?;
         let (body, end) = self.block(None)?;
-        Ok(Frame {
+        let at = self.tok().clone();
+        let (_look, frame, annotations) = self.annotations(Owner::Frame)?;
+        let mut f = Frame {
             label,
             color,
             body,
@@ -810,7 +1133,20 @@ impl<'a> Parser<'a> {
             col: t.col,
             end: end.line,
             continued,
-        })
+            annotations,
+        };
+        if let Some(frame) = frame {
+            if f.label.is_some() || f.color.is_some() || f.continued {
+                return Err(self.fail(
+                    "a frame's title and color are written once: before its '{' or in @frame after its '}'",
+                    Some(&at),
+                ));
+            }
+            f.label = frame.title;
+            f.color = frame.color;
+            f.continued = frame.continues;
+        }
+        Ok(f)
     }
 
     /// `name(…) -> {` or `name[…](…) -> {`, the name qualified or not: a call that takes a body.
