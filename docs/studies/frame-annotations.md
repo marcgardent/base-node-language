@@ -75,13 +75,30 @@ Measured with the Python parser on the Blender host's corpus: 889 texts converte
 | Continued (`..`) | 219 | 11 % |
 | Notes (empty) | 39 | 2 % |
 | Inside another frame | 240 | 12 % (depth 2: 19, depth 3: 2) |
+| Around one statement only | 970 | 47 % |
 
 Lines from `{` to `}`: median 5, 90 % at most 21, 99 % at most 46, the longest 141; 210 frames
 are longer than 20 lines.
 
 So a frame almost always has a title, rarely a color, and is short. One frame in ten is long
 enough that its last line is off the screen when its first one is read: there, a title at the end is
-a title the reader finds last.
+a title the reader finds last. And almost one frame in two holds a single statement: there, the
+braces are all the block there is.
+
+## `@` in Base Node today
+
+The language already gives `@` one meaning, the look of what a statement makes, and uses it in
+two other places as plain text:
+
+| Where | Form | What it is |
+|---|---|---|
+| After an assignment | `h = sin(p.x) @ "Height" #e07030 hide` | The look of the node the statement makes: its label, its color, `hide`, `mute` ([reference 4.1](../../spec/reference.md#41-node-presentation-)) |
+| After a `return` | `return g \|> SetShadeSmooth() @ mute` | The same look, on the node the return makes; a call with a body shows its look on the `return` of its body |
+| After a `match` | `s = match m { … } @ "Speed"` | The statement's look again, after the `}` of the match |
+| A file's head | `// @module waves`, `// @title Ripples` | Directives, inside comments: not a token of the grammar |
+| `.bny` | a line starting with `@`, indented | Continues the statement above with its look |
+
+So `@` is postfix already, and only ever marks presentation. The proposal stays in that line.
 
 ## Precedents
 
@@ -169,7 +186,7 @@ learns only at the `}` that the block belongs to a frame opened earlier.
 
 ## Variants
 
-The position and the list of annotations can be taken apart. Three variants:
+The position and the list of annotations can be taken apart. Four variants:
 
 **A. The proposal as written.** Named entries only, for frames:
 `{ … } @title: "Noise", color: #teal`. Self-describing and open to more keys. But a frame's look and
@@ -194,11 +211,43 @@ the printer must pick one, and the language says which, as it does for arguments
 | Spellings of one frame | 1 | 1 | 2 (one canonical) |
 | Matches the author's example | yes | not the keys | yes |
 
-**Recommendation: B.** The gain the author asks for is the position: a frame as a plain block,
-nested as any block, its look at the end like a node's. B gives exactly that with the grammar the
-language already has, and keeps one look for everything. The keys of A and C answer a need that
-no text has yet (edge case 8); when one appears, named entries can be added to the look of nodes and
-frames together, as a minor version.
+**D. A frame as an annotation, on a block or on one statement.** The author's follow-up: if a
+frame's look follows what it holds, any statement can be a frame without braces. The frame is then
+named in the annotation, written as a call:
+
+```bn
+a = b * 2.0 @frame(title: "Scale", color: #teal)
+h = sin(p.x) @ "Height" #e07030 @frame(title: "Waves")
+{
+  v = velocity.attribute + Normal
+  out = v - push
+} @frame(title: "New Velocity")
+```
+
+- **What it frames** is what precedes the `@frame`: the nodes of one statement (all of them, as a
+  block around that statement frames them today), or a block. Several statements still take a block.
+- **Why a call** rather than `@frame title: …, color: …`: the parentheses close the list, so it may
+  spread over lines as any call does (edge case 3 disappears), and it reads as the rest of the
+  language, `name(key: value)`, as GraphQL's `@deprecated(reason: …)` and Java's
+  `@Annotation(key = value)`.
+- **The name says what is annotated.** `@ "Label" #teal` stays the node's look; `@frame(…)` is
+  always a frame around what precedes. After a `match`, `} @frame(…)` frames the statement:
+  edge case 2 becomes two names instead of three meanings of one sign.
+- **Gain**: 970 frames of the corpus (47 %) lose their braces and a level of indentation.
+- **Limits**: two statements in a row with `@frame(title: "X")` are two frames, as two blocks of one
+  title are today; one frame around them takes a block, or `continues: true` on the second.
+  Inside an expression (`f(x @frame(…))`) a frame would be a new feature: a look, today, is only
+  on a statement. A color stays the token (`color: #teal`), not a string (`"testse"`), which would
+  accept any text.
+- **Open by its name**: other annotations could follow the same shape later (`@group(…)`), each a
+  name the core knows or a host's.
+
+**Recommendation: D.** Of A, B and C, B is the smallest: a frame as a plain block, its look at the
+end like a node's, with the grammar the language already has. D goes further for a real gain: half
+the frames of the corpus need no braces at all, the name `frame` tells a frame from a node's look
+where `} @` is ambiguous today, and the parentheses make the line rule unnecessary. Its cost is one
+new form, `@name(key: value)`, built from the call the language already has; the node's look
+`@ "Label" #teal hide` stays as it is.
 
 ## Migration
 
@@ -208,7 +257,7 @@ Edition 2026; a deprecation lasts one minor version at least; a change that brea
 edition.
 
 1. **1.3.0, Edition 2026: read both.** The parser, in Python and in Rust, reads the postfix form
-   after a frame's `}`, on the `}` line (edge case 3). Both forms read to the same `Frame`; a
+   after a frame's `}` (with D, after a statement too: a `Frame` around that one statement). Both forms read to the same `Frame`; a
    frame written both ways is refused (edge case 5). This is additive: `} @` was an error
    (edge case 1). The conformance corpus gains the new form beside the old.
 2. **1.3.0 or 1.4.0: the new form is canonical.** The printer and `base-node fmt` write the postfix
@@ -230,13 +279,14 @@ The editors' grammars (`editors/`) highlight `} @` and the look after it; the re
 
 ## Decisions for the author
 
-1. **Which variant?** A (named entries, frames only), B (the node's look after the block,
-   recommended) or C (one look for nodes and frames, both spellings).
+1. **Which variant?** A (named entries, frames only), B (the node's look after the block),
+   C (one look for nodes and frames, both spellings) or D (`@frame(…)` after a block or one
+   statement, recommended).
 2. **When is the new form canonical?** In 1.3.0, with reading both (one step), or in 1.4.0, one
    minor version after, so that hosts and editors read the new form before they meet it
    (recommended).
-3. **Continuation.** A part of the look, `@ "Noise" ..` (recommended with B), or a key,
-   `continues: true` (with A or C).
+3. **Continuation.** A part of the look, `@ "Noise" ..` (with B), or a key, `continues: true`
+   (with A, C or D, recommended with D).
 4. **Colors.** The color token, `#teal` (recommended), or bare names as well, `color: Red`.
 5. **A description, then a frame** (edge case 4). The reader rule, one canonical form
    (recommended), or the printer rule, no lookahead in the parsers.
