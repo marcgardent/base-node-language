@@ -1,4 +1,4 @@
-# Study: a frame as a plain block, its title and color after it
+# Study: a frame as a plain block, its look after it, and `@` as named annotations
 
 **State:** open, 2026-12-16. A study, no code: it structures a proposal of the author, weighs it
 against the frames of Edition 2026 and other languages, and lays out a path. The decisions it asks
@@ -186,7 +186,7 @@ learns only at the `}` that the block belongs to a frame opened earlier.
 
 ## Variants
 
-The position and the list of annotations can be taken apart. Four variants:
+The position and the list of annotations can be taken apart. Five variants:
 
 **A. The proposal as written.** Named entries only, for frames:
 `{ … } @title: "Noise", color: #teal`. Self-describing and open to more keys. But a frame's look and
@@ -242,12 +242,60 @@ h = sin(p.x) @ "Height" #e07030 @frame(title: "Waves")
 - **Open by its name**: other annotations could follow the same shape later (`@group(…)`), each a
   name the core knows or a host's.
 
-**Recommendation: D.** Of A, B and C, B is the smallest: a frame as a plain block, its look at the
-end like a node's, with the grammar the language already has. D goes further for a real gain: half
-the frames of the corpus need no braces at all, the name `frame` tells a frame from a node's look
-where `} @` is ambiguous today, and the parentheses make the line rule unnecessary. Its cost is one
-new form, `@name(key: value)`, built from the call the language already has; the node's look
-`@ "Label" #teal hide` stays as it is.
+**E. Named annotations everywhere: `@name(…)` or `@name …`.** The author's second follow-up: make
+every `@` a named annotation, the node's look included, so that `@` is less obscure and an editor
+can complete it. D is then one case of a general rule.
+
+```bn
+p = Position() @look hide
+h = sin(p.x) @look label: "Height", color: #e07030
+a = b * 2.0 @frame title: "Scale", color: teal
+out = v - push @look hide @frame title: "New Velocity"
+{
+  v = velocity.attribute + Normal
+  out = v - push
+} @frame(
+  title: "A title long enough that the list spreads over lines",
+  color: teal)
+```
+
+```
+annotation := '@' IDENT ( '(' entries? ')' | entries? )      without ( : on the line of the @
+entries    := entry (',' entry)* ','?
+entry      := IDENT ':' value                                  value: a setting's value (5), or a #color
+            | IDENT                                            a flag: hide is hide: true
+```
+
+- **One rule for every `@`.** An annotation is a name, then its entries, by name: in parentheses,
+  where they may spread over lines as a call's arguments do, or without, to the end of the line
+  (edge case 3's rule, kept only there). A `(` right after the name, a space between or not, opens
+  the parentheses: no entry starts with `(`. Several annotations follow each other, each `@` ending
+  the list before it.
+- **Less obscure.** `@ "Height" #e07030 hide` says what it is only to who knows §4.1;
+  `@look label: "Height", color: #e07030, hide` says it. The name is the documentation.
+- **Completion.** After `@`, an editor lists the names (`look`, `frame`, a host's); after `@look `,
+  the keys of `look` (`label`, `color`, `hide`, `mute`); after `color: `, the colors. Today's look has
+  nothing to complete: a string, a `#`, a flag, by position.
+- **The core's names and a host's.** The core knows `look` (`label`, `color`, `hide`, `mute`) and
+  `frame` (`title`, `color`, `continues`), and refuses an unknown key or a key given twice there. Any
+  other name is kept in the tree, its entries as written, for a host to read or refuse, as the
+  directives of a file's head are (edge case 8): `@bake(cache: true)` means nothing to the core.
+- **Colors.** A bare name, `color: teal`, reads as an enum value does in a call's settings; the
+  core takes it for one of the 148 CSS names, case ignored, and refuses another. A color by its code
+  keeps the token, `color: #e07030`. The canonical form is the name where there is one, as the
+  printer does today.
+- **Cost.** Longer: 4,722 of the corpus's 5,710 looks are a lone `hide`, `@ hide` becoming
+  `@look hide`, four characters more; a labelled look takes about twenty more. And during Edition
+  2026, the old look is read too: `@ "Height" #e07030 hide` is the short spelling of
+  `@look label: "Height", color: #e07030, hide`, deprecated as the prefix frame is.
+- **Canonical layout.** Without parentheses while the statement fits on its line, with parentheses
+  when the list spreads (§5.1): one layout, decided by the width, as for a call.
+
+**Recommendation: E.** It keeps D's gains (no braces for the 47 % of frames around one statement, a
+name that tells a frame from a look, a list that may spread) and makes them the rule for every `@`:
+one shape to learn, written in the language's own `name: value`, that an editor can complete and a
+host can extend without a new grammar. Its price is a few characters on each look and a second
+spelling of the look while Edition 2026 is read.
 
 ## Migration
 
@@ -256,9 +304,11 @@ in the LTS, a minor version may add syntax that every older text ignores; nothin
 Edition 2026; a deprecation lasts one minor version at least; a change that breaks a text is a new
 edition.
 
-1. **1.3.0, Edition 2026: read both.** The parser, in Python and in Rust, reads the postfix form
-   after a frame's `}` (with D, after a statement too: a `Frame` around that one statement). Both forms read to the same `Frame`; a
-   frame written both ways is refused (edge case 5). This is additive: `} @` was an error
+1. **1.3.0, Edition 2026: read both.** The parser, in Python and in Rust, reads the annotations
+   after a frame's `}` and after a statement (with D and E, a `Frame` around that one statement;
+   with E, `@look …` too, to the same `Look` as `@ …`). Both forms read to the same tree; a frame or
+   a look written both ways is refused (edge case 5). A name the core does not know is kept for the
+   host: the tree gains a list of annotations, an addition. This is additive: `} @` was an error
    (edge case 1). The conformance corpus gains the new form beside the old.
 2. **1.3.0 or 1.4.0: the new form is canonical.** The printer and `base-node fmt` write the postfix
    form, with the rule of edge case 4 so that every printed text reads back; a text formatted again
@@ -274,21 +324,25 @@ edition.
    also what closes edge case 4 for good: a string followed by `{` would then always be a
    description and a frame.
 
-The editors' grammars (`editors/`) highlight `} @` and the look after it; the reference changes in
-§4 (the table of statements and §4.1, which would describe one look for nodes and frames) and §8.
+The editors' grammars (`editors/`) highlight `@name` and its keys, and gain the completion of E;
+the reference changes in §4 (the table of statements, and §4.1, which would describe annotations,
+`look` and `frame` among them) and §8.
 
 ## Decisions for the author
 
 1. **Which variant?** A (named entries, frames only), B (the node's look after the block),
-   C (one look for nodes and frames, both spellings) or D (`@frame(…)` after a block or one
-   statement, recommended).
-2. **When is the new form canonical?** In 1.3.0, with reading both (one step), or in 1.4.0, one
+   C (one look for nodes and frames, both spellings), D (`@frame(…)` after a block or one
+   statement) or E (every `@` a named annotation, `@look` and `@frame` included, recommended).
+2. **Parentheses.** Read with and without (recommended, E), the printer choosing by the width; or
+   always with them, one spelling and no line rule.
+3. **When is the new form canonical?** In 1.3.0, with reading both (one step), or in 1.4.0, one
    minor version after, so that hosts and editors read the new form before they meet it
    (recommended).
-3. **Continuation.** A part of the look, `@ "Noise" ..` (with B), or a key, `continues: true`
-   (with A, C or D, recommended with D).
-4. **Colors.** The color token, `#teal` (recommended), or bare names as well, `color: Red`.
-5. **A description, then a frame** (edge case 4). The reader rule, one canonical form
+4. **Continuation.** A part of the look, `@ "Noise" ..` (with B), or a key, `continues: true`
+   (with A, C, D or E, recommended).
+5. **Colors.** A bare CSS name, `color: teal`, and the token for a code, `#e07030` (recommended
+   with E); or the token only, `color: #teal`.
+6. **A description, then a frame** (edge case 4). The reader rule, one canonical form
    (recommended), or the printer rule, no lookahead in the parsers.
 
 ## Out of scope
