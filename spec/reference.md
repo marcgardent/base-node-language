@@ -1,6 +1,6 @@
 # Base Node (`.bn`) Language Reference
 
-Language Edition 2026 · Specification Version 1.2.0 (the LTS).  
+Language Edition 2026 · Specification Version 1.4.0 (the LTS).  
 See [Versioning Specification](versioning.md) for stability policies and release lifecycles.
 
 This reference is the language: how a text is read, printed and formatted. It names no destination.
@@ -212,19 +212,19 @@ text using them is refused by a toolchain before 1.2.0.
 | `return expr` | Single output return |
 | `return (A: e1, B: e2)` | Multi-output return |
 | no `return` | A graph may leave its return out: its outputs, if it has any, give nothing |
-| `"Title" #color { ... }` | Visual frame (`#e73` or named color `#teal`): a frame's or a look's color, never a value, which is a tuple |
-| `"Title" .. { ... }` | Continuation of a previously opened frame |
-| `"Note" #color {}` | Standalone frame note |
-| `{ ... } @frame title: "Title", color: teal` | The same frame, its look after its block ([4.1](#41-annotations-)) |
-| `x = f() @frame title: "Title"` | A frame around one statement, with no braces |
+| `x = f() @frame title: "Title", color: teal` | A frame around one statement, with no braces ([4.1](#41-annotations-)); a color is a frame's or a look's, never a value, which is a tuple |
+| `{ ... } @frame title: "Title", color: teal` | A frame around several statements, its look after its block |
+| `{ ... } @frame title: "Title", continues` | Continuation of a previously opened frame |
+| `{} @frame title: "Note", color: teal` | Standalone frame note |
+| `"Title" #color { ... }`, `"Title" .. { ... }`, `"Note" #color {}` | The forms before 1.4.0 of the same frames (`#e73` or named color `#teal`): read as ever, no longer printed |
 
 A field of the return may be a literal: the value of that output when nothing feeds it (`return (color: (0.0, 0.0, 0.0, 0.0))`).
 
 ### 4.1 Annotations (`@`)
 
 *Named annotations since the specification version 1.3.0 ([study](../docs/studies/frame-annotations.md),
-variant E). The Python and Rust parsers read them beside the forms before; the printer writes the
-forms before, which stay canonical until a later minor version.*
+variant E): the Python and Rust parsers read them beside the forms before. Since 1.4.0 the printer
+and the formatter write them: they are the canonical form, and the forms before are read only.*
 
 What follows a statement, or the `}` of a frame, after `@`, says how what it makes is shown: the
 look of its node, the frame around it, or what a host reads.
@@ -280,15 +280,31 @@ entry      := IDENT ':' value | IDENT                         value: a setting's
 - **A description, then a frame.** A string first in a graph's body, then a block that `@frame`
   follows, is the description and a frame: `"Doubles x"` then `{ … } @frame title: "Scale"`. A
   string followed by `{` is otherwise a frame's title, as before.
-- **Printing.** `@look` and `@frame` read to the trees of the forms before, and print as them:
-  `@ "Height" #e07030`, `"Scale" #teal { … }`. A first frame with no title after a description, which
-  the form before cannot write, prints `{ … } @frame color: teal`, and a host's annotations print
-  without parentheses, on their line.
+- **Printing.** Since 1.4.0 a look prints as `@look`, its entries in the order `label`, `color`,
+  `hide`, `mute`: `@ "Height" #e07030` prints `@look label: "Height", color: #e07030`. A color in an
+  entry is a CSS name, bare (`teal`), or a code with its `#`. After a statement, its look comes
+  first, then the frame around it, then a host's annotations, in their order.
+- **Frames print with `@frame`.** A frame around one statement prints as that statement and
+  `@frame`, no braces: `"Scale" #teal { y = x }` prints `y = x @frame title: "Scale", color: teal`.
+  A frame keeps its braces, `{ … } @frame …` after its `}`, when it holds several statements, none,
+  or a frame; when it has a host's annotation of its own, which after the statement would be the
+  statement's; and, in the formatter, when a comment is inside it, which would else leave it. Its
+  entries are `title`, then `color`, or `continues` for more of a frame. A frame with nothing to
+  say takes no `@frame` after its block, but around one statement (`y = x @frame`) and first after a
+  description, where a bare `{` would read as a frame titled by it.
+- **Width.** Annotations go at the end of the statement's last line, or after the `}`, one after
+  the other, while that line fits in the width ([5.1](#51-canonical-layout)): the statement spreads
+  first, as it does for any tail. An annotation that still does not fit takes parentheses, `@frame(`
+  at the end of the line, each entry on a line of its own one indent further in than the statement,
+  a comma after each but the last, and `)` after the last; what follows goes on after it. The
+  parentheses are written nowhere else.
 
 **Edition and versions.** The syntax is added to Edition 2026: every text valid before reads as
 before, as `@` followed by a word other than `hide` or `mute`, and an `@` after a frame's `}`, were
 errors. It is a minor version of the specification and of the Python and Rust packages with it. A
-text using them is refused by a toolchain before 1.3.0.
+text using them is refused by a toolchain before 1.3.0. Printing them is another minor version,
+1.4.0: every text reads to the tree it read to, and a text formatted by 1.4.0 is refused by a
+toolchain before 1.3.0.
 
 ## 5. Expressions
 
@@ -346,7 +362,7 @@ a = NamedAttribute[T](name: name)        // T, a template's type, as a setting's
 
 The formatter and the printer print one layout, set by a width of 100 characters per line, indentation included (rustfmt's default):
 
-- **What fits stays on its line.** A statement, an argument, a parameter is printed on one line when that line, with the commas, parentheses and look (`@ …`) that end it, is at most 100 characters: `CombineXYZ(x: 1.0, y: 1.0, z: 1.0)` stays whole.
+- **What fits stays on its line.** A statement, an argument, a parameter is printed on one line when that line, with the commas, parentheses and annotations (`@look …`, `@frame …`) that end it, is at most 100 characters: `CombineXYZ(x: 1.0, y: 1.0, z: 1.0)` stays whole.
 - **Else the outermost structure spreads**, one item per line, one indent (two spaces) further in than the line it starts on, and each of these lines follows the same rule in turn:
   - the arguments of a call, the closing parenthesis at the end of the last one; a call ending with a chosen output keeps it after that parenthesis (`F(` … `last: x).curve`), and declared outputs too long for that line go one per line after `) -> (`;
   - the items of a tuple, and the fields of `return (x: …, y: …)`;
@@ -360,6 +376,8 @@ The formatter and the printer print one layout, set by a width of 100 characters
     in turn, one per line at the same indent.
 - **The first item stays apart.** When the head of a pipe or the first operand of a chain spreads too, its own lines go one indent further in than the `|>` and operators that follow it, so they never line up with them.
 - **A pipe that is the whole value of a statement** (`x = …`, `return …`) always puts each step, the first one included, on a line of its own, short or not.
+- **Annotations** that do not fit after the statement spread last: the statement first, then an
+  annotation in parentheses, one entry per line ([4.1](#41-annotations-)).
 - A line stays longer than 100 only where nothing is left to spread: a single string or name longer than the room it has.
 
 ```bn
@@ -467,7 +485,8 @@ A `.bny` file is a Base Node text with Python's layout. It is not Python: it rea
 | `.bn` | `.bny` |
 |---|---|
 | `{ … }` around a body | `:` at the end of the opening line, the body indented one level further |
-| `"Note" #tomato {}` | `"Note" tomato: pass` |
+| `{ … } @frame title: "Wet", color: teal`, a frame of several statements | `"Wet" teal:`, the frame's head before its block |
+| `{} @frame title: "Note", color: tomato` | `"Note" tomato: pass` |
 | `{ … }`, a frame with no title | `"":` |
 | `\|>` | `>>` |
 | `c ? a : b` | `a if c else b` |
@@ -480,7 +499,7 @@ Kept as in `.bn`: `name: value`, `@` looks and annotations (`@look hide`, `@fram
 
 **Layout.** A graph, a frame, a call with a body and a nameless graph open a block with `:`; its body is the lines indented further, to the first line back at the opener's level or less. An empty block is `pass` on the opener's line, or alone in the body. Indentation is spaces (a tab is refused); a line indented to no open level is refused (`unindent does not match any outer level`). Inside `(…)`, `[…]` and `{…}`, line breaks and indentation mean nothing. Outside them, a line indented further than a statement that opened no block continues it when it starts with `>>`, an operator (`+ - * / ⋅ × < <= > >= == != and or xor dot cross`), `if`, `else` or `@`; any other is refused (`unexpected indent`).
 
-**Annotations.** A word right after `@` that is a CSS name is the color of a look as before (`@ teal`); any other names an annotation, `hide` and `mute` aside. A `.bny` block has no `}`: an annotation after a frame or a call with a body has no `.bny` spelling, and printing it as `.bny` fails (`an annotation after a frame has no .bny spelling: @group`); a frame keeps its head, `"Title" teal:`. A docstring, a string alone on its line, is the description, a frame with no title after it too.
+**Annotations.** A word right after `@` that is a CSS name is the color of a look as before (`@ teal`); any other names an annotation, `hide` and `mute` aside. A `.bny` block has no `}`: an annotation after a frame or a call with a body has no `.bny` spelling, and printing it as `.bny` fails (`an annotation after a frame has no .bny spelling: @group`); a frame that keeps its braces in `.bn` keeps its head, `"Title" teal:`, and so does a frame around a call with a body; a frame around one other statement prints `@frame` after it, as in `.bn`. A docstring, a string alone on its line, is the description, a frame with no title after it too.
 
 **Words.** `if`, `else`, `pass`, `True` and `False` are reserved in `.bny`, beside the words of §2; `true` and `false` stay reserved too. A `.bn` text that uses `if`, `else` or `pass` as a name has no `.bny` spelling, and printing it as `.bny` fails. `|>`, `?`, `//`, `true` and `false` are refused, each with the `.bny` spelling in its message.
 

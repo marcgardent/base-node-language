@@ -23,7 +23,7 @@
       "name": "bound_in_a_frame",
       "about": "A frame is no scope: its names hold after it",
       "text": "geometry graph g(a: Float, b: Float, c: Float, d: Float, n: Int) -> Float {\n  \"Setup\" {\n    k = a * 2.0\n  }\n  return max(k < b, c > (d))\n}\n",
-      "formatted": "geometry graph g(a: Float, b: Float, c: Float, d: Float, n: Int) -> Float {\n  \"Setup\" {\n    k = a * 2.0\n  }\n  return max(k < b, c > d)\n}\n"
+      "formatted": "geometry graph g(a: Float, b: Float, c: Float, d: Float, n: Int) -> Float {\n  k = a * 2.0 @frame title: \"Setup\"\n  return max(k < b, c > d)\n}\n"
     },
     {
       "name": "not_yet_bound",

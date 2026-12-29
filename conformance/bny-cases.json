@@ -5,15 +5,15 @@
       "name": "frames",
       "about": "Frames: a color by name or by its hex digits, a frame continued, one with no title, a note, an empty one holding a comment",
       "text": "geometry graph g(x: Float) -> Float:\n    \"Grain\" 0xe73:\n        n = x * 2.0\n    \"Wet\" teal:\n        w = n + 1.0\n    \"Grain\" ..:\n        k = w * n\n    \"\":\n        m = k + 1.0\n    \"Check\" tomato: pass\n    \"Later\":\n        # nothing yet\n        pass\n    return m\n",
-      "formatted": "geometry graph g(x: Float) -> Float:\n    \"Grain\" 0xe73:\n        n = x * 2.0\n    \"Wet\" teal:\n        w = n + 1.0\n    \"Grain\" ..:\n        k = w * n\n    \"\":\n        m = k + 1.0\n    \"Check\" tomato: pass\n    \"Later\":\n        # nothing yet\n        pass\n    return m\n",
-      "bn": "geometry graph g(x: Float) -> Float {\n  \"Grain\" #e73 {\n    n = x * 2.0\n  }\n  \"Wet\" #teal {\n    w = n + 1.0\n  }\n  \"Grain\" .. {\n    k = w * n\n  }\n  {\n    m = k + 1.0\n  }\n  \"Check\" #tomato {}\n  \"Later\" {\n    // nothing yet\n  }\n  return m\n}\n"
+      "formatted": "geometry graph g(x: Float) -> Float:\n    n = x * 2.0 @frame title: \"Grain\", color: 0xe73\n    w = n + 1.0 @frame title: \"Wet\", color: teal\n    k = w * n @frame title: \"Grain\", continues\n    m = k + 1.0 @frame\n    \"Check\" tomato: pass\n    \"Later\":\n        # nothing yet\n        pass\n    return m\n",
+      "bn": "geometry graph g(x: Float) -> Float {\n  n = x * 2.0 @frame title: \"Grain\", color: #e73\n  w = n + 1.0 @frame title: \"Wet\", color: teal\n  k = w * n @frame title: \"Grain\", continues\n  m = k + 1.0 @frame\n  {} @frame title: \"Check\", color: tomato\n  {\n  // nothing yet\n  } @frame title: \"Later\"\n  return m\n}\n"
     },
     {
       "name": "looks",
       "about": "A look's color after its label, by name or hex digits; the words hide and mute are no color",
       "text": "geometry graph g(x: Float) -> Float:\n    a = x * 2.0 @ \"Double\" 0xe07030 hide\n    b = a + 1.0 @ teal mute\n    c = b - 1.0 @ hide\n    return c @ \"End\"\n",
-      "formatted": "geometry graph g(x: Float) -> Float:\n    a = x * 2.0 @ \"Double\" 0xe07030 hide\n    b = a + 1.0 @ teal mute\n    c = b - 1.0 @ hide\n    return c @ \"End\"\n",
-      "bn": "geometry graph g(x: Float) -> Float {\n  a = x * 2.0 @ \"Double\" #e07030 hide\n  b = a + 1.0 @ #teal mute\n  c = b - 1.0 @ hide\n  return c @ \"End\"\n}\n"
+      "formatted": "geometry graph g(x: Float) -> Float:\n    a = x * 2.0 @look label: \"Double\", color: 0xe07030, hide\n    b = a + 1.0 @look color: teal, mute\n    c = b - 1.0 @look hide\n    return c @look label: \"End\"\n",
+      "bn": "geometry graph g(x: Float) -> Float {\n  a = x * 2.0 @look label: \"Double\", color: #e07030, hide\n  b = a + 1.0 @look color: teal, mute\n  c = b - 1.0 @look hide\n  return c @look label: \"End\"\n}\n"
     },
     {
       "name": "docstring",

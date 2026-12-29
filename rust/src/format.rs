@@ -149,12 +149,15 @@ impl<'a> Layout<'a> {
         );
     }
 
-    /// The end of a block; `after`, what follows its `}`: annotations.
-    fn close(&mut self, origin: usize, pad: &str, empty: bool, after: &str) {
+    /// The end of a block; `parts`, the annotations after its `}`.
+    fn close(&mut self, origin: usize, pad: &str, empty: bool, parts: &[Part]) {
         let step = self.printer.indent;
         if !self.printer.bny {
+            let lines = self
+                .printer
+                .annotate(vec![(origin, format!("{pad}}}"))], pad, parts);
             self.printed
-                .push((origin, Some(format!("{pad}}}{after}")), false));
+                .extend(lines.into_iter().map(|(o, t)| (o, Some(t), false)));
         } else if empty {
             // An empty frame holding comments: `pass` after them
             self.printed
@@ -165,40 +168,68 @@ impl<'a> Layout<'a> {
         }
     }
 
-    /// `described`, the statements of a graph with a description: a first frame with no title is
-    /// written `{ … } @frame`, as `"Description"` then `{` would read as a frame of that title.
+    /// `described`, the statements of a graph with a description: a first frame is written with
+    /// its `@frame`, as `"Description"` then `{` would read as a frame of that title.
     fn statements(&mut self, statements: &[Stmt], pad: &str, described: bool) {
         let inner_pad = format!("{pad}{}", self.printer.indent);
         for (i, s) in statements.iter().enumerate() {
-            let framed = described && i == 0 && self.printer.framed(s);
+            let first = described && i == 0;
             match s {
+                Stmt::Frame(f) if self.printer.braceless(f) && !self.commented(f) => {
+                    self.statement(&f.body[0], pad, Some(f));
+                }
                 Stmt::Frame(f)
                     if !f.body.is_empty()
                         || self.alone.iter().any(|&n| f.line < n && n < f.end) =>
                 {
                     // An empty frame holding comments keeps its braces apart, around them
-                    let (head, after) = self.printer.frame_ends(f, framed);
+                    let (head, parts) = self.printer.frame_ends(f, first);
                     self.printed
                         .push((f.line, Some(format!("{pad}{head}")), true));
                     self.statements(&f.body, &inner_pad, false);
-                    self.close(f.end, pad, f.body.is_empty(), &after);
+                    self.close(f.end, pad, f.body.is_empty(), &parts);
                 }
-                Stmt::Assign(a) if a.value.body().is_some() => {
-                    let head = self.printer.body_head(&a.name, &a.value, pad, a.line);
-                    self.add(head);
-                    let (body, end) = a.value.body().expect("a body");
-                    self.statements(body, &inner_pad, false);
-                    let after = self
-                        .printer
-                        .annotations_text(&a.annotations, Some("a call with a body"));
-                    self.close(end, pad, false, &after);
-                }
-                _ => {
-                    let lines = self.printer.statement_lines(s, pad, framed);
+                Stmt::Frame(_) => {
+                    let lines = self.printer.statement_lines(s, pad, first, None);
                     self.add(lines);
                 }
+                _ => self.statement(s, pad, None),
             }
         }
+    }
+
+    /// A statement that is no frame, `frame` around it written `@frame` after it.
+    fn statement(&mut self, s: &Stmt, pad: &str, frame: Option<&Frame>) {
+        match s {
+            Stmt::Assign(a) if a.value.body().is_some() => {
+                let parts = self.printer.body_call_parts(s, frame);
+                let head = self.printer.body_head(&a.name, &a.value, pad, a.line);
+                self.add(head);
+                let (body, end) = a.value.body().expect("a body");
+                let inner_pad = format!("{pad}{}", self.printer.indent);
+                self.statements(body, &inner_pad, false);
+                self.close(end, pad, false, &parts);
+            }
+            _ => {
+                let lines = self.printer.statement_lines(s, pad, false, frame);
+                self.add(lines);
+            }
+        }
+    }
+
+    /// Whether a frame written as a block in the source holds a comment, which its one statement
+    /// and `@frame` would carry away from it: it stays a block.
+    fn commented(&self, f: &Frame) -> bool {
+        let first = match &f.body[0] {
+            Stmt::Assign(a) => a.line,
+            Stmt::Return(r) => r.line,
+            Stmt::Frame(g) => g.line,
+        };
+        f.line != first
+            && self
+                .comments
+                .iter()
+                .any(|c| f.line <= c.line && c.line <= f.end)
     }
 
     /// Sorted, each use keeps its own line, and so its trailing comment. The comments on their own
@@ -267,7 +298,7 @@ impl<'a> Layout<'a> {
             .extend(description.into_iter().map(|(o, t)| (o, Some(t), true)));
         let step = self.printer.indent;
         self.statements(&g.body, step, g.description.is_some());
-        self.close(g.end, "", false, "");
+        self.close(g.end, "", false, &[]);
     }
 
     fn place_comments(&self, file: &File) -> Placed {
@@ -393,12 +424,16 @@ fn respell(c: Token, syntax: Syntax, to: Syntax) -> Token {
     Token::new(c.kind, text, c.line, c.col, c.width)
 }
 
-/// `lines` with `text` at the end of the last one: what follows a block's `}`.
-fn after_last(mut lines: Vec<(usize, String)>, text: &str) -> Vec<(usize, String)> {
-    if let Some(last) = lines.last_mut() {
-        last.1.push_str(text);
+/// An annotation to print: its name and its entries, as written.
+type Part = (String, Vec<String>);
+
+/// `@name entry, entry`, on one line.
+fn annotation(name: &str, entries: &[String]) -> String {
+    if entries.is_empty() {
+        format!("@{name}")
+    } else {
+        format!("@{name} {}", entries.join(", "))
     }
-    lines
 }
 
 /// The .bn text of a tree.
@@ -547,8 +582,8 @@ impl Printer {
                     let mut lines = self.format_header(g);
                     lines.extend(self.description(g));
                     for (i, s) in g.body.iter().enumerate() {
-                        let framed = i == 0 && g.description.is_some() && self.framed(s);
-                        lines.extend(self.statement_lines(s, self.indent, framed));
+                        let described = i == 0 && g.description.is_some();
+                        lines.extend(self.statement_lines(s, self.indent, described, None));
                     }
                     lines.extend(self.end(g.end, ""));
                     lines
@@ -953,56 +988,72 @@ impl Printer {
     }
 
     fn format_statement(&self, s: &Stmt, pad: &str) -> Vec<(usize, String)> {
-        self.statement_lines(s, pad, false)
+        self.statement_lines(s, pad, false, None)
     }
 
-    /// A statement indented by `pad`; a frame with its body one step further in. `framed`, a
-    /// frame is written `{ … } @frame …`, its look after its block.
-    fn statement_lines(&self, s: &Stmt, pad: &str, framed: bool) -> Vec<(usize, String)> {
+    /// A statement indented by `pad`; a frame with its body one step further in, or its one
+    /// statement and `@frame`. `described`, the first statement after a description; `frame`, the
+    /// frame around this one statement, written `@frame` after it.
+    fn statement_lines(
+        &self,
+        s: &Stmt,
+        pad: &str,
+        described: bool,
+        frame: Option<&Frame>,
+    ) -> Vec<(usize, String)> {
         match s {
+            Stmt::Frame(f) if self.braceless(f) => {
+                self.statement_lines(&f.body[0], pad, false, Some(f))
+            }
             Stmt::Frame(f) => {
-                let (head, after) = self.frame_ends(f, framed);
+                let (head, parts) = self.frame_ends(f, described);
                 if f.body.is_empty() {
                     let empty = if self.bny { " pass" } else { "}" };
-                    return vec![(f.line, format!("{}{}{}{}", pad, head, empty, after))];
+                    let lines = vec![(f.line, format!("{pad}{head}{empty}"))];
+                    return self.annotate(lines, pad, &parts);
                 }
-                let head = vec![(f.line, format!("{}{}", pad, head))];
-                after_last(self.block(head, &f.body, f.end, pad), &after)
+                let head = vec![(f.line, format!("{pad}{head}"))];
+                self.annotate(self.block(head, &f.body, f.end, pad), pad, &parts)
             }
+            Stmt::Assign(a) if a.value.body().is_some() => {
+                let parts = self.body_call_parts(s, frame);
+                let head = self.body_head(&a.name, &a.value, pad, a.line);
+                let (body, end) = a.value.body().expect("a body");
+                self.annotate(self.block(head, body, end, pad), pad, &parts)
+            }
+            _ => {
+                let parts = self.annotation_parts(s, frame);
+                self.annotated(&|tail| self.plain_statement(s, pad, tail), pad, &parts)
+            }
+        }
+    }
+
+    /// An assignment or a return of a value, `tail` at its end.
+    fn plain_statement(&self, s: &Stmt, pad: &str, tail: &str) -> Vec<(usize, String)> {
+        match s {
             Stmt::Assign(a) => match &a.value {
-                AssignValue::BodyCall(_) | AssignValue::NamelessGraph(_) => {
-                    let head = self.body_head(&a.name, &a.value, pad, a.line);
-                    let (body, end) = a.value.body().unwrap();
-                    let after = self.annotations_text(&a.annotations, Some("a call with a body"));
-                    after_last(self.block(head, body, end, pad), &after)
-                }
                 AssignValue::Expr(e) => {
                     let lead = format!("{}{} = ", pad, self.key(&a.name));
-                    let tail = self.look_tail(a.look.as_ref())
-                        + &self.annotations_text(&a.annotations, None);
-                    self.value(&lead, e, a.line, pad, &tail)
+                    self.value(&lead, e, a.line, pad, tail)
+                }
+                _ => unreachable!("a call with a body is no plain statement"),
+            },
+            Stmt::Return(r) => match &r.value {
+                ReturnValue::Record(rec) => {
+                    let line = format!("{}return ({}){}", pad, self.format_args(&rec.fields), tail);
+                    if char_len(&line) <= WIDTH || rec.fields.is_empty() {
+                        vec![(r.line, line)]
+                    } else {
+                        let lead = format!("{}return (", pad);
+                        self.spread(&lead, &rec.fields, r.line, pad, &format!("){}", tail))
+                    }
+                }
+                ReturnValue::Expr(e) => {
+                    let lead = format!("{}return ", pad);
+                    self.value(&lead, e, r.line, pad, tail)
                 }
             },
-            Stmt::Return(r) => {
-                let tail =
-                    self.look_tail(r.look.as_ref()) + &self.annotations_text(&r.annotations, None);
-                match &r.value {
-                    ReturnValue::Record(rec) => {
-                        let line =
-                            format!("{}return ({}){}", pad, self.format_args(&rec.fields), tail);
-                        if char_len(&line) <= WIDTH || rec.fields.is_empty() {
-                            vec![(r.line, line)]
-                        } else {
-                            let lead = format!("{}return (", pad);
-                            self.spread(&lead, &rec.fields, r.line, pad, &format!("){}", tail))
-                        }
-                    }
-                    ReturnValue::Expr(e) => {
-                        let lead = format!("{}return ", pad);
-                        self.value(&lead, e, r.line, pad, &tail)
-                    }
-                }
-            }
+            Stmt::Frame(_) => unreachable!("a frame is no plain statement"),
         }
     }
 
@@ -1022,104 +1073,189 @@ impl Printer {
         lines
     }
 
-    /// Whether a first statement after a description is a frame with no title: `{` and `#teal {`
-    /// would read as a frame titled by the description, so it is written `{ … } @frame`.
-    fn framed(&self, s: &Stmt) -> bool {
-        !self.bny && matches!(s, Stmt::Frame(f) if f.label.is_none())
-    }
-
-    /// What opens a frame and what follows its `}`: its head, or `{` with `@frame …` after its
-    /// block when `framed`; then the annotations of a host.
-    fn frame_ends(&self, f: &Frame, framed: bool) -> (String, String) {
-        let (head, mut after) = if framed {
-            ("{".to_string(), format!(" {}", self.frame_annotation(f)))
-        } else {
-            (self.frame_head(f), String::new())
-        };
-        after.push_str(&self.annotations_text(&f.annotations, Some("a frame")));
-        (head, after)
-    }
-
-    /// `@frame color: teal, continues`: a frame's look after its block.
-    fn frame_annotation(&self, f: &Frame) -> String {
-        let mut parts = Vec::new();
-        if let Some(ref label) = f.label {
-            parts.push(format!("title: {}", quote(label)));
+    /// Whether a frame is written as its one statement and `@frame`: one statement, no frame,
+    /// and no annotation of the frame's own, which would read as the statement's. A .bny has no
+    /// `}` to write it after a call with a body.
+    fn braceless(&self, f: &Frame) -> bool {
+        if f.body.len() != 1 || !f.annotations.is_empty() {
+            return false;
         }
-        if let Some(ref color) = f.color {
-            let color = self.color(color);
-            // A name is written bare in an entry, as `color: teal`; a code keeps its `#`
-            let bare = match color.strip_prefix('#') {
-                Some(word) if is_css_name(word) && !is_hex(word) => word.to_string(),
-                _ => color,
-            };
-            parts.push(format!("color: {bare}"));
-        }
-        if f.continued {
-            parts.push("continues".to_string());
-        }
-        if parts.is_empty() {
-            "@frame".to_string()
-        } else {
-            format!("@frame {}", parts.join(", "))
+        match &f.body[0] {
+            Stmt::Frame(_) => false,
+            Stmt::Assign(a) => !(self.bny && a.value.body().is_some()),
+            Stmt::Return(_) => true,
         }
     }
 
-    /// ` @name key: value, flag` for each annotation a host keeps; after a block's `}`, which a
-    /// .bny does not write, it has no .bny spelling.
-    fn annotations_text(&self, annotations: &[Annotation], block: Option<&str>) -> String {
-        let Some(first) = annotations.first() else {
-            return String::new();
-        };
-        if let (Some(block), true) = (block, self.bny) {
-            self.unwritable.borrow_mut().get_or_insert_with(|| {
-                format!(
-                    "an annotation after {block} has no .bny spelling: @{}",
-                    first.name
-                )
-            });
-        }
-        annotations
+    /// What opens a frame's block, and the annotations after its end: `{` and `@frame …` in
+    /// .bn, where a frame with nothing to say and no description before it takes none;
+    /// `"Title" teal:` in .bny, which has no `}`.
+    fn frame_ends(&self, f: &Frame, described: bool) -> (String, Vec<Part>) {
+        let mut parts: Vec<Part> = f
+            .annotations
             .iter()
-            .map(|a| format!(" {}", self.annotation(a)))
-            .collect()
+            .map(|a| (a.name.clone(), self.host_entries(a)))
+            .collect();
+        if self.bny {
+            if let Some(first) = parts.first() {
+                self.refuse(&format!(
+                    "an annotation after a frame has no .bny spelling: @{}",
+                    first.0
+                ));
+            }
+            return (self.frame_head(f), Vec::new());
+        }
+        let entries = self.frame_entries(f);
+        // After a description, a plain `{` would read as a frame titled by it
+        if !entries.is_empty() || described {
+            parts.insert(0, ("frame".to_string(), entries));
+        }
+        ("{".to_string(), parts)
     }
 
-    fn annotation(&self, a: &Annotation) -> String {
-        let entries: Vec<String> = a
-            .entries
+    /// The annotations after a call with a body, which a .bny, with no `}`, cannot write.
+    fn body_call_parts(&self, s: &Stmt, frame: Option<&Frame>) -> Vec<Part> {
+        let parts = self.annotation_parts(s, frame);
+        if let (Some(first), true) = (parts.first(), self.bny) {
+            self.refuse(&format!(
+                "an annotation after a call with a body has no .bny spelling: @{}",
+                first.0
+            ));
+        }
+        parts
+    }
+
+    /// Keeps the first reason the text has no spelling in the syntax it is printed in.
+    fn refuse(&self, message: &str) {
+        self.unwritable
+            .borrow_mut()
+            .get_or_insert_with(|| message.to_string());
+    }
+
+    /// The annotations after a statement, (name, entries) each: its look, the frame around it,
+    /// those of a host.
+    fn annotation_parts(&self, s: &Stmt, frame: Option<&Frame>) -> Vec<Part> {
+        let (look, annotations) = match s {
+            Stmt::Assign(a) => (a.look.as_ref(), &a.annotations),
+            Stmt::Return(r) => (r.look.as_ref(), &r.annotations),
+            Stmt::Frame(f) => (None, &f.annotations),
+        };
+        let mut parts = Vec::new();
+        if let Some(look) = look {
+            parts.push(("look".to_string(), self.look_entries(look)));
+        }
+        if let Some(f) = frame {
+            parts.push(("frame".to_string(), self.frame_entries(f)));
+        }
+        parts.extend(
+            annotations
+                .iter()
+                .map(|a| (a.name.clone(), self.host_entries(a))),
+        );
+        parts
+    }
+
+    /// `label: "Height"`, `color: teal`, `hide`, `mute`: what a look holds.
+    fn look_entries(&self, look: &Look) -> Vec<String> {
+        let mut entries = Vec::new();
+        if let Some(ref label) = look.label {
+            entries.push(format!("label: {}", quote(label)));
+        }
+        if let Some(ref color) = look.color {
+            entries.push(format!("color: {}", self.entry_color(color)));
+        }
+        entries.extend(look.flags.iter().cloned());
+        entries
+    }
+
+    /// `title: "Noise"`, `color: teal`, `continues`: what a frame's head says.
+    fn frame_entries(&self, f: &Frame) -> Vec<String> {
+        let mut entries = Vec::new();
+        if let Some(ref label) = f.label {
+            entries.push(format!("title: {}", quote(label)));
+        }
+        match (&f.color, f.continued) {
+            (_, true) => entries.push("continues".to_string()),
+            (Some(color), false) => entries.push(format!("color: {}", self.entry_color(color))),
+            (None, false) => {}
+        }
+        entries
+    }
+
+    fn host_entries(&self, a: &Annotation) -> Vec<String> {
+        a.entries
             .iter()
             .map(|e| match &e.value {
                 None => e.name.clone(),
                 Some(EntryValue::Color(c)) => format!("{}: {}", e.name, self.color(c)),
                 Some(EntryValue::Value(v)) => format!("{}: {}", e.name, self.format_expr(v, 0)),
             })
-            .collect();
-        if entries.is_empty() {
-            format!("@{}", a.name)
+            .collect()
+    }
+
+    /// A color in an entry: a CSS name bare, `teal`; a code with its `#`, `#e07030` (`0xe07030`
+    /// in .bny).
+    fn entry_color(&self, color: &str) -> String {
+        let text = self.color(color);
+        let word = text.strip_prefix('#').unwrap_or(&text);
+        if is_css_name(word) && !is_hex(word) {
+            word.to_string()
         } else {
-            format!("@{} {}", a.name, entries.join(", "))
+            text
         }
     }
 
-    /// A statement's look (`@ mute`) as the tail of its last line, or nothing.
-    fn look_tail(&self, look: Option<&Look>) -> String {
-        look.map(|l| format!(" {}", self.look_text(l)))
-            .unwrap_or_default()
+    /// The lines `lines_with(tail)` makes, `tail` the annotations `parts`: each on the last line
+    /// while it fits there, else in parentheses, its entries one per line one indent further in
+    /// than `pad`, the `)` after the last, and the annotations after it on that line.
+    fn annotated(
+        &self,
+        lines_with: &dyn Fn(&str) -> Vec<(usize, String)>,
+        pad: &str,
+        parts: &[Part],
+    ) -> Vec<(usize, String)> {
+        let mut tail = String::new();
+        for (k, (name, entries)) in parts.iter().enumerate() {
+            let one = format!(" {}", annotation(name, entries));
+            let fits = |lines: Vec<(usize, String)>| {
+                lines.last().is_some_and(|(_, t)| char_len(t) <= WIDTH)
+            };
+            if entries.is_empty() || fits(lines_with(&format!("{tail}{one}"))) {
+                tail.push_str(&one);
+                continue;
+            }
+            let mut lines = lines_with(&format!("{tail} @{name}("));
+            let origin = lines.last().expect("a line").0;
+            let inner = format!("{pad}{}", self.indent);
+            let (last, head) = entries.split_last().expect("entries");
+            lines.extend(head.iter().map(|e| (origin, format!("{inner}{e},"))));
+            let last = format!("{inner}{last})");
+            let rest = self.annotated(
+                &|t: &str| vec![(origin, format!("{last}{t}"))],
+                pad,
+                &parts[k + 1..],
+            );
+            lines.extend(rest);
+            return lines;
+        }
+        lines_with(&tail)
     }
 
-    fn look_text(&self, look: &Look) -> String {
-        let mut parts = vec!["@".to_string()];
-        if let Some(ref label) = look.label {
-            parts.push(quote(label));
-        }
-        if let Some(ref color) = look.color {
-            parts.push(self.color(color));
-        }
-        for f in &look.flags {
-            parts.push(f.clone());
-        }
-        parts.join(" ")
+    /// `lines` with the annotations `parts` after the last one, as `annotated` puts them.
+    fn annotate(
+        &self,
+        lines: Vec<(usize, String)>,
+        pad: &str,
+        parts: &[Part],
+    ) -> Vec<(usize, String)> {
+        let with = |t: &str| {
+            let mut out = lines.clone();
+            if let Some(last) = out.last_mut() {
+                last.1.push_str(t);
+            }
+            out
+        };
+        self.annotated(&with, pad, parts)
     }
 
     /// `name = call(argument, item: value, …) -> {`, one argument per line when too long.

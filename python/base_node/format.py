@@ -58,11 +58,12 @@ class Layout:
         """Lines of one piece of code: only its first may follow a kept blank line."""
         self.printed.extend((o, t, k == 0) for k, (o, t) in enumerate(lines))
 
-    def close(self, origin, pad, empty=False, after=""):
-        """The end of a block; `after`, what follows its `}`: annotations."""
+    def close(self, origin, pad, empty=False, parts=()):
+        """The end of a block; `parts`, the annotations after its `}`."""
         printer = self.printer
         if not printer.bny:
-            self.printed.append((origin, pad + "}" + after, False))
+            lines = printer.annotate([(origin, pad + "}")], pad, list(parts))
+            self.printed += [(o, t, False) for o, t in lines]
         elif empty:
             self.printed.append((origin, pad + printer.indent + "pass", False))
         else:
@@ -70,23 +71,42 @@ class Layout:
             self.printed.append((origin, None, False))
 
     def statements(self, statements, pad, described=False):
-        """`described`, the statements of a graph with a description: a first frame with no title is
-        written `{ … } @frame`, as `"Description"` then `{` would read as a frame of that title."""
+        """`described`, the statements of a graph with a description: a first frame is written with
+        its `@frame`, as `"Description"` then `{` would read as a frame of that title."""
         printer = self.printer
         for i, s in enumerate(statements):
-            framed = described and i == 0 and isinstance(s, ast.Frame) and s.label is None and not printer.bny
-            if isinstance(s, ast.Frame) and (s.body or any(s.line < n < s.end for n in self.alone)):
+            first = described and i == 0
+            if isinstance(s, ast.Frame) and printer.braceless(s) and not self.commented(s):
+                self.statement(s.body[0], pad, s)
+            elif isinstance(s, ast.Frame) and (s.body or any(s.line < n < s.end for n in self.alone)):
                 # An empty frame holding comments keeps its braces apart, around them
-                head, after = ("{", " " + printer.frame_annotation(s)) if framed else (printer.frame_head(s), "")
+                head, parts = printer.frame_ends(s, first)
                 self.printed.append((s.line, pad + head, True))
                 self.statements(s.body, pad + printer.indent)
-                self.close(s.end, pad, not s.body, after + printer.annotations_text(s.annotations, "a frame"))
-            elif isinstance(s, ast.Assign) and isinstance(s.value, ast.BODIES):
-                self.add(printer.body_head(s, pad))
-                self.statements(s.value.body, pad + printer.indent)
-                self.close(s.value.end, pad, after=printer.annotations_text(s.annotations, "a call with a body"))
+                self.close(s.end, pad, not s.body, parts)
+            elif isinstance(s, ast.Frame):
+                self.add(printer.statement(s, pad, described=first))
             else:
-                self.add(printer.statement(s, pad, framed=framed))
+                self.statement(s, pad)
+
+    def statement(self, s, pad, frame=None):
+        """A statement that is no frame, `frame` around it written `@frame` after it."""
+        printer = self.printer
+        if isinstance(s, ast.Assign) and isinstance(s.value, ast.BODIES):
+            parts = printer.annotation_parts(s, frame)
+            if parts and printer.bny:
+                raise ValueError(f"an annotation after a call with a body has no .bny spelling: @{parts[0][0]}")
+            self.add(printer.body_head(s, pad))
+            self.statements(s.value.body, pad + printer.indent)
+            self.close(s.value.end, pad, parts=parts)
+        else:
+            self.add(printer.statement(s, pad, frame=frame))
+
+    def commented(self, f):
+        """Whether a frame written as a block in the source holds a comment, which its one statement
+        and `@frame` would carry away from it: it stays a block."""
+        first = f.body[0]
+        return f.line != first.line and any(f.line <= c.line <= f.end for c in self.comments)
 
     def uses(self, file):
         """Sorted, each use keeps its own line, and so its trailing comment. The comments on their

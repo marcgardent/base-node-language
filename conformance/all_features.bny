@@ -51,12 +51,10 @@ geometry graph nodes(geometry: Geometry, density: Float) -> Geometry:
         points = DistributePointsOnFaces(geometry, density: density)
         pebbles = SetShadeSmooth(IcoSphere(radius: 0.1, subdivisions: 2).mesh)
     "Border" 0xee7733:
-        "Nested":
-            border = geometry
-                >> MeshToCurve()
-                >> CurveToMesh(profile_curve: CurveCircle(radius: 0.02))
-    "":
-        scattered = InstanceOnPoints(points.points, instance: pebbles, rotation: points.rotation)
+        border = geometry
+            >> MeshToCurve()
+            >> CurveToMesh(profile_curve: CurveCircle(radius: 0.02)) @frame title: "Nested"
+    scattered = InstanceOnPoints(points.points, instance: pebbles, rotation: points.rotation) @frame
     "To Adjust" tomato: pass
     return geometry + scattered + border
 
