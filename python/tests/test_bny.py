@@ -62,6 +62,13 @@ def test_corpus_goes_there_and_back(path):
     assert to_source(parse(bny, path.name, "bny"), "bny") == to_source(parse(bn, path.name), "bny")
 
 
+@pytest.mark.parametrize("bn", [c["bn"] for c in CASES if c["name"].startswith("empty_")])
+def test_empty_blocks_printed_from_a_tree(bn):
+    """What prints a tree writes the pass of an empty block too: its .bny reads back as the same tree."""
+    tree = parse(bn, "case.bn")
+    assert shape(parse(to_source(tree, "bny"), "case.bny", "bny")) == shape(tree)
+
+
 def test_the_head_of_a_bny():
     h = header("# @module waves\n# @edition 2026\n\ngeometry graph g() -> Float:\n    return 1.0\n",
                syntax="bny")

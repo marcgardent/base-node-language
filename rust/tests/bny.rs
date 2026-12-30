@@ -6,7 +6,10 @@
 use std::fs;
 use std::path::Path;
 
-use base_node::{format_source, format_source_with, header_in, parse, parse_with, Syntax};
+use base_node::{
+    format_file, format_file_in, format_source, format_source_with, header_in, parse, parse_with,
+    Syntax,
+};
 
 const CONFORMANCE: &str = "../conformance";
 
@@ -92,6 +95,27 @@ fn test_the_head_of_a_bny() {
     )
     .unwrap_err();
     assert!(e.to_string().contains("not an edition"), "{e}");
+}
+
+/// What prints a tree writes the pass of an empty block too: its .bny reads back as the same tree.
+#[test]
+fn test_empty_blocks_printed_from_a_tree() {
+    let path = Path::new(CONFORMANCE).join("bny-cases.json");
+    let json: serde_json::Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    let mut seen = 0;
+    for case in json["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        if !name.starts_with("empty_") {
+            continue;
+        }
+        let tree = parse(case["bn"].as_str().unwrap(), "case.bn").unwrap();
+        let text = format_file_in(&tree, Syntax::Bny).unwrap();
+        let back = parse_with(&text, "case.bny", Syntax::Bny)
+            .unwrap_or_else(|e| panic!("{name}: {e}\n{text}"));
+        assert_eq!(format_file(&back), format_file(&tree), "{name}");
+        seen += 1;
+    }
+    assert_eq!(seen, 2);
 }
 
 #[test]

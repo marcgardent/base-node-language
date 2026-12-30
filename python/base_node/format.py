@@ -1,5 +1,6 @@
 """Source -> canonical source, keeping the comments and the blank lines between statements."""
 
+import re
 from bisect import bisect_left, bisect_right
 
 from . import ast
@@ -8,6 +9,10 @@ from .lexer import tokenize
 from .parser import parse, too_deep
 from .places import Places
 from .printer import Printer, sorted_uses
+
+
+# A line of a .bny holding a `pass` alone and its comment
+LONE_PASS = re.compile(r"\s*pass\s*#")
 
 
 def format_source(source, filename="<text>", edit=None, syntax="bn", to=None):
@@ -102,7 +107,7 @@ class Layout:
                 raise ValueError(f"an annotation after a call with a body has no .bny spelling: @{parts[0][0]}")
             self.add(printer.body_head(s, pad))
             self.statements(s.value.body, pad + printer.indent)
-            self.close(s.value.end, pad, parts=parts)
+            self.close(s.value.end, pad, not s.value.body, parts)
         else:
             self.add(printer.statement(s, pad, frame=frame))
 
@@ -162,7 +167,7 @@ class Layout:
             self.signature(printer.header(g))
             self.printed.extend((o, t, True) for o, t in printer.description(g))
             self.statements(g.body, printer.indent, g.description is not None)
-            self.close(g.end, "")
+            self.close(g.end, "", not g.body and g.description is None)
 
     def signature(self, lines):
         """A graph's signature or a type. The items of its lists go a parameter's step in, not a
@@ -194,6 +199,11 @@ class Layout:
         on = [k for k, (o, t, _s) in enumerate(self.printed) if o == c.line and t]
         if on:
             return max(on)
+        if LONE_PASS.match(self.rows[c.line - 1]):
+            # After the `pass` of an empty block: the line printed to close that block, if one is
+            after = next((k for k, (o, t, _s) in enumerate(self.printed) if o > c.line and t), None)
+            if after is not None and self.printed[after][1].lstrip().startswith(("pass", "}")):
+                return after
         within = [u.line for u in file.uses if u.line <= c.line < uses_end]
         if within:
             return self.last_printed[max(within)]

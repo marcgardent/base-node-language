@@ -60,6 +60,13 @@ type Printed = Vec<(usize, Option<String>, bool)>;
 /// The lines of one item of a list: (item, pad, tail).
 type Item<'a, T> = dyn Fn(&T, &str, &str) -> Vec<(usize, String)> + 'a;
 
+/// Whether a line of a .bny holds a `pass` alone and its comment.
+fn lone_pass(row: &str) -> bool {
+    row.trim_start()
+        .strip_prefix("pass")
+        .is_some_and(|rest| rest.trim_start().starts_with('#'))
+}
+
 /// The canonical .bn text of `source`, its comments and blank lines kept.
 pub fn format_source(source: &str, filename: &str) -> Result<String, BnError> {
     format_source_with(source, filename, Syntax::Bn, Syntax::Bn)
@@ -169,7 +176,7 @@ impl<'a> Layout<'a> {
             self.printed
                 .extend(lines.into_iter().map(|(o, t)| (o, Some(t), false)));
         } else if empty {
-            // An empty frame holding comments: `pass` after them
+            // A block with no statement: `pass`, after its comments
             self.printed
                 .push((origin, Some(format!("{pad}{step}pass")), false));
         } else {
@@ -218,7 +225,7 @@ impl<'a> Layout<'a> {
                 let (body, end) = a.value.body().expect("a body");
                 let inner_pad = format!("{pad}{}", self.printer.indent);
                 self.statements(body, &inner_pad, false);
-                self.close(end, pad, false, &parts);
+                self.close(end, pad, body.is_empty(), &parts);
             }
             _ => {
                 let lines = self.printer.statement_lines(s, pad, false, frame);
@@ -327,7 +334,7 @@ impl<'a> Layout<'a> {
             .extend(description.into_iter().map(|(o, t)| (o, Some(t), true)));
         let step = self.printer.indent;
         self.statements(&g.body, step, g.description.is_some());
-        self.close(g.end, "", false, &[]);
+        self.close(g.end, "", g.body.is_empty() && g.description.is_none(), &[]);
     }
 
     /// A graph's signature or a type. The items of its lists go a parameter's step in, not a
@@ -371,6 +378,19 @@ impl<'a> Layout<'a> {
     fn trailing_at(&self, file: &File, line: usize, uses_end: usize) -> usize {
         if let Some(k) = self.last_code(|o| o == line) {
             return k;
+        }
+        if lone_pass(self.rows[line - 1]) {
+            // After the `pass` of an empty block: the line printed to close that block, if one is
+            let after = self
+                .printed
+                .iter()
+                .position(|(o, t, _)| *o > line && t.as_ref().is_some_and(|t| !t.is_empty()));
+            if let Some(k) = after {
+                let close = self.printed[k].1.as_deref().unwrap_or("").trim_start();
+                if close.starts_with("pass") || close.starts_with('}') {
+                    return k;
+                }
+            }
         }
         let within = file
             .uses
@@ -636,7 +656,8 @@ impl Printer {
                         let described = i == 0 && g.description.is_some();
                         lines.extend(self.statement_lines(s, self.indent, described, None));
                     }
-                    lines.extend(self.end(g.end, ""));
+                    let empty = g.body.is_empty() && g.description.is_none();
+                    lines.extend(self.end(g.end, "", empty));
                     lines
                 }
             };
@@ -803,11 +824,15 @@ impl Printer {
     }
 
     /// The line that closes a block: `}`, or none in .bny, whose indentation closes it.
-    fn end(&self, origin: usize, pad: &str) -> Vec<(usize, String)> {
-        if self.bny {
-            Vec::new()
-        } else {
+    /// The line that closes a block: `}`, or none in .bny, whose indentation closes it: a block
+    /// with nothing in it (`empty`) holds a `pass` there.
+    fn end(&self, origin: usize, pad: &str, empty: bool) -> Vec<(usize, String)> {
+        if !self.bny {
             vec![(origin, format!("{pad}}}"))]
+        } else if empty {
+            vec![(origin, format!("{pad}{}pass", self.indent))]
+        } else {
+            Vec::new()
         }
     }
 
@@ -1132,7 +1157,7 @@ impl Printer {
         for inner in body {
             lines.extend(self.format_statement(inner, &inner_pad));
         }
-        lines.extend(self.end(end, pad));
+        lines.extend(self.end(end, pad, body.is_empty()));
         lines
     }
 

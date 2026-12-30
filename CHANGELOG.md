@@ -9,6 +9,11 @@ Versions below 1.0.0 are pre-releases: the text format can change between them.
 
 ### Fixed
 
+- A graph, a call with a body or a nameless graph with no statement is written in `.bny` with its
+  `pass`, by the formatter and by what prints a tree. It came out as a block with no body, which did
+  not read back.
+- A comment after a `pass` alone in its block stays with the end of that block. It moved to the line
+  that opens the block, or to another one on a second formatting.
 - The formatter keeps the last comment of a block indented in it when an annotation follows the
   block's `}`, `@frame` or a host's. It came out one step to the left.
 - The formatter keeps the last comment of a parameter panel indented in it, before the `},` or the
