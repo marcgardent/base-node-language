@@ -168,6 +168,27 @@
       "text": "geometry graph g(\n    \"A\" {\n        a: Float\n        # end of A\n    },\n    \"B\" {\n        b: Float\n        # end of B\n    }\n) -> Float:\n    return a + b\n",
       "formatted": "geometry graph g(\n    \"A\" {\n        a: Float\n        # end of A\n    },\n    \"B\" {\n        b: Float\n        # end of B\n    }\n) -> Float:\n    return a + b\n",
       "bn": "geometry graph g(\n    \"A\" {\n        a: Float\n        // end of A\n    },\n    \"B\" {\n        b: Float\n        // end of B\n    }\n) -> Float {\n  return a + b\n}\n"
+    },
+    {
+      "name": "empty_graph",
+      "about": "A graph with no statement holds a pass, after its comments",
+      "text": "geometry graph g() -> ():\n    pass\n\ngeometry graph h() -> ():\n    # nothing yet\n    pass\n",
+      "formatted": "geometry graph g() -> ():\n    pass\n\ngeometry graph h() -> ():\n    # nothing yet\n    pass\n",
+      "bn": "geometry graph g() -> () {\n}\n\ngeometry graph h() -> () {\n  // nothing yet\n}\n"
+    },
+    {
+      "name": "empty_call_with_a_body",
+      "about": "A call with an empty body, or a nameless graph, holds a pass, after its comments",
+      "text": "geometry graph g() -> ():\n    a = repeat(2):\n        pass\n    b = graph() -> ():\n        # nothing yet\n        pass\n",
+      "formatted": "geometry graph g() -> ():\n    a = repeat(2):\n        pass\n    b = graph() -> ():\n        # nothing yet\n        pass\n",
+      "bn": "geometry graph g() -> () {\n  a = repeat(2) -> {\n  }\n  b = graph() -> () {\n    // nothing yet\n  }\n}\n"
+    },
+    {
+      "name": "comment_after_a_lone_pass",
+      "about": "A comment after the pass of an empty block stays on it, after the } in .bn",
+      "text": "geometry graph g() -> ():\n    a = repeat(2):\n        pass  # no turn yet\n\ngeometry graph h() -> ():\n    pass  # to write\n",
+      "formatted": "geometry graph g() -> ():\n    a = repeat(2):\n        pass  # no turn yet\n\ngeometry graph h() -> ():\n    pass  # to write\n",
+      "bn": "geometry graph g() -> () {\n  a = repeat(2) -> {\n  }  // no turn yet\n}\n\ngeometry graph h() -> () {\n}  // to write\n"
     }
   ]
 }

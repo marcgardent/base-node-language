@@ -162,11 +162,14 @@ class Printer:
         lines = self.header(g) + self.description(g)
         for i, s in enumerate(g.body):
             lines += self.statement(s, described=i == 0 and g.description is not None)
-        return lines + self.end(g.end, "")
+        return lines + self.end(g.end, "", not g.body and g.description is None)
 
-    def end(self, origin, pad):
-        """The line that closes a block: `}`, or none in .bny, whose indentation closes it."""
-        return [] if self.bny else [(origin, pad + "}")]
+    def end(self, origin, pad, empty=False):
+        """The line that closes a block: `}`, or none in .bny, whose indentation closes it: a block
+        with nothing in it (`empty`) holds a `pass` there."""
+        if not self.bny:
+            return [(origin, pad + "}")]
+        return [(origin, pad + self.indent + "pass")] if empty else []
 
     def header(self, g):
         lead = f"{g.kind}{f'({self.args(g.settings)})' if g.settings else ''} graph {self.name(g.name)}{self.type_params(g)}"
@@ -330,7 +333,7 @@ class Printer:
         """`lines`, then the statements of its block one step further in than `pad`, then its end."""
         for inner in body:
             lines = lines + self.statement(inner, pad + self.indent)
-        return lines + self.end(end, pad)
+        return lines + self.end(end, pad, not body)
 
     def braceless(self, f):
         """Whether a frame is written as its one statement and `@frame`: one statement, no frame,
