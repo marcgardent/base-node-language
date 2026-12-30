@@ -248,17 +248,311 @@
     },
     {
       "name": "empty_panel_and_a_comment_after_its_brace",
-      "about": "A comment after the `{` of an empty panel follows its `{}`",
+      "about": "A comment after the `{` of an empty panel keeps its braces apart too",
       "syntax": "bn",
       "text": "geometry graph g(\n    \"A\" {  // none yet\n    },\n    a: Float\n) -> Float {\n  return a\n}\n",
-      "formatted": "geometry graph g(\n    \"A\" {},  // none yet\n    a: Float\n) -> Float {\n  return a\n}\n"
+      "formatted": "geometry graph g(\n    \"A\" {  // none yet\n    },\n    a: Float\n) -> Float {\n  return a\n}\n"
     },
     {
-      "name": "comment_in_a_type_on_one_line",
-      "about": "A list that fits on one line has no line for a comment in it: it follows, a blank line before the graph",
+      "name": "comment_in_a_type_that_would_fit_on_one_line",
+      "about": "A list that would fit on one line stays one item per line when it holds a comment; a blank line before the graph",
       "syntax": "bn",
       "text": "record R(\n    a: Float\n    // the end of R\n)\ngeometry graph g(a: Float) -> Float {\n  return a\n}\n",
-      "formatted": "record R(a: Float)\n\n// the end of R\ngeometry graph g(a: Float) -> Float {\n  return a\n}\n"
+      "formatted": "record R(\n    a: Float\n    // the end of R\n)\n\ngeometry graph g(a: Float) -> Float {\n  return a\n}\n"
+    },
+    {
+      "name": "comment_in_short_parameters",
+      "about": "A comment keeps a graph's parameters one per line, wherever it is in them, though they fit on one",
+      "syntax": "bn",
+      "text": "geometry graph g(  // after the opening\n    a: Float\n) -> Float {\n  return a\n}\n\ngeometry graph h(\n    // above\n    a: Float,\n    b: Float\n) -> Float {\n  return a\n}\n\ngeometry graph i(\n    a: Float,  // after\n    b: Float\n) -> Float {\n  return a\n}\n\ngeometry graph j(\n    a: Float,\n    b: Float  // after the last\n) -> Float {\n  return a\n}\n\ngeometry graph k(\n    a: Float,\n    b: Float\n    // the end\n) -> Float {\n  return a\n}\n",
+      "formatted": "geometry graph g(  // after the opening\n    a: Float\n) -> Float {\n  return a\n}\n\ngeometry graph h(\n    // above\n    a: Float,\n    b: Float\n) -> Float {\n  return a\n}\n\ngeometry graph i(\n    a: Float,  // after\n    b: Float\n) -> Float {\n  return a\n}\n\ngeometry graph j(\n    a: Float,\n    b: Float  // after the last\n) -> Float {\n  return a\n}\n\ngeometry graph k(\n    a: Float,\n    b: Float\n    // the end\n) -> Float {\n  return a\n}\n"
+    },
+    {
+      "name": "comment_in_short_parameters_in_bny",
+      "about": "The same in .bny",
+      "syntax": "bny",
+      "text": "geometry graph g(  # after the opening\n    a: Float\n) -> Float:\n    return a\n\ngeometry graph h(\n    # above\n    a: Float,\n    b: Float\n) -> Float:\n    return a\n\ngeometry graph i(\n    a: Float,  # after\n    b: Float\n) -> Float:\n    return a\n\ngeometry graph j(\n    a: Float,\n    b: Float  # after the last\n) -> Float:\n    return a\n\ngeometry graph k(\n    a: Float,\n    b: Float\n    # the end\n) -> Float:\n    return a\n",
+      "formatted": "geometry graph g(  # after the opening\n    a: Float\n) -> Float:\n    return a\n\ngeometry graph h(\n    # above\n    a: Float,\n    b: Float\n) -> Float:\n    return a\n\ngeometry graph i(\n    a: Float,  # after\n    b: Float\n) -> Float:\n    return a\n\ngeometry graph j(\n    a: Float,\n    b: Float  # after the last\n) -> Float:\n    return a\n\ngeometry graph k(\n    a: Float,\n    b: Float\n    # the end\n) -> Float:\n    return a\n"
+    },
+    {
+      "name": "comment_in_empty_parameters",
+      "about": "With no parameter, the comment stays in the parentheses",
+      "syntax": "bn",
+      "text": "geometry graph g(\n    // none yet\n) -> Float {\n  return 1.0\n}\n\ngeometry graph h(  // none yet\n) -> (a: Float, b: Float) {\n  return (a: 1.0, b: 2.0)\n}\n",
+      "formatted": "geometry graph g(\n    // none yet\n) -> Float {\n  return 1.0\n}\n\ngeometry graph h(  // none yet\n) -> (a: Float, b: Float) {\n  return (a: 1.0, b: 2.0)\n}\n"
+    },
+    {
+      "name": "comment_in_empty_parameters_in_bny",
+      "about": "The same in .bny",
+      "syntax": "bny",
+      "text": "geometry graph g(\n    # none yet\n) -> Float:\n    return 1.0\n\ngeometry graph h(  # none yet\n) -> (a: Float, b: Float):\n    return (a: 1.0, b: 2.0)\n",
+      "formatted": "geometry graph g(\n    # none yet\n) -> Float:\n    return 1.0\n\ngeometry graph h(  # none yet\n) -> (a: Float, b: Float):\n    return (a: 1.0, b: 2.0)\n"
+    },
+    {
+      "name": "comment_in_short_outputs",
+      "about": "The outputs of a graph, after its parameters",
+      "syntax": "bn",
+      "text": "geometry graph g(\n    a: Float\n) -> (\n    x: Float\n    // the end\n) {\n  return (x: a)\n}\n\ngeometry graph h() -> (\n    x: Float,  // after\n    y: Float\n) {\n  return (x: 1.0, y: 2.0)\n}\n\ngeometry graph i() -> (\n    // none yet\n) {\n}\n",
+      "formatted": "geometry graph g(\n    a: Float\n) -> (\n    x: Float\n    // the end\n) {\n  return (x: a)\n}\n\ngeometry graph h() -> (\n    x: Float,  // after\n    y: Float\n) {\n  return (x: 1.0, y: 2.0)\n}\n\ngeometry graph i() -> (\n    // none yet\n) {\n}\n"
+    },
+    {
+      "name": "comment_in_short_outputs_in_bny",
+      "about": "The same in .bny",
+      "syntax": "bny",
+      "text": "geometry graph g(\n    a: Float\n) -> (\n    x: Float\n    # the end\n):\n    return (x: a)\n\ngeometry graph h() -> (\n    x: Float,  # after\n    y: Float\n):\n    return (x: 1.0, y: 2.0)\n\ngeometry graph i() -> (\n    # none yet\n):\n    pass\n",
+      "formatted": "geometry graph g(\n    a: Float\n) -> (\n    x: Float\n    # the end\n):\n    return (x: a)\n\ngeometry graph h() -> (\n    x: Float,  # after\n    y: Float\n):\n    return (x: 1.0, y: 2.0)\n\ngeometry graph i() -> (\n    # none yet\n):\n    pass\n"
+    },
+    {
+      "name": "comment_in_short_options",
+      "about": "The options of a parameter and of a panel; in a graph's header, a comment stays an option's step in",
+      "syntax": "bn",
+      "text": "geometry graph g(\n    a: Float(\n      // above\n      min: 0.0) = 1.0,\n    b: Float(\n      min: 0.0,\n      max: 1.0\n      // the end\n    ) = 1.0,\n    \"P\"(\n      closed: true  // after\n    ) {\n        c: Float\n    }\n) -> Float {\n  return a\n}\n",
+      "formatted": "geometry graph g(\n    a: Float(\n      // above\n      min: 0.0) = 1.0,\n    b: Float(\n      min: 0.0,\n      max: 1.0\n      // the end\n    ) = 1.0,\n    \"P\"(\n      closed: true  // after\n    ) {\n        c: Float\n    }\n) -> Float {\n  return a\n}\n"
+    },
+    {
+      "name": "comment_in_short_options_in_bny",
+      "about": "The same in .bny",
+      "syntax": "bny",
+      "text": "geometry graph g(\n    a: Float(\n        # above\n        min: 0.0) = 1.0,\n    b: Float(\n        min: 0.0,\n        max: 1.0\n        # the end\n    ) = 1.0,\n    \"P\"(\n        closed: True  # after\n    ) {\n        c: Float\n    }\n) -> Float:\n    return a\n",
+      "formatted": "geometry graph g(\n    a: Float(\n        # above\n        min: 0.0) = 1.0,\n    b: Float(\n        min: 0.0,\n        max: 1.0\n        # the end\n    ) = 1.0,\n    \"P\"(\n        closed: True  # after\n    ) {\n        c: Float\n    }\n) -> Float:\n    return a\n"
+    },
+    {
+      "name": "comment_in_a_short_record",
+      "about": "The fields of a record",
+      "syntax": "bn",
+      "text": "record R(\n    a: Float\n    // the end\n)\nrecord S(  // after the opening\n    a: Float\n)\nrecord T(\n    a: Float,  // after\n    b: Float(\n      min: 0.0\n      // the end of the options\n    )\n)\n",
+      "formatted": "record R(\n    a: Float\n    // the end\n)\nrecord S(  // after the opening\n    a: Float\n)\nrecord T(\n    a: Float,  // after\n    b: Float(\n      min: 0.0\n      // the end of the options\n    )\n)\n"
+    },
+    {
+      "name": "comment_in_a_short_record_in_bny",
+      "about": "The same in .bny",
+      "syntax": "bny",
+      "text": "record R(\n    a: Float\n    # the end\n)\nrecord S(  # after the opening\n    a: Float\n)\nrecord T(\n    a: Float,  # after\n    b: Float(\n        min: 0.0\n        # the end of the options\n    )\n)\n",
+      "formatted": "record R(\n    a: Float\n    # the end\n)\nrecord S(  # after the opening\n    a: Float\n)\nrecord T(\n    a: Float,  # after\n    b: Float(\n        min: 0.0\n        # the end of the options\n    )\n)\n"
+    },
+    {
+      "name": "comment_in_a_short_enum",
+      "about": "The cases of an enum, and the fields of one, which take the enum with them",
+      "syntax": "bn",
+      "text": "enum E(\n    A,\n    // above\n    B\n)\nenum F(\n    A,\n    B\n    // the end\n)\nenum G(\n    A(\n        x: Float\n        // the end of A\n    ),\n    B(x: Float)\n)\n",
+      "formatted": "enum E(\n    A,\n    // above\n    B\n)\nenum F(\n    A,\n    B\n    // the end\n)\nenum G(\n    A(\n        x: Float\n        // the end of A\n    ),\n    B(x: Float)\n)\n"
+    },
+    {
+      "name": "comment_in_a_short_enum_in_bny",
+      "about": "The same in .bny",
+      "syntax": "bny",
+      "text": "enum E(\n    A,\n    # above\n    B\n)\nenum F(\n    A,\n    B\n    # the end\n)\nenum G(\n    A(\n        x: Float\n        # the end of A\n    ),\n    B(x: Float)\n)\n",
+      "formatted": "enum E(\n    A,\n    # above\n    B\n)\nenum F(\n    A,\n    B\n    # the end\n)\nenum G(\n    A(\n        x: Float\n        # the end of A\n    ),\n    B(x: Float)\n)\n"
+    },
+    {
+      "name": "comment_in_a_short_call",
+      "about": "The arguments of a call: a comment after the last one keeps the `)` on a line of its own, after it",
+      "syntax": "bn",
+      "text": "geometry graph g(a: Float) -> Float {\n  x = F(  // after the opening\n    a)\n  x = F(\n    // above\n    a,\n    b: a)\n  x = F(\n    a,  // after\n    b: a)\n  x = F(\n    a,\n    b: a  // after the last\n  )\n  x = F(\n    a\n    // the end\n  )\n  x = F(\n    G(\n      a\n      // the end of G\n    ),\n    G(a))\n  x = F(\n    G(\n      a\n      // the end of G\n    ))\n  x = F(\n    G(\n      a\n      // the end of G\n    )\n    // the end of F\n  )\n  return a\n}\n",
+      "formatted": "geometry graph g(a: Float) -> Float {\n  x = F(  // after the opening\n    a)\n  x = F(\n    // above\n    a,\n    b: a)\n  x = F(\n    a,  // after\n    b: a)\n  x = F(\n    a,\n    b: a  // after the last\n  )\n  x = F(\n    a\n    // the end\n  )\n  x = F(\n    G(\n      a\n      // the end of G\n    ),\n    G(a))\n  x = F(\n    G(\n      a\n      // the end of G\n    ))\n  x = F(\n    G(\n      a\n      // the end of G\n    )\n    // the end of F\n  )\n  return a\n}\n"
+    },
+    {
+      "name": "comment_in_a_short_call_in_bny",
+      "about": "The same in .bny",
+      "syntax": "bny",
+      "text": "geometry graph g(a: Float) -> Float:\n    x = F(  # after the opening\n        a)\n    x = F(\n        # above\n        a,\n        b: a)\n    x = F(\n        a,  # after\n        b: a)\n    x = F(\n        a,\n        b: a  # after the last\n    )\n    x = F(\n        a\n        # the end\n    )\n    x = F(\n        G(\n            a\n            # the end of G\n        ),\n        G(a))\n    x = F(\n        G(\n            a\n            # the end of G\n        ))\n    x = F(\n        G(\n            a\n            # the end of G\n        )\n        # the end of F\n    )\n    return a\n",
+      "formatted": "geometry graph g(a: Float) -> Float:\n    x = F(  # after the opening\n        a)\n    x = F(\n        # above\n        a,\n        b: a)\n    x = F(\n        a,  # after\n        b: a)\n    x = F(\n        a,\n        b: a  # after the last\n    )\n    x = F(\n        a\n        # the end\n    )\n    x = F(\n        G(\n            a\n            # the end of G\n        ),\n        G(a))\n    x = F(\n        G(\n            a\n            # the end of G\n        ))\n    x = F(\n        G(\n            a\n            # the end of G\n        )\n        # the end of F\n    )\n    return a\n"
+    },
+    {
+      "name": "comment_in_an_empty_call",
+      "about": "A call with no argument holding comments keeps its parentheses apart, around them",
+      "syntax": "bn",
+      "text": "geometry graph g(a: Float) -> Float {\n  x = F(\n    // nothing\n  )\n  x = F(  // nothing\n  )\n  x = m::\"Big Blend\"<Float>(\n    // nothing\n    // at all\n  ).out\n  x = F(\n    b: G(\n      // nothing\n    ))\n  return a\n}\n",
+      "formatted": "geometry graph g(a: Float) -> Float {\n  x = F(\n    // nothing\n  )\n  x = F(  // nothing\n  )\n  x = m::\"Big Blend\"<Float>(\n    // nothing\n    // at all\n  ).out\n  x = F(\n    b: G(\n      // nothing\n    ))\n  return a\n}\n"
+    },
+    {
+      "name": "comment_in_an_empty_call_in_bny",
+      "about": "The same in .bny",
+      "syntax": "bny",
+      "text": "geometry graph g(a: Float) -> Float:\n    x = F(\n        # nothing\n    )\n    x = F(  # nothing\n    )\n    x = m::\"Big Blend\"<Float>(\n        # nothing\n        # at all\n    ).out\n    x = F(\n        b: G(\n            # nothing\n        ))\n    return a\n",
+      "formatted": "geometry graph g(a: Float) -> Float:\n    x = F(\n        # nothing\n    )\n    x = F(  # nothing\n    )\n    x = m::\"Big Blend\"<Float>(\n        # nothing\n        # at all\n    ).out\n    x = F(\n        b: G(\n            # nothing\n        ))\n    return a\n"
+    },
+    {
+      "name": "comment_in_short_settings",
+      "about": "The settings of a call, its arguments after them",
+      "syntax": "bn",
+      "text": "geometry graph g(a: Float) -> Float {\n  x = F[\n    // above\n    ADD](a)\n  x = F[\n    ADD,\n    clamp: true\n    // the end\n  ](a, a)\n  x = F[ADD](\n    a  // after\n  )\n  x = F[\n    ADD  // after\n  ](\n    a\n    // the end\n  )\n  x = F[ADD](\n    // nothing\n  )\n  x = F[\n    (\n      LEFT,\n      // above\n      RIGHT),\n    (\n      LEFT,  // after\n    ),\n    (\n      // no side\n    )]()\n  return a\n}\n",
+      "formatted": "geometry graph g(a: Float) -> Float {\n  x = F[\n    // above\n    ADD](a)\n  x = F[\n    ADD,\n    clamp: true\n    // the end\n  ](a, a)\n  x = F[ADD](\n    a  // after\n  )\n  x = F[\n    ADD  // after\n  ](\n    a\n    // the end\n  )\n  x = F[ADD](\n    // nothing\n  )\n  x = F[\n    (\n      LEFT,\n      // above\n      RIGHT),\n    (\n      LEFT,  // after\n    ),\n    (\n      // no side\n    )]()\n  return a\n}\n"
+    },
+    {
+      "name": "comment_in_short_settings_in_bny",
+      "about": "The same in .bny",
+      "syntax": "bny",
+      "text": "geometry graph g(a: Float) -> Float:\n    x = F[\n        # above\n        ADD](a)\n    x = F[\n        ADD,\n        clamp: True\n        # the end\n    ](a, a)\n    x = F[ADD](\n        a  # after\n    )\n    x = F[\n        ADD  # after\n    ](\n        a\n        # the end\n    )\n    x = F[ADD](\n        # nothing\n    )\n    x = F[\n        (\n            LEFT,\n            # above\n            RIGHT),\n        (\n            LEFT,  # after\n        ),\n        (\n            # no side\n        )]()\n    return a\n",
+      "formatted": "geometry graph g(a: Float) -> Float:\n    x = F[\n        # above\n        ADD](a)\n    x = F[\n        ADD,\n        clamp: True\n        # the end\n    ](a, a)\n    x = F[ADD](\n        a  # after\n    )\n    x = F[\n        ADD  # after\n    ](\n        a\n        # the end\n    )\n    x = F[ADD](\n        # nothing\n    )\n    x = F[\n        (\n            LEFT,\n            # above\n            RIGHT),\n        (\n            LEFT,  # after\n        ),\n        (\n            # no side\n        )]()\n    return a\n"
+    },
+    {
+      "name": "comment_in_short_declared_outputs",
+      "about": "The outputs a call declares, after its arguments",
+      "syntax": "bn",
+      "text": "geometry graph g(a: Float) -> Float {\n  x = F(\n    a) -> (\n    h: Float\n    // the end\n  )\n  x = F() -> (\n    // above\n    h: Float)\n  x = F(\n    // nothing\n  ) -> Float\n  x = F() -> (\n    // nothing\n  )\n  x = F(\n    a\n    // the end\n  ) -> (h: Float)\n  return a\n}\n",
+      "formatted": "geometry graph g(a: Float) -> Float {\n  x = F(\n    a) -> (\n    h: Float\n    // the end\n  )\n  x = F() -> (\n    // above\n    h: Float)\n  x = F(\n    // nothing\n  ) -> Float\n  x = F() -> (\n    // nothing\n  )\n  x = F(\n    a\n    // the end\n  ) -> (h: Float)\n  return a\n}\n"
+    },
+    {
+      "name": "comment_in_short_declared_outputs_in_bny",
+      "about": "The same in .bny",
+      "syntax": "bny",
+      "text": "geometry graph g(a: Float) -> Float:\n    x = F(\n        a) -> (\n        h: Float\n        # the end\n    )\n    x = F() -> (\n        # above\n        h: Float)\n    x = F(\n        # nothing\n    ) -> Float\n    x = F() -> (\n        # nothing\n    )\n    x = F(\n        a\n        # the end\n    ) -> (h: Float)\n    return a\n",
+      "formatted": "geometry graph g(a: Float) -> Float:\n    x = F(\n        a) -> (\n        h: Float\n        # the end\n    )\n    x = F() -> (\n        # above\n        h: Float)\n    x = F(\n        # nothing\n    ) -> Float\n    x = F() -> (\n        # nothing\n    )\n    x = F(\n        a\n        # the end\n    ) -> (h: Float)\n    return a\n"
+    },
+    {
+      "name": "comment_in_short_options_of_an_item",
+      "about": "The options of an item of a call, its value after them",
+      "syntax": "bn",
+      "text": "geometry graph g(a: Float) -> Float {\n  x = F(\n    b(\n      min: 0.0\n      // the end\n    ): a)\n  x = F(\n    b(\n      // above\n      min: 0.0): Float = a)\n  x = F(\n    b(min: 0.0): G(\n      // above\n      a))\n  return a\n}\n",
+      "formatted": "geometry graph g(a: Float) -> Float {\n  x = F(\n    b(\n      min: 0.0\n      // the end\n    ): a)\n  x = F(\n    b(\n      // above\n      min: 0.0): Float = a)\n  x = F(\n    b(min: 0.0): G(\n      // above\n      a))\n  return a\n}\n"
+    },
+    {
+      "name": "comment_in_short_options_of_an_item_in_bny",
+      "about": "The same in .bny",
+      "syntax": "bny",
+      "text": "geometry graph g(a: Float) -> Float:\n    x = F(\n        b(\n            min: 0.0\n            # the end\n        ): a)\n    x = F(\n        b(\n            # above\n            min: 0.0): Float = a)\n    x = F(\n        b(min: 0.0): G(\n            # above\n            a))\n    return a\n",
+      "formatted": "geometry graph g(a: Float) -> Float:\n    x = F(\n        b(\n            min: 0.0\n            # the end\n        ): a)\n    x = F(\n        b(\n            # above\n            min: 0.0): Float = a)\n    x = F(\n        b(min: 0.0): G(\n            # above\n            a))\n    return a\n"
+    },
+    {
+      "name": "comment_in_a_short_body_call",
+      "about": "The arguments of a call with a body",
+      "syntax": "bn",
+      "text": "geometry graph g(a: Float) -> Float {\n  x = repeat(\n    3,\n    v: a\n    // the end\n  ) -> {\n    return v\n  }\n  x = repeat[MODE](\n    // above\n    3) -> {\n    return a\n    // the end of the body\n  }\n  x = simulate(\n    // nothing\n  ) -> {\n    return a\n  }\n  return a\n}\n",
+      "formatted": "geometry graph g(a: Float) -> Float {\n  x = repeat(\n    3,\n    v: a\n    // the end\n  ) -> {\n    return v\n  }\n  x = repeat[MODE](\n    // above\n    3) -> {\n    return a\n    // the end of the body\n  }\n  x = simulate(\n    // nothing\n  ) -> {\n    return a\n  }\n  return a\n}\n"
+    },
+    {
+      "name": "comment_in_a_short_body_call_in_bny",
+      "about": "The same in .bny",
+      "syntax": "bny",
+      "text": "geometry graph g(a: Float) -> Float:\n    x = repeat(\n        3,\n        v: a\n        # the end\n    ):\n        return v\n    x = repeat[MODE](\n        # above\n        3):\n        return a\n        # the end of the body\n    x = simulate(\n        # nothing\n    ):\n        return a\n    return a\n",
+      "formatted": "geometry graph g(a: Float) -> Float:\n    x = repeat(\n        3,\n        v: a\n        # the end\n    ):\n        return v\n    x = repeat[MODE](\n        # above\n        3):\n        return a\n        # the end of the body\n    x = simulate(\n        # nothing\n    ):\n        return a\n    return a\n"
+    },
+    {
+      "name": "comment_in_a_short_graph_with_no_name",
+      "about": "The parameters and the outputs of a graph with no name",
+      "syntax": "bn",
+      "text": "geometry graph g(a: Float) -> Float {\n  f = graph(\n    b: Float\n    // the end\n  ) -> Float {\n    return b\n  }\n  f = graph(\n    // nothing\n  ) -> Float {\n    return a\n  }\n  f = graph(\n    b: Float\n  ) -> (\n    p: Float,\n    // above\n    q: Float\n  ) {\n    return (p: b, q: b)\n  }\n  f = graph() -> (\n    p: Float  // after\n  ) {\n    return (p: a)\n  }\n  return a\n}\n",
+      "formatted": "geometry graph g(a: Float) -> Float {\n  f = graph(\n    b: Float\n    // the end\n  ) -> Float {\n    return b\n  }\n  f = graph(\n    // nothing\n  ) -> Float {\n    return a\n  }\n  f = graph(\n    b: Float\n  ) -> (\n    p: Float,\n    // above\n    q: Float\n  ) {\n    return (p: b, q: b)\n  }\n  f = graph() -> (\n    p: Float  // after\n  ) {\n    return (p: a)\n  }\n  return a\n}\n"
+    },
+    {
+      "name": "comment_in_a_short_graph_with_no_name_in_bny",
+      "about": "The same in .bny",
+      "syntax": "bny",
+      "text": "geometry graph g(a: Float) -> Float:\n    f = graph(\n        b: Float\n        # the end\n    ) -> Float:\n        return b\n    f = graph(\n        # nothing\n    ) -> Float:\n        return a\n    f = graph(\n        b: Float\n    ) -> (\n        p: Float,\n        # above\n        q: Float\n    ):\n        return (p: b, q: b)\n    f = graph() -> (\n        p: Float  # after\n    ):\n        return (p: a)\n    return a\n",
+      "formatted": "geometry graph g(a: Float) -> Float:\n    f = graph(\n        b: Float\n        # the end\n    ) -> Float:\n        return b\n    f = graph(\n        # nothing\n    ) -> Float:\n        return a\n    f = graph(\n        b: Float\n    ) -> (\n        p: Float,\n        # above\n        q: Float\n    ):\n        return (p: b, q: b)\n    f = graph() -> (\n        p: Float  # after\n    ):\n        return (p: a)\n    return a\n"
+    },
+    {
+      "name": "comment_in_a_short_return",
+      "about": "The fields of a return",
+      "syntax": "bn",
+      "text": "geometry graph g(a: Float) -> (x: Float, y: Float) {\n  return (\n    x: a,\n    y: a\n    // the end\n  ) @look label: \"Out\"\n}\n\ngeometry graph h(a: Float) -> (x: Float, y: Float) {\n  return (\n    // above\n    x: a,\n    y: a)\n}\n\ngeometry graph i() -> () {\n  return (\n    // nothing\n  )\n}\n",
+      "formatted": "geometry graph g(a: Float) -> (x: Float, y: Float) {\n  return (\n    x: a,\n    y: a\n    // the end\n  ) @look label: \"Out\"\n}\n\ngeometry graph h(a: Float) -> (x: Float, y: Float) {\n  return (\n    // above\n    x: a,\n    y: a)\n}\n\ngeometry graph i() -> () {\n  return (\n    // nothing\n  )\n}\n"
+    },
+    {
+      "name": "comment_in_a_short_return_in_bny",
+      "about": "The same in .bny",
+      "syntax": "bny",
+      "text": "geometry graph g(a: Float) -> (x: Float, y: Float):\n    return (\n        x: a,\n        y: a\n        # the end\n    ) @look label: \"Out\"\n\ngeometry graph h(a: Float) -> (x: Float, y: Float):\n    return (\n        # above\n        x: a,\n        y: a)\n\ngeometry graph i() -> ():\n    return (\n        # nothing\n    )\n",
+      "formatted": "geometry graph g(a: Float) -> (x: Float, y: Float):\n    return (\n        x: a,\n        y: a\n        # the end\n    ) @look label: \"Out\"\n\ngeometry graph h(a: Float) -> (x: Float, y: Float):\n    return (\n        # above\n        x: a,\n        y: a)\n\ngeometry graph i() -> ():\n    return (\n        # nothing\n    )\n"
+    },
+    {
+      "name": "comment_in_a_short_tuple",
+      "about": "The items of a tuple",
+      "syntax": "bn",
+      "text": "geometry graph g(a: Float) -> Float {\n  x = (\n    1.0,  // after\n    2.0)\n  x = (\n    1.0,\n    2.0\n    // the end\n  )\n  x = F(\n    b: (\n      1.0,\n      2.0  // after the last\n    ))\n  return a\n}\n",
+      "formatted": "geometry graph g(a: Float) -> Float {\n  x = (\n    1.0,  // after\n    2.0)\n  x = (\n    1.0,\n    2.0\n    // the end\n  )\n  x = F(\n    b: (\n      1.0,\n      2.0  // after the last\n    ))\n  return a\n}\n"
+    },
+    {
+      "name": "comment_in_a_short_tuple_in_bny",
+      "about": "The same in .bny",
+      "syntax": "bny",
+      "text": "geometry graph g(a: Float) -> Float:\n    x = (\n        1.0,  # after\n        2.0)\n    x = (\n        1.0,\n        2.0\n        # the end\n    )\n    x = F(\n        b: (\n            1.0,\n            2.0  # after the last\n        ))\n    return a\n",
+      "formatted": "geometry graph g(a: Float) -> Float:\n    x = (\n        1.0,  # after\n        2.0)\n    x = (\n        1.0,\n        2.0\n        # the end\n    )\n    x = F(\n        b: (\n            1.0,\n            2.0  # after the last\n        ))\n    return a\n"
+    },
+    {
+      "name": "comment_in_a_short_with",
+      "about": "The fields a copy changes",
+      "syntax": "bn",
+      "text": "geometry graph g(a: Float) -> Float {\n  x = p with (\n    // above\n    b: a)\n  x = p with (\n    b: a\n    // the end\n  ) with (\n    b: a)\n  return a\n}\n",
+      "formatted": "geometry graph g(a: Float) -> Float {\n  x = p with (\n    // above\n    b: a)\n  x = p with (\n    b: a\n    // the end\n  ) with (\n    b: a)\n  return a\n}\n"
+    },
+    {
+      "name": "comment_in_a_short_with_in_bny",
+      "about": "The same in .bny",
+      "syntax": "bny",
+      "text": "geometry graph g(a: Float) -> Float:\n    x = p with (\n        # above\n        b: a)\n    x = p with (\n        b: a\n        # the end\n    ) with (\n        b: a)\n    return a\n",
+      "formatted": "geometry graph g(a: Float) -> Float:\n    x = p with (\n        # above\n        b: a)\n    x = p with (\n        b: a\n        # the end\n    ) with (\n        b: a)\n    return a\n"
+    },
+    {
+      "name": "comment_in_a_short_match",
+      "about": "The cases of a match",
+      "syntax": "bn",
+      "text": "geometry graph g(a: Float) -> Float {\n  x = match m {\n    A: 1.0,\n    // above\n    _: 2.0\n  }\n  x = match m {\n    A: 1.0,\n    _: 2.0\n    // the end\n  }\n  x = match m {  // after the opening\n    A: F(\n      a  // after\n    ),\n    _: 2.0\n  }\n  return a\n}\n",
+      "formatted": "geometry graph g(a: Float) -> Float {\n  x = match m {\n    A: 1.0,\n    // above\n    _: 2.0\n  }\n  x = match m {\n    A: 1.0,\n    _: 2.0\n    // the end\n  }\n  x = match m {  // after the opening\n    A: F(\n      a  // after\n    ),\n    _: 2.0\n  }\n  return a\n}\n"
+    },
+    {
+      "name": "comment_in_a_short_match_in_bny",
+      "about": "The same in .bny",
+      "syntax": "bny",
+      "text": "geometry graph g(a: Float) -> Float:\n    x = match m {\n        A: 1.0,\n        # above\n        _: 2.0\n    }\n    x = match m {\n        A: 1.0,\n        _: 2.0\n        # the end\n    }\n    x = match m {  # after the opening\n        A: F(\n            a  # after\n        ),\n        _: 2.0\n    }\n    return a\n",
+      "formatted": "geometry graph g(a: Float) -> Float:\n    x = match m {\n        A: 1.0,\n        # above\n        _: 2.0\n    }\n    x = match m {\n        A: 1.0,\n        _: 2.0\n        # the end\n    }\n    x = match m {  # after the opening\n        A: F(\n            a  # after\n        ),\n        _: 2.0\n    }\n    return a\n"
+    },
+    {
+      "name": "comment_in_a_list_among_operators",
+      "about": "A list holding a comment does not fit on a line: what is around it spreads as when it is too long",
+      "syntax": "bn",
+      "text": "geometry graph g(a: Float) -> Float {\n  x = a\n    + F(\n      // above\n      a)\n  x = a\n    |> F(\n      a\n      // the end\n    )\n    |> G()\n  x = a > 1.0\n    ? F(\n      a  // after\n    )\n    : a\n  x = F(\n    a\n    // the end\n  ).out\n  x = -F(\n    // above\n    a)\n  return a\n}\n",
+      "formatted": "geometry graph g(a: Float) -> Float {\n  x = a\n    + F(\n      // above\n      a)\n  x = a\n    |> F(\n      a\n      // the end\n    )\n    |> G()\n  x = a > 1.0\n    ? F(\n      a  // after\n    )\n    : a\n  x = F(\n    a\n    // the end\n  ).out\n  x = -F(\n    // above\n    a)\n  return a\n}\n"
+    },
+    {
+      "name": "comment_in_a_list_among_operators_in_bny",
+      "about": "The same in .bny",
+      "syntax": "bny",
+      "text": "geometry graph g(a: Float) -> Float:\n    x = a\n        + F(\n            # above\n            a)\n    x = a\n        >> F(\n            a\n            # the end\n        )\n        >> G()\n    x = F(\n            a  # after\n        )\n        if a > 1.0\n        else a\n    x = F(\n        a\n        # the end\n    ).out\n    x = -F(\n        # above\n        a)\n    return a\n",
+      "formatted": "geometry graph g(a: Float) -> Float:\n    x = a\n        + F(\n            # above\n            a)\n    x = a\n        >> F(\n            a\n            # the end\n        )\n        >> G()\n    x = F(\n            a  # after\n        )\n        if a > 1.0\n        else a\n    x = F(\n        a\n        # the end\n    ).out\n    x = -F(\n        # above\n        a)\n    return a\n"
+    },
+    {
+      "name": "comment_among_operators_in_a_list",
+      "about": "Operators fit on one line: a comment among them follows that line, and stays in the list",
+      "syntax": "bn",
+      "text": "geometry graph g(a: Float) -> Float {\n  x = F(a\n    // among\n    + a)\n  x = F(a\n    // among\n    + a, a)\n  x = F(a  // among\n    + a)\n  return a\n}\n",
+      "formatted": "geometry graph g(a: Float) -> Float {\n  x = F(\n    a + a\n    // among\n  )\n  x = F(\n    a + a,\n    // among\n    a)\n  x = F(\n    a + a  // among\n  )\n  return a\n}\n"
+    },
+    {
+      "name": "comment_in_a_short_use",
+      "about": "The names of a use",
+      "syntax": "bn",
+      "text": "use alpha (\n  a,  // after\n  b,\n)\nuse beta as b (\n  a,\n  // the end\n) from \"//b.bn\"\n\ngeometry graph g() -> Float {\n  return 1.0\n}\n",
+      "formatted": "use alpha (\n  a,  // after\n  b,\n)\nuse beta as b (\n  a,\n  // the end\n) from \"//b.bn\"\n\ngeometry graph g() -> Float {\n  return 1.0\n}\n"
+    },
+    {
+      "name": "comment_in_a_short_use_in_bny",
+      "about": "The same in .bny",
+      "syntax": "bny",
+      "text": "use alpha (\n    a,  # after\n    b,\n)\nuse beta as b (\n    a,\n    # the end\n) from \"//b.bn\"\n\ngeometry graph g() -> Float:\n    return 1.0\n",
+      "formatted": "use alpha (\n    a,  # after\n    b,\n)\nuse beta as b (\n    a,\n    # the end\n) from \"//b.bn\"\n\ngeometry graph g() -> Float:\n    return 1.0\n"
+    },
+    {
+      "name": "comment_in_a_short_annotation",
+      "about": "The entries of an annotation in parentheses",
+      "syntax": "bn",
+      "text": "geometry graph g(a: Float) -> Float {\n  x = a @look(\n    // above\n    label: \"A\",\n    hide)\n  x = a @look(\n    label: \"A\",\n    hide\n    // the end\n  ) @frame title: \"T\"\n  x = a @frame(\n    title: \"T\",  // after\n    color: teal)\n  x = a @note(\n    text: \"A\"  // after the last\n  )\n  {\n    x = a\n    y = a\n  } @frame(\n    title: \"T\"\n    // the end\n  )\n  return a\n}\n",
+      "formatted": "geometry graph g(a: Float) -> Float {\n  x = a @look(\n    // above\n    label: \"A\",\n    hide)\n  x = a @look(\n    label: \"A\",\n    hide\n    // the end\n  ) @frame title: \"T\"\n  x = a @frame(\n    title: \"T\",  // after\n    color: teal)\n  x = a @note(\n    text: \"A\"  // after the last\n  )\n  {\n    x = a\n    y = a\n  } @frame(\n    title: \"T\"\n    // the end\n  )\n  return a\n}\n"
+    },
+    {
+      "name": "comment_in_a_short_annotation_in_bny",
+      "about": "The same in .bny",
+      "syntax": "bny",
+      "text": "geometry graph g(a: Float) -> Float:\n    x = a @look(\n        # above\n        label: \"A\",\n        hide)\n    x = a @look(\n        label: \"A\",\n        hide\n        # the end\n    ) @frame title: \"T\"\n    x = a @frame(\n        title: \"T\",  # after\n        color: teal)\n    x = a @note(\n        text: \"A\"  # after the last\n    )\n    \"T\":\n        x = a\n        y = a\n    # the end\n    return a\n",
+      "formatted": "geometry graph g(a: Float) -> Float:\n    x = a @look(\n        # above\n        label: \"A\",\n        hide)\n    x = a @look(\n        label: \"A\",\n        hide\n        # the end\n    ) @frame title: \"T\"\n    x = a @frame(\n        title: \"T\",  # after\n        color: teal)\n    x = a @note(\n        text: \"A\"  # after the last\n    )\n    \"T\":\n        x = a\n        y = a\n    # the end\n    return a\n"
+    },
+    {
+      "name": "messy_lists_holding_a_comment",
+      "about": "The same from a text laid out otherwise",
+      "syntax": "bn",
+      "text": "record R(a: Float,\n  b: Float,\n  // the end of R\n  )\ngeometry graph g(a: Float, // a\n  b: Float) -> Float {\n  x = F(a,\n        // above b\n        b)\n  y = F(a, b, // b\n  )\n  z = F(\n        // nothing\n        )\n  return x\n}\n",
+      "formatted": "record R(\n    a: Float,\n    b: Float\n    // the end of R\n)\n\ngeometry graph g(\n    a: Float,  // a\n    b: Float\n) -> Float {\n  x = F(\n    a,\n    // above b\n    b)\n  y = F(\n    a,\n    b  // b\n  )\n  z = F(\n    // nothing\n  )\n  return x\n}\n"
     }
   ]
 }
