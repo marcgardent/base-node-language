@@ -49,7 +49,7 @@ asked on the Blender forum: why a language of its own, rather than Python?
    | `#from("path.bn")` | the file a `use` reads | end of line |
    | `#panel("Title", **options)` … `#endpanel` | a panel of inputs or outputs | block |
    | `#frame("Title", color)` … `#endframe` | a frame; `#frame("")` untitled, `#frame("Title", ...)` continued | block |
-   | `#look("Label", color, hide, mute)` | the look of a node, `@` in `.bn` | end of line |
+   | `#look("Label", color, hide, mute)` | the look of a node, `@look` in `.bn` | end of line |
 
    A line tag needs its own line: a call holding an argument with a tag is printed one argument
    per line, its closing parenthesis alone.
@@ -448,12 +448,11 @@ Identical, but for `name=value` in place of `name: value` in the arguments.
 geometry graph pebbles(geometry: Geometry, density: Float) -> Geometry:
     "Scatter" yellowgreen:
         points = DistributePointsOnFaces(geometry, density: density)
-        "Nested" 0xee7733:
-            pebble = IcoSphere(radius: 0.1, subdivisions: 2).mesh
-    "":
-        scattered = InstanceOnPoints(points.points, instance: pebble)
-    "Scatter" ..:
-        smooth = SetShadeSmooth(scattered)
+        pebble = IcoSphere(
+            radius: 0.1,
+            subdivisions: 2).mesh @frame title: "Nested", color: 0xee7733
+    scattered = InstanceOnPoints(points.points, instance: pebble) @frame
+    smooth = SetShadeSmooth(scattered) @frame title: "Scatter", continues
     "To Adjust" tomato: pass
     return geometry + smooth
 ```
@@ -491,10 +490,10 @@ level of the graph's, and a nested frame is seen only by counting `#endframe`. `
 
 ```py
 geometry graph wave(geometry: Geometry, t: Float) -> Geometry:
-    p = Position() @ hide
-    h = sin(p.x + t) * 0.2 @ "Height" 0xe07030
-    o = CombineXYZ(z: h) @ orange hide mute
-    return SetPosition(geometry, offset: o) @ "End"
+    p = Position() @look hide
+    h = sin(p.x + t) * 0.2 @look label: "Height", color: 0xe07030
+    o = CombineXYZ(z: h) @look color: orange, hide, mute
+    return SetPosition(geometry, offset: o) @look label: "End"
 ```
 
 Python:
@@ -508,7 +507,7 @@ def wave(geometry: Geometry, t: Float) -> Geometry:
     return SetPosition(geometry, offset=o)  #look("End")
 ```
 
-The cleanest use of a comment: a look is presentation, it trails the statement as `@` does, and a
+The cleanest use of a comment: a look is presentation, it trails the statement as `@look` does, and a
 reader skips it. On a statement over several lines, it ends the last one.
 
 ## Expressions
@@ -991,9 +990,9 @@ longer visibly a value bound by `=`, but a Python reader does not miss it.
 | Enum | `enum Mode(Idle, Walk)` | `class Mode(Enum): Idle = auto() …` | ✅ |
 | Enum with fields | `enum C(Spawn(at: Vector), Quit)` | nested `@dataclass` per case | ⚠️ |
 | Assignment, constant, return | `x = …`, `return x` | `x = …`, `return x` | ✅ |
-| Frame | `"T" teal:` + indented body | `#frame("T", teal)` … `#endframe`, body not indented | 💬 |
-| Frame continued, untitled, note | `"T" ..:`, `"":`, `"T" red: pass` | `#frame("T", ...)`, `#frame("")`, empty pair | 💬 |
-| Look | `@ "H" 0xe07030 hide` | `#look("H", 0xe07030, hide)` | 💬 |
+| Frame | `"T" teal:` + indented body, `@frame title: "T", color: teal` after one statement | `#frame("T", teal)` … `#endframe`, body not indented | 💬 |
+| Frame continued, untitled, note | `"T" ..:`, `"":` (`@frame title: "T", continues`, `@frame` after one statement), `"T" red: pass` | `#frame("T", ...)`, `#frame("")`, empty pair | 💬 |
+| Look | `@look label: "H", color: 0xe07030, hide` | `#look("H", 0xe07030, hide)` | 💬 |
 | Literals, `inf`, `nan`, tuples | `1.5`, `-inf`, `True`, `(x,)` | same | ✅ |
 | Name, output | `p`, `node.out`, `v.x` | same | ✅ |
 | Quoted output | `b."Is Valid"` | `getattr(b, "Is Valid")` | ⚠️ |
