@@ -6,9 +6,10 @@ from bisect import bisect_left, bisect_right
 from . import ast
 from .header import COMMENT
 from .lexer import tokenize
-from .parser import parse, too_deep
+from .parser import Parser, read, too_deep
 from .places import Places
 from .printer import Printer, sorted_uses
+from .turn import Turned
 
 
 # A line of a .bny holding a `pass` alone and its comment
@@ -31,32 +32,36 @@ def format_source(source, filename="<text>", edit=None, syntax="bn", to=None):
 
 
 def _format(source, filename, edit, syntax, to):
-    file = parse(source, filename, syntax)
+    file, parser = read(source, filename, syntax)
+    rows = source.split("\n")
+    tokens = tokenize(source, filename, strict=False, syntax=syntax)
+    comments = [t for t in tokens if t.kind == "COMMENT"]
+    alone = {c.line for c in comments if not rows[c.line - 1][:c.col - 1].strip()}
+    tokens = [t for t in tokens if t.kind != "COMMENT"]
+    if syntax != to and comments and parser.ternaries:
+        # The parts of a ternary are printed in another order there: the comments follow them
+        turned = Turned(parser.tokens, parser.ternaries, comments, alone, rows, parser.bny)
+        rows, tokens, comments, alone = turned.rows, turned.tokens, turned.comments, turned.alone
+        file = Parser(tokens, filename, parser.bny, turned=True).file()
     if edit is not None:
         edit(file)
-    layout = Layout(source, filename, syntax, to)
-    text = layout.text(file)
-    if syntax != to and layout.comments:
-        # A ternary has its parts in another order there: a comment that came out of a list of one of
-        # them no longer keeps that list from its line
-        text = Layout(text, filename, to, to).text(parse(text, filename, to))
-    return text
+    return Layout(rows, tokens, [respell(c, syntax, to) for c in comments], alone, to).text(file)
 
 
 class Layout:
-    """The printed lines of a file, then its comments put back where they were.
+    """The printed lines of a file, then its comments put back where they were: `rows`, `tokens` and
+    `comments` those of its source, `alone` the lines of the comments with a line of their own.
 
     `printed` holds (origin, text, starts): the source line the code comes from, the line, and
     whether it may follow a kept blank line. The end of a .bny block is no line: its text is None.
     `ends` keeps, for such an end and for the lines closing the lists of a signature or a type, the
     indent of what they close."""
 
-    def __init__(self, source, filename, syntax, to):
-        self.rows = source.split("\n")
-        tokens = tokenize(source, filename, strict=False, syntax=syntax)
-        self.comments = [respell(c, syntax, to) for c in tokens if c.kind == "COMMENT"]
-        self.alone = {c.line for c in self.comments if not self.rows[c.line - 1][:c.col - 1].strip()}
-        self.printer = Printer(to, Places([t for t in tokens if t.kind != "COMMENT"], self.comments, self.alone))
+    def __init__(self, rows, tokens, comments, alone, to):
+        self.rows = rows
+        self.comments = comments
+        self.alone = alone
+        self.printer = Printer(to, Places(tokens, comments, alone))
         self.printed = []
         self.ends = {}
         self.gap = {}  # index into printed -> a blank line before it, in place of the source's

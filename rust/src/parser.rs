@@ -6,6 +6,7 @@ use crate::errors::BnError;
 use crate::lexer::{lex, tokenize};
 use crate::syntax::Syntax;
 use crate::tokens::{Token, WORD_NUMBERS};
+use crate::turn::Ternaries;
 
 // What a reader accepts, the same in every implementation (spec/reference.md, "Limits"): a .bn text
 // may come from anyone, and reading it must end with a tree or an error, never a crash or a hang.
@@ -68,6 +69,15 @@ pub fn parse(source: &str, filename: &str) -> Result<File, BnError> {
 
 /// The syntax tree of a text: a .bn, or a .bny (`Syntax::Bny`), which reads to the same tree.
 pub fn parse_with(source: &str, filename: &str, syntax: Syntax) -> Result<File, BnError> {
+    Ok(read(source, filename, syntax)?.0)
+}
+
+/// The syntax tree of a text, the tokens the parser read and the ternaries among them.
+pub(crate) fn read(
+    source: &str,
+    filename: &str,
+    syntax: Syntax,
+) -> Result<(File, Vec<Token>, Ternaries), BnError> {
     if source.len() > MAX_SOURCE_BYTES {
         return Err(BnError::new(
             filename,
@@ -84,14 +94,30 @@ pub fn parse_with(source: &str, filename: &str, syntax: Syntax) -> Result<File, 
     if let Some(d) = crate::header::edition_error_in(source, filename, syntax) {
         return Err(BnError::from_diagnostics(vec![d]));
     }
-    if syntax == Syntax::Bny {
-        let tokens = crate::bny::blocks(&lex(source, filename, true, syntax)?, filename)?;
-        let mut parser = Parser::new(&tokens, filename);
-        parser.bny = true;
-        return parser.parse_file();
-    }
-    let tokens = tokenize(source, filename, true)?;
+    let bny = syntax == Syntax::Bny;
+    let tokens = if bny {
+        crate::bny::blocks(&lex(source, filename, true, syntax)?, filename)?
+    } else {
+        tokenize(source, filename, true)?
+    };
     let mut parser = Parser::new(&tokens, filename);
+    parser.bny = bny;
+    parser.value_first = bny;
+    let file = parser.parse_file()?;
+    let ternaries = parser.ternaries;
+    Ok((file, tokens, ternaries))
+}
+
+/// The syntax tree of the tokens of a text in `syntax` whose ternaries are written as in the other
+/// (crate::turn).
+pub(crate) fn parse_turned(
+    tokens: &[Token],
+    filename: &str,
+    syntax: Syntax,
+) -> Result<File, BnError> {
+    let mut parser = Parser::new(tokens, filename);
+    parser.bny = syntax == Syntax::Bny;
+    parser.value_first = !parser.bny;
     parser.parse_file()
 }
 
@@ -106,8 +132,12 @@ pub struct Parser<'a> {
     /// The names that hold a value where the parser is: the graph's inputs, what the statements
     /// before bound, the items of the bodies around. Such a name is never a template: `a < b`
     values: HashSet<String>,
-    /// Tokens of a .bny text: its ternary is `a if c else b`
+    /// Tokens of a .bny text
     bny: bool,
+    /// Its ternary is `a if c else b`, as in a .bny, not `c ? a : b`
+    value_first: bool,
+    /// Those read so far
+    ternaries: Ternaries,
 }
 
 impl<'a> Parser<'a> {
@@ -120,6 +150,8 @@ impl<'a> Parser<'a> {
             height: 0,
             values: HashSet::new(),
             bny: false,
+            value_first: false,
+            ternaries: Ternaries::new(),
         }
     }
 
@@ -1312,15 +1344,17 @@ impl<'a> Parser<'a> {
     /// In .bny, `a if c else b`: the value first, then the condition, a pipe, then the other
     /// value, a ternary again without parentheses (`x if a else y if b else z`).
     pub fn expr(&mut self) -> Result<Expr, BnError> {
-        if self.bny {
+        if self.value_first {
             return self.python_ternary();
         }
+        let start = self.i;
         let cond = self.piped()?;
         if !self.at("?") {
             return Ok(cond);
         }
         let mut height = self.height;
-        let op = self.advance();
+        let at = self.i;
+        self.advance();
         self.enter()?;
         let then = self.expr()?;
         height = height.max(self.height);
@@ -1328,16 +1362,18 @@ impl<'a> Parser<'a> {
             ":",
             Some("':' and the value when the condition is false, cond ? a : b"),
         )?;
-        self.orelse(cond, then, &op, height)
+        self.orelse(cond, then, (start, at), height)
     }
 
     fn python_ternary(&mut self) -> Result<Expr, BnError> {
+        let start = self.i;
         let then = self.piped()?;
         if !self.at_text("KEYWORD", "if") {
             return Ok(then);
         }
         let mut height = self.height;
-        let op = self.advance();
+        let at = self.i;
+        self.advance();
         self.enter()?;
         let cond = self.piped()?;
         height = height.max(self.height);
@@ -1346,19 +1382,23 @@ impl<'a> Parser<'a> {
             "else",
             Some("else and the value when the condition is false, a if c else b"),
         )?;
-        self.orelse(cond, then, &op, height)
+        self.orelse(cond, then, (start, at), height)
     }
 
-    /// After `:` or `else`: the value when the condition is false, which ends the conditional at
-    /// `op`, entered, `height` the tallest of its other parts.
+    /// After `:` or `else`: the value when the condition is false, which ends the conditional whose
+    /// first token is `start` and first operator `at`, entered, `height` the tallest of its other
+    /// parts.
     fn orelse(
         &mut self,
         cond: Expr,
         then: Expr,
-        op: &Token,
+        (start, at): (usize, usize),
         height: usize,
     ) -> Result<Expr, BnError> {
+        let tokens = self.tokens;
+        let (op, other) = (&tokens[at], self.i - 1);
         let orelse = self.expr()?;
+        self.ternaries.insert(start, (at, other, self.i));
         self.leave();
         self.tall(height.max(self.height) + 1, op)?;
         Ok(Expr::Cond(Cond {

@@ -528,3 +528,27 @@ Kept as in `.bn`: `name: value`, `@` looks and annotations (`@look hide`, `@fram
 **Docstring.** `"""…"""` may span lines; its lines after the first lose the indentation of the column where it starts, no more. It is the description's spelling only: anywhere else, or a plain string as the description, is refused.
 
 **Canonical layout.** §5.1, with 4 spaces a level where `.bn` puts 2, `>> ` where it puts `|> `, and `if` / `else` lines where it puts `?` / `:` lines; 100 columns.
+
+**Comments of a conditional.** `c ? a : b` and `a if c else b` write their first two parts in another order. Written from one to the other, each part takes its comments with it: those in it, those of its lists included, and the one after its code, at the end of its line.
+
+```bn
+  x = c  // the condition
+    // between the first two parts
+    ? F(
+      // in F
+      a)  // the value
+    // above the last part
+    : b
+```
+
+```bny
+    x = F(
+            # in F
+            a)  # the value
+        # between the first two parts
+        if c  # the condition
+        # above the last part
+        else b
+```
+
+One place has no equivalent: a comment on a line of its own above the second part. That part comes first in the other syntax, after `x = `, where a line above it is above the whole statement. The comment stays between the first two parts, and so comes back to its place. A conditional that fits on one line in the syntax it is written to has no place for comments between its parts: they follow that line (§5.1), and do not come back. This happens from `.bny` to `.bn`, whose lines are shorter.

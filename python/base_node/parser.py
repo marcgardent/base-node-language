@@ -47,6 +47,11 @@ def too_deep(filename, line=1, col=1, limit=MAX_NESTING):
 
 def parse(source, filename="<text>", syntax="bn"):
     """The syntax tree of a text: a .bn, or a .bny with `syntax="bny"`, which reads to the same tree."""
+    return read(source, filename, syntax)[0]
+
+
+def read(source, filename, syntax):
+    """The syntax tree of a text and the parser that read it, with its tokens and their ternaries."""
     if len(source) > MAX_SOURCE_BYTES or len(source.encode("utf-8", "surrogatepass")) > MAX_SOURCE_BYTES:
         raise BnError([Diagnostic(filename, 1, 1, f"source too large: at most {MAX_SOURCE_BYTES // 2 ** 20} MiB")])
     # The edition says which language the text is written in: one this reader does not know is not read
@@ -56,17 +61,23 @@ def parse(source, filename="<text>", syntax="bn"):
     try:
         if syntax == "bny":
             from .bny import blocks
-            return Parser(blocks(lex(source, filename, syntax="bny"), filename), filename, bny=True).file()
-        return Parser(tokenize(source, filename), filename).file()
+            parser = Parser(blocks(lex(source, filename, syntax="bny"), filename), filename, bny=True)
+        else:
+            parser = Parser(tokenize(source, filename), filename)
+        return parser.file(), parser
     except RecursionError:
         # The limits keep the parser far from it; a caller already deep in its own stack may not be
         raise too_deep(filename) from None
 
 
 class Parser:
-    def __init__(self, tokens, filename, bny=False):
+    def __init__(self, tokens, filename, bny=False, turned=False):
         self.tokens = tokens
-        self.bny = bny  # tokens of a .bny text: its ternary is `a if c else b`
+        self.bny = bny  # tokens of a .bny text
+        # Its ternary is `a if c else b`, that of a .bn `c ? a : b`; `turned`, that of the other (turn.py)
+        self.value_first = bny != turned
+        # Index of the first token of a ternary -> those of its two operators and of the token after it
+        self.ternaries = {}
         self.filename = filename
         self.i = 0
         self.nest = 0    # brackets and blocks open around the current token
@@ -699,35 +710,41 @@ class Parser:
 
         In .bny, `a if c else b`: the value first, then the condition, a pipe, then the other
         value, a ternary again without parentheses (`x if a else y if b else z`)."""
-        if self.bny:
+        if self.value_first:
             return self.python_ternary()
+        start = self.i
         cond = self.piped()
         if not self.at("?"):
             return cond
         height = self.height
-        op = self.advance()
+        at = self.i
+        self.advance()
         self.enter()
         then = self.expr()
         height = max(height, self.height)
         self.expect(":", what="':' and the value when the condition is false, cond ? a : b")
-        return self.orelse(cond, then, op, height)
+        return self.orelse(cond, then, start, at, height)
 
     def python_ternary(self):
+        start = self.i
         then = self.piped()
         if not self.at("KEYWORD", "if"):
             return then
         height = self.height
-        op = self.advance()
+        at = self.i
+        self.advance()
         self.enter()
         cond = self.piped()
         height = max(height, self.height)
         self.expect("KEYWORD", "else", what="else and the value when the condition is false, a if c else b")
-        return self.orelse(cond, then, op, height)
+        return self.orelse(cond, then, start, at, height)
 
-    def orelse(self, cond, then, op, height):
-        """After `:` or `else`: the value when the condition is false, which ends the conditional at
-        `op`, entered, `height` the tallest of its other parts."""
+    def orelse(self, cond, then, start, at, height):
+        """After `:` or `else`: the value when the condition is false, which ends the conditional whose
+        first token is `start` and first operator `at`, entered, `height` the tallest of its other parts."""
+        op, other = self.tokens[at], self.i - 1
         orelse = self.expr()
+        self.ternaries[start] = at, other, self.i
         self.leave()
         self.tall(max(height, self.height) + 1, op)
         return ast.Cond(cond, then, orelse, op.line, op.col)
