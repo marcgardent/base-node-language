@@ -63,6 +63,6 @@ fn trailing_comments_stay_on_their_use() {
     check(
         "a comment inside a split use",
         "use zeta (\n  a,  // first\n  b,\n)\nuse alpha\n\n",
-        "use alpha\nuse zeta (a, b)  // first\n\n",
+        "use alpha\nuse zeta (\n  a,  // first\n  b,\n)\n\n",
     );
 }

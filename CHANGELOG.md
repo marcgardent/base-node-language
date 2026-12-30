@@ -7,6 +7,16 @@ Versions below 1.0.0 are pre-releases: the text format can change between them.
 
 ## [Unreleased]
 
+### Changed
+
+- The formatter keeps a list that holds a comment one item per line, even when it would fit on one
+  ([reference, 5.1](spec/reference.md#51-canonical-layout)): parameters, outputs, options, the fields
+  of a record, the cases of an enum, arguments, settings, tuples, `return (…)`, `with (…)`, `match`,
+  the names of a `use`, the entries of an annotation. The list came back to one line, and its comments
+  went after it. An empty list, `F()` or a panel's `{}`, keeps its brackets around its comments.
+- A comment after the last item of a call, before its `)`, stays there: the `)` goes on a line of its
+  own, after the comment. It went after the `)`.
+
 ### Fixed
 
 - A graph, a call with a body or a nameless graph with no statement is written in `.bny` with its
@@ -27,7 +37,7 @@ Versions below 1.0.0 are pre-releases: the text format can change between them.
   branch came out before or after the whole.
 - An empty panel holding comments keeps its braces apart, around them: they came out after its `{}`.
 - Formatting twice gives what formatting once gives, for a comment in a `record` or an `enum`
-  brought back to one line before a graph: a blank line came up the second time.
+  before a graph: a blank line came up the second time.
 
 ## [1.4.0] - 2026-12-16
 

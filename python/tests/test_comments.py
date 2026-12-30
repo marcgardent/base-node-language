@@ -71,3 +71,56 @@ geometry graph g(
   return x
 }}
 """
+
+
+# One short list of each kind, that would fit on one line
+LISTS = {
+    "names of a use": "use m (a, b)\n\ngeometry graph g() -> Float {\n  return 1.0\n}\n",
+    "fields of a record": "record R(a: Float, b: Float)\n",
+    "cases of an enum": "enum E(A, B)\n",
+    "parameters": "geometry graph g(a: Float, b: Float) -> Float {\n  return a\n}\n",
+    "outputs": "geometry graph g() -> (a: Float, b: Float) {\n  return (a: 1.0, b: 2.0)\n}\n",
+    "arguments": "geometry graph g(a: Float) -> Float {\n  return Math(a, 2.0)\n}\n",
+    "no argument": "geometry graph g() -> Float {\n  return Value()\n}\n",
+}
+
+
+def in_brackets(source):
+    """The places in `source` after a `(` or a `,`, and before a `)`."""
+    return [k + (c != ")") for k, c in enumerate(source) if c in "(,)"]
+
+
+@pytest.mark.parametrize("source", LISTS.values(), ids=LISTS)
+def test_a_comment_in_a_short_list_stays_in_it(source):
+    assert format_source(source) == source
+    for at in in_brackets(source):
+        for comment in ("  // kept\n", "\n// kept\n"):
+            text = source[:at] + comment + source[at:]
+            printed = format_source(text)
+            assert format_source(printed) == printed
+            assert printed.count("// kept") == 1
+            depth = [t[:t.index("// kept")].count("(") - t[:t.index("// kept")].count(")") for t in (text, printed)]
+            assert depth[0] == depth[1], printed
+
+
+TERNARY = {
+    "bn": "geometry graph g(c: Bool) -> Float {\n  return c ? F(\n    // kept\n    1.0\n  ) : G(2.0)\n}\n",
+    "bny": "geometry graph g(c: Bool) -> Float:\n    return F(\n        # kept\n        1.0\n    ) if c else G(2.0)\n",
+}
+
+
+@pytest.mark.parametrize("syntax, other", [("bn", "bny"), ("bny", "bn")])
+def test_a_text_with_comments_changes_syntax_into_a_formatted_text(syntax, other):
+    """A ternary writes its parts in another order in the other syntax."""
+    # The case "frames" has a note after a frame, which has no .bny spelling
+    texts = [c["text"] for c in CASES if c["syntax"] == syntax and c["name"] != "frames"]
+    for text in [TERNARY[syntax], *texts]:
+        written = format_source(text, syntax=syntax, to=other)
+        assert format_source(written, syntax=other) == written
+
+
+def test_a_comment_in_the_annotation_of_a_frame_of_one_statement():
+    source = 'geometry graph g() -> Float {\n  {\n    x = 1.0\n  } @frame(title:  // kept\n "Z", color: red)\n  return x\n}\n'
+    printed = format_source(source)
+    assert printed.count("// kept") == 1
+    assert format_source(printed) == printed

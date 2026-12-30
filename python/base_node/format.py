@@ -34,7 +34,13 @@ def _format(source, filename, edit, syntax, to):
     file = parse(source, filename, syntax)
     if edit is not None:
         edit(file)
-    return Layout(source, filename, syntax, to).text(file)
+    layout = Layout(source, filename, syntax, to)
+    text = layout.text(file)
+    if syntax != to and layout.comments:
+        # A ternary has its parts in another order there: a comment that came out of a list of one of
+        # them no longer keeps that list from its line
+        text = Layout(text, filename, to, to).text(parse(text, filename, to))
+    return text
 
 
 class Layout:
@@ -50,7 +56,7 @@ class Layout:
         tokens = tokenize(source, filename, strict=False, syntax=syntax)
         self.comments = [respell(c, syntax, to) for c in tokens if c.kind == "COMMENT"]
         self.alone = {c.line for c in self.comments if not self.rows[c.line - 1][:c.col - 1].strip()}
-        self.printer = Printer(to, Places([t for t in tokens if t.kind != "COMMENT"], self.alone))
+        self.printer = Printer(to, Places([t for t in tokens if t.kind != "COMMENT"], self.comments, self.alone))
         self.printed = []
         self.ends = {}
         self.gap = {}  # index into printed -> a blank line before it, in place of the source's
@@ -113,9 +119,13 @@ class Layout:
 
     def commented(self, f):
         """Whether a frame written as a block in the source holds a comment, which its one statement
-        and `@frame` would carry away from it: it stays a block."""
-        first = f.body[0]
-        return f.line != first.line and any(f.line <= c.line <= f.end for c in self.comments)
+        and `@frame` would carry away from it: it stays a block. One in the parentheses of its
+        `@frame`, which may start on the line of its `}`, stays in them."""
+        first, places = f.body[0], self.printer.places
+        if f.line == first.line:
+            return False
+        after = places.inside(places.frame_list(f))
+        return any(f.line <= c.line <= f.end and c.line not in after for c in self.comments)
 
     def uses(self, file):
         """Sorted, each use keeps its own line, and so its trailing comment; one printed over several
@@ -171,10 +181,18 @@ class Layout:
 
     def signature(self, lines):
         """A graph's signature or a type. The items of its lists go a parameter's step in, not a
-        block's: a comment before the line that closes one takes that step."""
+        block's, but options go a block's: a comment before the line that closes one takes the step of
+        the items above."""
+        items = {}  # the indent of a line -> that of the line after the last one at that indent
+        above = None
         for k, (_origin, text) in enumerate(lines, len(self.printed)):
+            pad = pad_of(text)
             if closes(text):
-                self.ends[k] = pad_of(text) + self.printer.param_step
+                step = pad + self.printer.param_step
+                self.ends[k] = items.get(pad, step) if text[len(pad)] == ")" else step
+            if above is not None and len(pad) > len(above):
+                items[above] = pad
+            above = pad
         self.add(lines)
 
     def place_comments(self, file):
@@ -240,8 +258,8 @@ def pad_of(text):
 
 
 def closes(text):
-    """Whether a printed line starts by closing a block or a list: `}`, `} @frame`, `) -> Float {`."""
-    return text.lstrip().startswith(("}", ")"))
+    """Whether a printed line starts by closing a block or a list: `}`, `} @frame`, `) -> Float {`, `](`."""
+    return text.lstrip().startswith(("}", ")", "]"))
 
 
 def indent(text, step):

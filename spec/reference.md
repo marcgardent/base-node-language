@@ -381,12 +381,27 @@ The formatter and the printer print one layout, set by a width of 100 characters
 - A line stays longer than 100 only where nothing is left to spread: a single string or name longer than the room it has.
 - **Comments stay by their code** in the formatter. One on a line of its own stays above the code it
   was above, at its indent; before the bracket that closes a list or a block, at the indent of what
-  the list or the block holds. One after code stays at the end of its line. An empty panel holding
-  comments keeps its braces apart, around them, as an empty frame does. A comment inside what is
-  printed on one line follows that line, and one before a `)` printed at the end of the last item
-  (a call's) follows that item.
+  the list or the block holds. One after code stays at the end of its line.
+- **A list holding a comment does not fit on one line**, short or not: the parameters, the outputs or
+  the options of a graph, the fields of a record, the cases of an enum, the arguments, the settings or
+  the outputs of a call, the items of a tuple, the fields of `return (…)` or `with (…)`, the cases of a
+  `match`, the names of a `use`, the entries of an annotation. It spreads, one item per line, and what
+  is around it spreads as when it is too long. An empty list, `F()` or a panel's `{}`, keeps its
+  brackets apart, around the comments, as an empty frame does. A closing bracket printed at the end of
+  the last item (a call's) goes on a line of its own when a comment comes after that item, at the
+  indent of the line that opens the list.
+- What has no layout over several lines stays on its line, and a comment in it follows that line: the
+  settings of a graph's kind, the types of a template, the fields a case binds, a parameter's default,
+  the value of an annotation's entry. So does a comment among operators that fit on one line; in a
+  list, it stays in the list.
 
 ```bn
+  moved = SetPosition(
+    points,
+    // half a step up
+    offset: CombineXYZ(z: 0.5)
+    // selection: Hairs > 0.0
+  )
   transform = Cube(size: CombineXYZ(x: 2.0))
     |> TransformGeometry(translation: CombineXYZ(), scale: CombineXYZ(x: 1.0, y: 1.0, z: 1.0))
   hair = Switch[GEOMETRY](
@@ -416,7 +431,8 @@ The formatter and the printer print one layout, set by a width of 100 characters
   further in, a comma after each but the last, and `}` alone on the last line, at the indent of the
   line the match starts on.
 
-The layout depends on the syntax tree alone: printing the parse of a printed text gives the same text.
+The layout depends on the syntax tree, and in the formatter on which of its lists hold a comment:
+printing the parse of a printed text gives the same text, and so does formatting it.
 
 ### 5.2 `with` and `match`
 

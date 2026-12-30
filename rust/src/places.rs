@@ -5,17 +5,69 @@
 //! source line of every line it prints, those of a closing bracket included. A host builds trees
 //! with no source, so these lines are read from the tokens, not kept in the tree. A place asked for
 //! that the source does not hold is None, or missing.
+//!
+//! It also needs the lists that hold a comment, which are not printed on one line.
 
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::*;
 use crate::tokens::Token;
 
+/// The place of a list: the index of its opening bracket among the tokens. None for one the source
+/// does not hold.
+pub(crate) type List = Option<usize>;
+
+/// A node with a position: the line and the column of its first token.
+pub(crate) trait Placed {
+    fn at(&self) -> (usize, usize);
+}
+
+macro_rules! placed {
+    ($($node:ty),*) => {
+        $(impl Placed for $node {
+            fn at(&self) -> (usize, usize) {
+                (self.line, self.col)
+            }
+        })*
+    };
+}
+
+placed!(
+    Annotation,
+    Arg,
+    BodyCall,
+    Call,
+    EnumCase,
+    Frame,
+    Graph,
+    Look,
+    MatchCase,
+    NamelessGraph,
+    Panel,
+    Param,
+    Record,
+    Setting,
+    Tuple,
+    Use,
+    With
+);
+
+impl Placed for ParamTreeItem {
+    fn at(&self) -> (usize, usize) {
+        match self {
+            ParamTreeItem::Param(p) => p.at(),
+            ParamTreeItem::Panel(p) => p.at(),
+        }
+    }
+}
+
 /// The places of a source. The default ones, of no source, are those of a tree printed alone: none.
 #[derive(Default)]
 pub(crate) struct Places {
     /// The tokens of the source, comments left out.
     tokens: Vec<Token>,
+    /// The (line, col) of the comments.
+    comments: Vec<(usize, usize)>,
     /// The lines of the comments with a line of their own.
     alone: HashSet<usize>,
     /// (line, col) of a token -> its index.
@@ -27,7 +79,7 @@ pub(crate) struct Places {
 }
 
 impl Places {
-    pub(crate) fn new(tokens: Vec<Token>, alone: HashSet<usize>) -> Self {
+    pub(crate) fn new(tokens: Vec<Token>, comments: &[Token], alone: HashSet<usize>) -> Self {
         let mut at = HashMap::new();
         let mut around = Vec::with_capacity(tokens.len());
         let mut closing = HashMap::new();
@@ -50,6 +102,7 @@ impl Places {
         }
         Places {
             tokens,
+            comments: comments.iter().map(|c| (c.line, c.col)).collect(),
             alone,
             at,
             around,
@@ -57,8 +110,8 @@ impl Places {
         }
     }
 
-    fn index(&self, line: usize, col: usize) -> Option<usize> {
-        self.at.get(&(line, col)).copied()
+    fn index(&self, node: &impl Placed) -> Option<usize> {
+        self.at.get(&node.at()).copied()
     }
 
     fn kind(&self, i: usize) -> &str {
@@ -70,11 +123,118 @@ impl Places {
         self.closing.get(&i).copied().unwrap_or(i) + 1
     }
 
-    /// The line of the bracket closing the list the item at (line, col) is written in: `)` for a
-    /// param, `}` for one of a panel.
-    pub(crate) fn list_end(&self, line: usize, col: usize) -> Option<usize> {
-        let open = self.around[self.index(line, col)?]?;
-        self.closing.get(&open).map(|&c| self.tokens[c].line)
+    /// The list the token `i` opens, or None.
+    fn opened(&self, i: usize) -> List {
+        self.closing.contains_key(&i).then_some(i)
+    }
+
+    /// The index of the bracket closing a list.
+    fn close(&self, list: List) -> Option<usize> {
+        self.closing.get(&list?).copied()
+    }
+
+    /// The line of the bracket closing a list, or None.
+    pub(crate) fn end(&self, list: List) -> Option<usize> {
+        self.close(list).map(|c| self.tokens[c].line)
+    }
+
+    /// The list `items` are written in, that of the last one.
+    pub(crate) fn list_of<T: Placed>(&self, items: &[T]) -> List {
+        self.around[self.index(items.last()?)?]
+    }
+
+    /// The list opened by the first token of `node`: a tuple.
+    pub(crate) fn list_at(&self, node: &impl Placed) -> List {
+        self.opened(self.index(node)?)
+    }
+
+    /// The list opened after the first word of `node`: `return (`, `with (`.
+    pub(crate) fn list_after(&self, node: &impl Placed) -> List {
+        self.opened(self.index(node)? + 1)
+    }
+
+    /// The list of a call's arguments: after its name, its types and its settings.
+    pub(crate) fn arguments(&self, call: &impl Placed) -> List {
+        let mut i = self.index(call)? + 1;
+        while self.kind(i) == "::" {
+            i += 2;
+        }
+        i = self.after_types(i);
+        self.opened(if self.kind(i) == "[" { self.past(i) } else { i })
+    }
+
+    /// The list of the parameters of a graph, named or not: after `graph`, its name and its types.
+    pub(crate) fn parameters(&self, graph: &impl Placed) -> List {
+        let mut i = self.index(graph)?;
+        if self.kind(i) != "KEYWORD" {
+            // Its kind, and the settings of its kind
+            i = self.closing.get(&(i + 1)).copied().unwrap_or(i) + 1;
+        }
+        i += 1;
+        self.opened(if self.kind(i) == "(" {
+            i
+        } else {
+            self.after_types(i + 1)
+        })
+    }
+
+    /// The index after the types `<…>` at `i`, `i` when there is none.
+    fn after_types(&self, mut i: usize) -> usize {
+        if self.kind(i) != "<" {
+            return i;
+        }
+        while !matches!(self.kind(i), ">" | "EOF") {
+            i += 1;
+        }
+        i + 1
+    }
+
+    /// The list of the outputs written after another list: `) -> (`.
+    pub(crate) fn outputs(&self, list: List) -> List {
+        let close = self.close(list)?;
+        if self.kind(close + 1) != "->" {
+            return None;
+        }
+        self.opened(close + 2)
+    }
+
+    /// The list of a panel: `{` after its title and its options.
+    pub(crate) fn panel_items(&self, panel: &Panel) -> List {
+        let i = self.index(panel)? + 1;
+        self.opened(if self.kind(i) == "(" { self.past(i) } else { i })
+    }
+
+    /// The lines of the comments in a list, those in its items included.
+    pub(crate) fn inside(&self, list: List) -> &[(usize, usize)] {
+        let (Some(open), Some(close)) = (list, self.close(list)) else {
+            return &[];
+        };
+        let before = |i: usize| {
+            let t = &self.tokens[i];
+            self.comments.partition_point(|c| *c < (t.line, t.col))
+        };
+        &self.comments[before(open)..before(close)]
+    }
+
+    /// Whether a list holds a comment.
+    pub(crate) fn commented(&self, list: List) -> bool {
+        !self.comments.is_empty() && !self.inside(list).is_empty()
+    }
+
+    /// Whether a comment of a list goes after the last of the lines printed for it, or at its end:
+    /// out of the list, if that line closed it.
+    pub(crate) fn leaves(&self, list: List, lines: &[(usize, String)]) -> bool {
+        let origins: HashSet<usize> = lines.iter().map(|(o, _)| *o).collect();
+        let (Some(&(last, _)), Some(&highest)) = (lines.last(), origins.iter().max()) else {
+            return false;
+        };
+        self.inside(list).iter().any(|(n, _)| {
+            if self.alone.contains(n) {
+                *n >= highest
+            } else {
+                *n == last || *n > last && !origins.contains(n)
+            }
+        })
     }
 
     /// The indices of the first token of each item of the list opened at `opening`.
@@ -92,21 +252,33 @@ impl Places {
 
     /// The lines of the names of a `use` and that of its `)`: `use m as a (b, c)`.
     pub(crate) fn use_names(&self, u: &Use) -> Option<(Vec<usize>, usize)> {
-        let i = self.index(u.line, u.col)? + if u.alias.is_some() { 4 } else { 2 };
-        if self.kind(i) != "(" {
-            return None;
-        }
-        let names = self.items(i).iter().map(|&k| self.tokens[k].line).collect();
-        Some((names, self.tokens[self.closing[&i]].line))
+        let list = self.use_list(u);
+        let names = self.items(list?);
+        let names = names.iter().map(|&k| self.tokens[k].line).collect();
+        Some((names, self.end(list)?))
     }
 
-    /// Name -> line of the entries of the `@name(…)` whose `@` is the token `at`; none for one with
-    /// no parentheses, all on the line of its `@`.
-    fn entries(&self, at: usize) -> HashMap<&str, usize> {
-        if !self.parenthesized(at) {
-            return HashMap::new();
-        }
-        self.items(at + 2)
+    /// The list of the names of a `use`.
+    pub(crate) fn use_list(&self, u: &Use) -> List {
+        self.opened(self.index(u)? + if u.alias.is_some() { 4 } else { 2 })
+    }
+
+    /// The list of the entries of the `@name(…)` whose `@` is the token `at`; None for one with no
+    /// parentheses.
+    fn entry_list(&self, at: usize) -> List {
+        self.parenthesized(at).then_some(at + 2)
+    }
+
+    /// The same for a look or an annotation of a host, which start at their `@`.
+    pub(crate) fn annotation_list(&self, a: &impl Placed) -> List {
+        self.entry_list(self.index(a)?)
+    }
+
+    /// Name -> line of the entries of an annotation; none for one with no parentheses, all on the
+    /// line of its `@`.
+    pub(crate) fn entries(&self, list: List) -> HashMap<&str, usize> {
+        let items = list.map(|open| self.items(open)).unwrap_or_default();
+        items
             .iter()
             .map(|&k| (self.tokens[k].text.as_str(), self.tokens[k].line))
             .collect()
@@ -117,18 +289,10 @@ impl Places {
         self.kind(at + 2) == "(" && self.tokens[at + 2].line == self.tokens[at].line
     }
 
-    pub(crate) fn look_entries(&self, look: &Look) -> HashMap<&str, usize> {
-        self.index(look.line, look.col)
-            .map(|at| self.entries(at))
-            .unwrap_or_default()
-    }
-
-    /// The entries of the `@frame` that makes the frame `f`: after its `}`, or after the one
-    /// statement it is around. None of them for a frame whose title and color come before its `{`.
-    pub(crate) fn frame_entries(&self, f: &Frame) -> HashMap<&str, usize> {
-        let Some(mut i) = self.index(f.line, f.col) else {
-            return HashMap::new();
-        };
+    /// The list of the entries of the `@frame` that makes the frame `f`: after its `}`, or after the
+    /// one statement it is around. None for a frame whose title and color come before its `{`.
+    pub(crate) fn frame_list(&self, f: &Frame) -> List {
+        let mut i = self.index(f)?;
         let head = |i: usize| matches!(self.kind(i), "STRING" | "COLOR" | "..");
         let block = head(i) || self.kind(i) == "{";
         if block {
@@ -136,10 +300,7 @@ impl Places {
                 i += 1;
             }
             // A frame of a .bny is closed by its indentation: no annotation after it
-            let Some(&close) = self.closing.get(&i) else {
-                return HashMap::new();
-            };
-            i = close + 1;
+            i = self.closing.get(&i)? + 1;
         }
         // After a block, annotations alone; else up to the end of the statement
         while self.kind(i) != "EOF"
@@ -151,7 +312,7 @@ impl Places {
         {
             if self.kind(i) == "@" {
                 if self.tokens[i + 1].is_with_text("IDENT", "frame") {
-                    return self.entries(i);
+                    return self.entry_list(i);
                 }
                 if block {
                     i = self.after(i);
@@ -160,7 +321,7 @@ impl Places {
             }
             i = self.past(i);
         }
-        HashMap::new()
+        None
     }
 
     /// The index after the annotation whose `@` is the token `at`: its `)`, or its line.
@@ -173,20 +334,5 @@ impl Places {
             i = self.past(i);
         }
         i
-    }
-
-    /// Whether the braces of a panel hold a comment on a line of its own.
-    pub(crate) fn commented(&self, panel: &Panel) -> bool {
-        let Some(mut i) = self.index(panel.line, panel.col).map(|i| i + 1) else {
-            return false;
-        };
-        if self.kind(i) == "(" {
-            i = self.past(i);
-        }
-        let Some(&close) = self.closing.get(&i) else {
-            return false;
-        };
-        let (first, last) = (self.tokens[i].line, self.tokens[close].line);
-        (first + 1..last).any(|n| self.alone.contains(&n))
     }
 }
