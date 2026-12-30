@@ -161,6 +161,13 @@
       "text": "geometry graph g(x: Float) -> Float:\n    if = 1.0\n    return x\n",
       "error": "2:5",
       "message": "'if' is a reserved word: choose another name"
+    },
+    {
+      "name": "comment_before_the_brace_of_a_panel",
+      "about": "The last comment of a panel stays indented in it, in .bny and in the .bn it becomes",
+      "text": "geometry graph g(\n    \"A\" {\n        a: Float\n        # end of A\n    },\n    \"B\" {\n        b: Float\n        # end of B\n    }\n) -> Float:\n    return a + b\n",
+      "formatted": "geometry graph g(\n    \"A\" {\n        a: Float\n        # end of A\n    },\n    \"B\" {\n        b: Float\n        # end of B\n    }\n) -> Float:\n    return a + b\n",
+      "bn": "geometry graph g(\n    \"A\" {\n        a: Float\n        // end of A\n    },\n    \"B\" {\n        b: Float\n        // end of B\n    }\n) -> Float {\n  return a + b\n}\n"
     }
   ]
 }

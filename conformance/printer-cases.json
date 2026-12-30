@@ -203,6 +203,24 @@
       "about": "The same in a call's body with an annotation after its `}`",
       "text": "geometry graph g(a: Float) -> Float {\n  s = simulate(v: a) -> {\n    return (v: v)\n    // last\n  } @note text: \"T\"\n  return s.v\n}\n",
       "formatted": "geometry graph g(a: Float) -> Float {\n  s = simulate(v: a) -> {\n    return (v: v)\n    // last\n  } @note text: \"T\"\n  return s.v\n}\n"
+    },
+    {
+      "name": "comment_before_the_brace_of_a_panel",
+      "about": "The last comment of a panel stays indented in it, before `},` and before the last panel's `}`",
+      "text": "geometry graph g(\n    \"A\" {\n        a: Float\n        // end of A\n    },\n    \"B\" {\n        b: Float\n        // end of B\n    }\n) -> Float {\n  return a + b\n}\n",
+      "formatted": "geometry graph g(\n    \"A\" {\n        a: Float\n        // end of A\n    },\n    \"B\" {\n        b: Float\n        // end of B\n    }\n) -> Float {\n  return a + b\n}\n"
+    },
+    {
+      "name": "comment_before_the_brace_of_a_nested_panel",
+      "about": "The same in a panel inside a panel",
+      "text": "geometry graph g(\n    \"A\" {\n        \"In\" {\n            a: Float\n            // end of In\n        },\n        c: Float\n        // end of A\n    },\n    b: Float\n) -> Float {\n  return a + b\n}\n",
+      "formatted": "geometry graph g(\n    \"A\" {\n        \"In\" {\n            a: Float\n            // end of In\n        },\n        c: Float\n        // end of A\n    },\n    b: Float\n) -> Float {\n  return a + b\n}\n"
+    },
+    {
+      "name": "comment_before_the_brace_of_an_output_panel",
+      "about": "The same in a panel of the outputs",
+      "text": "geometry graph g(\n    a: Float\n) -> (\n    \"A\" {\n        x: Float\n        // end of A\n    },\n    y: Float\n) {\n  return (x: a, y: a)\n}\n",
+      "formatted": "geometry graph g(\n    a: Float\n) -> (\n    \"A\" {\n        x: Float\n        // end of A\n    },\n    y: Float\n) {\n  return (x: a, y: a)\n}\n"
     }
   ]
 }

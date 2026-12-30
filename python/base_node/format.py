@@ -33,8 +33,8 @@ class Layout:
     """The printed lines of a file, then its comments put back where they were.
 
     `printed` holds (origin, text, starts): the source line the code comes from, the line, and
-    whether it may follow a kept blank line. The end of a .bny block is no line: its text is None,
-    and `ends` keeps the indent of the block it closes."""
+    whether it may follow a kept blank line. The end of a .bny block is no line: its text is None.
+    `ends` keeps, for such an end and for the line closing a panel, the indent of what it closes."""
 
     def __init__(self, source, filename, syntax, to):
         self.rows = source.split("\n")
@@ -140,10 +140,20 @@ class Layout:
                 self.add(printer.declaration(d))
                 continue
             g = d
-            self.add(printer.header(g))
+            self.header(g)
             self.printed.extend((o, t, True) for o, t in printer.description(g))
             self.statements(g.body, printer.indent, g.description is not None)
             self.close(g.end, "")
+
+    def header(self, g):
+        """A graph's signature. A panel's items go a parameter's step in, not a block's: a comment
+        before the line that closes it takes that step."""
+        first = len(self.printed)
+        self.add(self.printer.header(g))
+        for k in range(first, len(self.printed)):
+            text = self.printed[k][1]
+            if text.strip() in ("}", "},"):
+                self.ends[k] = pad_of(text) + self.printer.param_step
 
     def place_comments(self, file):
         """(own, trailing): the comments on lines of their own, (line, text), and those after code,
@@ -188,7 +198,7 @@ class Layout:
         for k, (origin, text, starts) in enumerate(self.printed):
             while j < len(own) and own[j][0] < origin:
                 at, comment = own[j]
-                pad = self.ends[k] if text is None else indent(text, self.printer.indent)
+                pad = self.ends[k] if k in self.ends else indent(text, self.printer.indent)
                 line(at, pad + comment, True)
                 j += 1
             if text is not None:
@@ -198,8 +208,12 @@ class Layout:
         return "\n".join(out) + "\n"
 
 
+def pad_of(text):
+    return text[:len(text) - len(text.lstrip())]
+
+
 def indent(text, step):
-    pad = text[:len(text) - len(text.lstrip())]
+    pad = pad_of(text)
     # Before a closing brace, the comment belongs to the block it closes
     return pad + step if text.strip() == "}" or text.lstrip().startswith("} @") else pad
 
