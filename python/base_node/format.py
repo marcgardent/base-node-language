@@ -1,10 +1,13 @@
 """Source -> canonical source, keeping the comments and the blank lines between statements."""
 
+from bisect import bisect_left, bisect_right
+
 from . import ast
 from .header import COMMENT
 from .lexer import tokenize
 from .parser import parse, too_deep
-from .printer import PRINTERS, sorted_uses
+from .places import Places
+from .printer import Printer, sorted_uses
 
 
 def format_source(source, filename="<text>", edit=None, syntax="bn", to=None):
@@ -34,14 +37,15 @@ class Layout:
 
     `printed` holds (origin, text, starts): the source line the code comes from, the line, and
     whether it may follow a kept blank line. The end of a .bny block is no line: its text is None.
-    `ends` keeps, for such an end and for the line closing a panel, the indent of what it closes."""
+    `ends` keeps, for such an end and for the lines closing the lists of a signature or a type, the
+    indent of what they close."""
 
     def __init__(self, source, filename, syntax, to):
         self.rows = source.split("\n")
-        self.printer = PRINTERS[to]
-        self.comments = [respell(c, syntax, to) for c in tokenize(source, filename, strict=False, syntax=syntax)
-                         if c.kind == "COMMENT"]
+        tokens = tokenize(source, filename, strict=False, syntax=syntax)
+        self.comments = [respell(c, syntax, to) for c in tokens if c.kind == "COMMENT"]
         self.alone = {c.line for c in self.comments if not self.rows[c.line - 1][:c.col - 1].strip()}
+        self.printer = Printer(to, Places([t for t in tokens if t.kind != "COMMENT"], self.alone))
         self.printed = []
         self.ends = {}
         self.gap = {}  # index into printed -> a blank line before it, in place of the source's
@@ -109,23 +113,36 @@ class Layout:
         return f.line != first.line and any(f.line <= c.line <= f.end for c in self.comments)
 
     def uses(self, file):
-        """Sorted, each use keeps its own line, and so its trailing comment. The comments on their
-        own lines between two uses go with the use under them; the ones above the first use stay at
-        the head of the file. The n-th use printed follows a blank line when the n-th use of the
-        source did, but comments brought up first keep a blank line from the head comments."""
+        """Sorted, each use keeps its own line, and so its trailing comment; one printed over several
+        lines keeps the comments between its names. The comments on their own lines between two uses
+        go with the use under them; the ones above the first use stay at the head of the file. The
+        n-th use printed follows a blank line when the n-th use of the source did, but comments
+        brought up first keep a blank line from the head comments."""
         in_order = sorted(file.uses, key=lambda u: u.line)
         above = {u.line: [] for u in in_order}
         for prev, u in zip(in_order, in_order[1:]):
-            above[u.line] = [c for c in self.comments if c.line in self.alone and prev.line < c.line < u.line]
-            self.moved.update(c.line for c in above[u.line])
+            above[u.line] = self.alone_between(self.printer.use(prev)[-1][0], u.line)
         for n, u in enumerate(sorted_uses(file.uses)):
             self.gap[len(self.printed)] = (n == 0 and bool(above[u.line])) or blank(
                 self.rows, (above[in_order[n].line] or [in_order[n]])[0].line - 1)
             self.printed.extend((c.line, c.text.rstrip(), True) for c in above[u.line])
-            self.add(self.printer.use(u))
+            before = u.line
+            for k, (origin, text) in enumerate(self.printer.use(u)):
+                self.printed.extend((c.line, self.printer.indent + c.text.rstrip(), True)
+                                    for c in self.alone_between(before, origin))
+                self.printed.append((origin, text, k == 0))
+                before = origin
             self.last_printed[u.line] = len(self.printed) - 1
         if file.uses:
             self.printed.append((max(u.line for u in file.uses), "", False))
+
+    def alone_between(self, start, end):
+        """The comments on lines of their own between two lines, which the caller prints."""
+        first = bisect_right(self.comments, start, key=lambda c: c.line)
+        last = bisect_left(self.comments, end, key=lambda c: c.line)
+        between = [c for c in self.comments[first:last] if c.line in self.alone]
+        self.moved.update(c.line for c in between)
+        return between
 
     def declarations(self, file):
         """The graphs and the types, in source order: a blank line around each graph, and between two
@@ -134,26 +151,26 @@ class Layout:
         before = None
         for d in file.declarations():
             if before is not None and not (isinstance(before, ast.TYPES) and isinstance(d, ast.TYPES)):
-                self.printed.append((before.end, "", False))
+                # After the last line printed, not the last read: a type on one line now, its
+                # comments after it, may have been written over several
+                self.printed.append((self.printed[-1][0], "", False))
             before = d
             if isinstance(d, ast.TYPES):
-                self.add(printer.declaration(d))
+                self.signature(printer.declaration(d))
                 continue
             g = d
-            self.header(g)
+            self.signature(printer.header(g))
             self.printed.extend((o, t, True) for o, t in printer.description(g))
             self.statements(g.body, printer.indent, g.description is not None)
             self.close(g.end, "")
 
-    def header(self, g):
-        """A graph's signature. A panel's items go a parameter's step in, not a block's: a comment
-        before the line that closes it takes that step."""
-        first = len(self.printed)
-        self.add(self.printer.header(g))
-        for k in range(first, len(self.printed)):
-            text = self.printed[k][1]
-            if text.strip() in ("}", "},"):
+    def signature(self, lines):
+        """A graph's signature or a type. The items of its lists go a parameter's step in, not a
+        block's: a comment before the line that closes one takes that step."""
+        for k, (_origin, text) in enumerate(lines, len(self.printed)):
+            if closes(text):
                 self.ends[k] = pad_of(text) + self.printer.param_step
+        self.add(lines)
 
     def place_comments(self, file):
         """(own, trailing): the comments on lines of their own, (line, text), and those after code,
@@ -212,10 +229,14 @@ def pad_of(text):
     return text[:len(text) - len(text.lstrip())]
 
 
+def closes(text):
+    """Whether a printed line starts by closing a block or a list: `}`, `} @frame`, `) -> Float {`."""
+    return text.lstrip().startswith(("}", ")"))
+
+
 def indent(text, step):
-    pad = pad_of(text)
-    # Before a closing brace, the comment belongs to the block it closes
-    return pad + step if text.strip() == "}" or text.lstrip().startswith("} @") else pad
+    # Before a closing bracket, the comment belongs to what it closes
+    return pad_of(text) + step if closes(text) else pad_of(text)
 
 
 def respell(comment, syntax, to):

@@ -6,6 +6,7 @@ not in the AST: `format.py` puts them back.
 
 from . import ast, colors
 from .names import RESERVED, is_identifier
+from .places import Places
 
 # The words a .bny text keeps beside .bn's: its booleans, its conditional, its empty block
 BNY_RESERVED = {"True", "False", "if", "else", "pass"}
@@ -56,9 +57,13 @@ def quote(s):
 
 class Printer:
     """Writes a tree as a .bn text, or as a .bny with `syntax="bny"`: the same layout, its blocks by
-    indentation, its pipe `>>`, its ternary `a if c else b`, its booleans and colors as Python's."""
+    indentation, its pipe `>>`, its ternary `a if c else b`, its booleans and colors as Python's.
 
-    def __init__(self, syntax="bn"):
+    Each line is printed with its origin, the source line its first word comes from. `places`, those
+    of the source the tree was read from, gives the origins the tree does not hold."""
+
+    def __init__(self, syntax="bn", places=None):
+        self.places = places or Places()
         self.bny = syntax == "bny"
         self.indent = "    " if self.bny else "  "
         self.pipe = ">>" if self.bny else "|>"
@@ -108,7 +113,7 @@ class Printer:
                 lines.append((c.line, flat))
             else:
                 lines += [(c.line, f"{self.param_step}{c.name}(")] + \
-                    self.one_per_line(c.fields, self.param_step * 2) + [(c.fields[-1].line, f"{self.param_step}),")]
+                    self.one_per_line(c.fields, self.param_step * 2) + [(self.last_line(c.fields), f"{self.param_step}),")]
         lines[-1] = (lines[-1][0], lines[-1][1][:-1])
         return lines + [(e.end, ")")]
 
@@ -123,7 +128,11 @@ class Printer:
         line = f"use {u.name}{alias}" + (f" ({', '.join(u.names)})" if u.names else "") + tail
         if len(line) <= WIDTH or not u.names:
             return [(u.line, line)]
-        return [(u.line, f"use {u.name}{alias} (")] + [(u.line, f"{self.indent}{n},") for n in u.names] + [(u.line, ")" + tail)]
+        names, end = self.places.use_names(u) or ([], u.line)
+        if len(names) != len(u.names):
+            names, end = [u.line] * len(u.names), u.line
+        return [(u.line, f"use {u.name}{alias} (")] + [(o, f"{self.indent}{n},") for o, n in zip(names, u.names)] + \
+            [(end, ")" + tail)]
 
     def is_bare(self, n):
         """A name written as it is: an identifier, and no word of the text's syntax."""
@@ -225,18 +234,20 @@ class Printer:
         return lines + self.spread(last, e.args, at, pad, close)
 
     def one_per_line(self, items, pad=None):
-        """Params and panels one per line, separated by commas."""
+        """Params and panels one per line, separated by commas. An empty panel holding comments keeps
+        its braces apart, around them."""
         pad = self.param_step if pad is None else pad
         lines = []
         for i in items:
             if isinstance(i, ast.Panel):
-                close = " {}," if not i.items else " {"
+                apart = i.items or self.places.commented(i)
+                close = " {" if apart else " {},"
                 head = f"{pad}{quote(i.name)}{f'({self.args(i.options)})' if i.options else ''}{close}"
                 if len(head) > WIDTH and i.options:
                     lines += self.spread(f"{pad}{quote(i.name)}(", i.options, i.line, pad, ")" + close)
                 else:
                     lines.append((i.line, head))
-                if i.items:
+                if apart:
                     lines += self.one_per_line(i.items, pad + self.param_step) + [(i.end, pad + "},")]
             else:
                 lines += self.param_lines(i, pad, ",")
@@ -245,11 +256,11 @@ class Printer:
         return lines
 
     def last_line(self, items):
-        """Source line of the end of a list: its last param, or the brace closing its last panel."""
+        """Source line of the bracket closing a list; without a source, that of its last item's end."""
         if not items:
             return 0
         last = items[-1]
-        return last.end if isinstance(last, ast.Panel) else last.line
+        return self.places.list_end(last) or (last.end if isinstance(last, ast.Panel) else last.line)
 
     def description(self, g):
         if g.description is None:
@@ -345,8 +356,8 @@ class Printer:
         return "{", parts
 
     def annotation_parts(self, s, frame=None):
-        """The annotations after a statement, (name, entries) each: its look, the frame around it,
-        those of a host."""
+        """The annotations after a statement, (name, entries) each, an entry an (origin, text), its
+        origin None for that of the line before: its look, the frame around it, those of a host."""
         parts = []
         if s.look is not None:
             parts.append(("look", self.look_entries(s.look)))
@@ -356,20 +367,22 @@ class Printer:
 
     def look_entries(self, look):
         """`label: "Height"`, `color: teal`, `hide`, `mute`: what a look holds."""
-        entries = [f"label: {quote(look.label)}"] if look.label is not None else []
+        at = self.places.look_entries(look).get
+        entries = [(at("label"), f"label: {quote(look.label)}")] if look.label is not None else []
         if look.color is not None:
-            entries.append(f"color: {self.entry_color(look.color)}")
-        return entries + list(look.flags)
+            entries.append((at("color"), f"color: {self.entry_color(look.color)}"))
+        return entries + [(at(flag), flag) for flag in look.flags]
 
     def frame_entries(self, f):
         """`title: "Noise"`, `color: teal`, `continues`: what a frame's head says."""
-        entries = [f"title: {quote(f.label)}"] if f.label is not None else []
+        at = self.places.frame_entries(f).get
+        entries = [(at("title"), f"title: {quote(f.label)}")] if f.label is not None else []
         if f.color is not None and not f.continued:
-            entries.append(f"color: {self.entry_color(f.color)}")
-        return entries + (["continues"] if f.continued else [])
+            entries.append((at("color"), f"color: {self.entry_color(f.color)}"))
+        return entries + ([(at("continues"), "continues")] if f.continued else [])
 
     def host_entries(self, a):
-        return [e.name if e.value is None else f"{e.name}: {self.entry_value(e.value)}" for e in a.entries]
+        return [(e.line, e.name if e.value is None else f"{e.name}: {self.entry_value(e.value)}") for e in a.entries]
 
     def entry_value(self, v):
         return self.color(v.text) if isinstance(v, ast.Color) else self.expr(v)
@@ -393,9 +406,10 @@ class Printer:
                 continue
             lines = lines_with(f"{tail} @{name}(")
             origin, inner = lines[-1][0], pad + self.indent
-            lines += [(origin, f"{inner}{e},") for e in entries[:-1]]
-            last = f"{inner}{entries[-1]})"
-            return lines + self.annotated(lambda t: [(origin, last + t)], pad, parts[k + 1:])
+            spread = [(at or origin, inner + e) for at, e in entries]
+            lines += [(at, e + ",") for at, e in spread[:-1]]
+            at, last = spread[-1]
+            return lines + self.annotated(lambda t: [(at, f"{last}){t}")], pad, parts[k + 1:])
         return lines_with(tail)
 
     def annotate(self, lines, pad, parts):
@@ -404,7 +418,7 @@ class Printer:
 
     def annotation(self, name, entries):
         """`@name entry, entry`, on one line."""
-        return f"@{name}" + (" " + ", ".join(entries) if entries else "")
+        return f"@{name}" + (" " + ", ".join(e for _origin, e in entries) if entries else "")
 
     def color(self, color):
         """A frame's or a look's color: `#teal`, `#e73` in .bn; `teal`, `0xe73` in .bny. None for none."""
@@ -439,7 +453,7 @@ class Printer:
         for p in c.params:
             lines += self.param_lines(p, pad + self.indent, ",")
         lines[-1] = (lines[-1][0], lines[-1][1][:-1])
-        return lines + [(c.params[-1].line, f"{pad}) -> {outs}{self.opens}")]
+        return lines + [(self.last_line(c.params), f"{pad}) -> {outs}{self.opens}")]
 
     def signature_outputs(self, outputs, single):
         return outputs[0].type if single else "(" + ", ".join(self.param(o) for o in outputs) + ")"
@@ -477,7 +491,7 @@ class Printer:
             # One item takes a comma, else it reads as the item alone: `(LEFT,)`
             close = ("," if len(e.items) == 1 else "") + ")" + tail
             return self.spread(lead + "(", e.items, origin, pad, close,
-                               lambda item, p, t: self.layout(item, p, p, t, 0, item.line))
+                               lambda item, p, t: self.layout(item, p, p, t, 0, ast.first_line(item)))
         if isinstance(e, ast.Member):
             return self.layout(e.target, lead, pad, f".{self.name(e.socket)}{tail}", 9, origin)
         if isinstance(e, ast.Pipe):
@@ -522,7 +536,7 @@ class Printer:
         first, second, words = (e.then, e.cond, ("if ", "else ")) if self.bny else (e.cond, e.then, ("? ", ": "))
         lines = self.layout(first, lead, inner, "", 1, origin)
         lines += self.layout(second, inner + words[0], inner, "", 1, e.line)
-        return lines + self.layout(e.orelse, inner + words[1], inner, tail, 0, e.orelse.line)
+        return lines + self.layout(e.orelse, inner + words[1], inner, tail, 0, ast.first_line(e.orelse))
 
     def parenthesized(self, e, outer):
         """Whether `expr(e, outer)` puts `e` in parentheses."""

@@ -314,6 +314,20 @@ class Panel:
     end: int = 0  # line of the closing brace
 
 
+def first_line(e):
+    """The line an expression starts on: its own is that of its operator, `a + b` that of the `+`."""
+    while True:
+        if isinstance(e, (Pipe, BinOp)):
+            e = e.left
+        elif isinstance(e, (Member, With)):
+            e = e.target
+        elif isinstance(e, Cond):
+            # The condition first in .bn, the value in .bny
+            return min(first_line(e.cond), first_line(e.then))
+        else:
+            return e.line
+
+
 def flatten(items):
     """The Params of a parameter list, panels opened, in order."""
     out = []

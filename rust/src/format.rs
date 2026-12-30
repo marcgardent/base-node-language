@@ -6,6 +6,7 @@ use crate::colors::{is_css_name, is_hex};
 use crate::errors::BnError;
 use crate::lexer::tokenize_with;
 use crate::parser::parse_with;
+use crate::places::Places;
 use crate::syntax::Syntax;
 use crate::tokens::{Token, TokenKind};
 
@@ -35,6 +36,8 @@ fn precedence(op: &str) -> usize {
 /// Writes a tree as a .bn text, or as a .bny: the same layout, its blocks by indentation, its
 /// pipe `>>`, its ternary `a if c else b`, its booleans and colors as Python's
 /// (python/base_node/printer.py, the same).
+///
+/// Each line is printed with its origin, the source line its first word comes from.
 pub(crate) struct Printer {
     bny: bool,
     indent: &'static str,
@@ -47,6 +50,8 @@ pub(crate) struct Printer {
     /// Why the text has no spelling in the syntax, the first reason met: a .bn key that .bny
     /// keeps as a word, an annotation after a block.
     unwritable: RefCell<Option<String>>,
+    /// The places of the source the tree was read from: the origins the tree does not hold.
+    places: Places,
 }
 
 /// The lines printed so far: origin in the source, text (None for the end of a .bny block), and
@@ -83,7 +88,8 @@ struct Layout<'a> {
     alone: HashSet<usize>,
     /// (origin, text, starts): the source line the code comes from, the line, and whether it may
     /// follow a kept blank line. The end of a .bny block is no line: its text is None. `ends`
-    /// keeps, for such an end and for the line closing a panel, the indent of what it closes.
+    /// keeps, for such an end and for the lines closing the lists of a signature or a type, the
+    /// indent of what they close.
     printed: Printed,
     ends: HashMap<usize, String>,
     /// Index into `printed` -> a blank line before it, in place of the source's.
@@ -101,13 +107,15 @@ type Placed = (Vec<(usize, String)>, HashMap<usize, Vec<String>>);
 impl<'a> Layout<'a> {
     fn new(source: &'a str, filename: &str, syntax: Syntax, to: Syntax) -> Result<Self, BnError> {
         let rows: Vec<&str> = source.split('\n').collect();
-        let printer = Printer::new(to);
-        let comments: Vec<Token> = tokenize_with(source, filename, false, syntax)?
+        let (comments, tokens): (Vec<Token>, Vec<Token>) =
+            tokenize_with(source, filename, false, syntax)?
+                .into_iter()
+                .partition(|t| t.kind == TokenKind::Comment);
+        let comments: Vec<Token> = comments
             .into_iter()
-            .filter(|t| t.kind == TokenKind::Comment)
             .map(|c| respell(c, syntax, to))
             .collect();
-        let alone = comments
+        let alone: HashSet<usize> = comments
             .iter()
             .filter(|c| {
                 c.line <= rows.len()
@@ -118,6 +126,8 @@ impl<'a> Layout<'a> {
             })
             .map(|c| c.line)
             .collect();
+        let mut printer = Printer::new(to);
+        printer.places = Places::new(tokens, alone.clone());
         Ok(Layout {
             rows,
             printer,
@@ -232,9 +242,9 @@ impl<'a> Layout<'a> {
                 .any(|c| f.line <= c.line && c.line <= f.end)
     }
 
-    /// Sorted, each use keeps its own line, and so its trailing comment. The comments on their own
-    /// lines between two uses go with the use under them; the ones above the first use stay at the
-    /// head of the file. The n-th use printed follows a blank line when the n-th use of the source
+    /// Sorted, each use keeps its own line, and so its trailing comment; one printed over several
+    /// lines keeps the comments between its names. The comments on their own lines between two uses
+    /// go with the use under them; the ones above the first use stay at the head of the file. The n-th use printed follows a blank line when the n-th use of the source
     /// did, but comments brought up first keep a blank line from the head comments.
     fn uses(&mut self, file: &File) {
         let mut in_order: Vec<&Use> = file.uses.iter().collect();
@@ -242,15 +252,9 @@ impl<'a> Layout<'a> {
         let mut above: HashMap<usize, Vec<(usize, String)>> =
             in_order.iter().map(|u| (u.line, Vec::new())).collect();
         for pair in in_order.windows(2) {
-            let (prev, u) = (pair[0].line, pair[1].line);
-            let group: Vec<(usize, String)> = self
-                .comments
-                .iter()
-                .filter(|c| self.alone.contains(&c.line) && prev < c.line && c.line < u)
-                .map(|c| (c.line, c.text.trim_end().to_string()))
-                .collect();
-            self.moved.extend(group.iter().map(|(l, _)| *l));
-            above.insert(u, group);
+            let (prev, u) = (self.printer.format_use(pair[0]), pair[1].line);
+            let end = prev.last().expect("a line").0;
+            above.insert(u, self.alone_between(end, u));
         }
         for (n, u) in sorted_uses(&file.uses).iter().enumerate() {
             let source_nth = in_order[n].line;
@@ -260,13 +264,35 @@ impl<'a> Layout<'a> {
             self.gap.insert(self.printed.len(), gap);
             self.printed
                 .extend(group.iter().map(|(l, t)| (*l, Some(t.clone()), true)));
-            let lines = self.printer.format_use(u);
-            self.add(lines);
+            let (step, mut before) = (self.printer.indent, u.line);
+            for (k, (origin, text)) in self.printer.format_use(u).into_iter().enumerate() {
+                let between = self.alone_between(before, origin);
+                self.printed.extend(
+                    between
+                        .into_iter()
+                        .map(|(l, t)| (l, Some(format!("{step}{t}")), true)),
+                );
+                self.printed.push((origin, Some(text), k == 0));
+                before = origin;
+            }
             self.last_printed.insert(u.line, self.printed.len() - 1);
         }
         if let Some(last) = file.uses.iter().map(|u| u.line).max() {
             self.printed.push((last, Some(String::new()), false));
         }
+    }
+
+    /// The comments on lines of their own between two lines, which the caller prints.
+    fn alone_between(&mut self, start: usize, end: usize) -> Vec<(usize, String)> {
+        let first = self.comments.partition_point(|c| c.line <= start);
+        let between: Vec<(usize, String)> = self.comments[first..]
+            .iter()
+            .take_while(|c| c.line < end)
+            .filter(|c| self.alone.contains(&c.line))
+            .map(|c| (c.line, c.text.trim_end().to_string()))
+            .collect();
+        self.moved.extend(between.iter().map(|(l, _)| *l));
+        between
     }
 
     /// The graphs and the types, in source order: a blank line around each graph, and between two
@@ -276,14 +302,17 @@ impl<'a> Layout<'a> {
         for d in &file.declarations() {
             if let Some(b) = before {
                 if !(matches!(b, Declaration::Type(_)) && matches!(d, Declaration::Type(_))) {
-                    self.printed.push((b.end(), Some(String::new()), false));
+                    // After the last line printed, not the last read: a type on one line now, its
+                    // comments after it, may have been written over several
+                    let last = self.printed.last().expect("a declaration").0;
+                    self.printed.push((last, Some(String::new()), false));
                 }
             }
             before = Some(d);
             match d {
                 Declaration::Type(t) => {
                     let lines = self.printer.format_type(t);
-                    self.add(lines);
+                    self.signature(lines);
                 }
                 Declaration::Graph(g) => self.graph(g),
             }
@@ -291,7 +320,8 @@ impl<'a> Layout<'a> {
     }
 
     fn graph(&mut self, g: &Graph) {
-        self.header(g);
+        let header = self.printer.format_header(g);
+        self.signature(header);
         let description = self.printer.description(g);
         self.printed
             .extend(description.into_iter().map(|(o, t)| (o, Some(t), true)));
@@ -300,21 +330,17 @@ impl<'a> Layout<'a> {
         self.close(g.end, "", false, &[]);
     }
 
-    /// A graph's signature. A panel's items go a parameter's step in, not a block's: a comment
-    /// before the line that closes it takes that step.
-    fn header(&mut self, g: &Graph) {
+    /// A graph's signature or a type. The items of its lists go a parameter's step in, not a
+    /// block's: a comment before the line that closes one takes that step.
+    fn signature(&mut self, lines: Vec<(usize, String)>) {
         let first = self.printed.len();
-        let header = self.printer.format_header(g);
-        self.add(header);
-        for (k, (_, text, _)) in self.printed.iter().enumerate().skip(first) {
-            let Some(text) = text else { continue };
-            let closer = text.trim_start();
-            if closer == "}" || closer == "}," {
-                let pad = &text[..text.len() - closer.len()];
-                self.ends
-                    .insert(k, format!("{pad}{}", self.printer.param_step));
+        for (k, (_, text)) in lines.iter().enumerate() {
+            if closes(text) {
+                let pad = format!("{}{}", pad_of(text), self.printer.param_step);
+                self.ends.insert(first + k, pad);
             }
         }
+        self.add(lines);
     }
 
     fn place_comments(&self, file: &File) -> Placed {
@@ -421,15 +447,19 @@ fn blank(rows: &[&str], line: usize) -> bool {
     1 <= line && line <= rows.len() && rows[line - 1].trim().is_empty()
 }
 
+fn pad_of(text: &str) -> &str {
+    &text[..text.len() - text.trim_start().len()]
+}
+
+/// Whether a printed line starts by closing a block or a list: `}`, `} @frame`, `) -> Float {`.
+fn closes(text: &str) -> bool {
+    text.trim_start().starts_with(['}', ')'])
+}
+
 fn indent(text: &str, step: &str) -> String {
-    let stripped = text.trim_start();
-    let pad = &text[..text.len() - stripped.len()];
-    // Before a closing brace, the comment belongs to the block it closes
-    if stripped == "}" || stripped.starts_with("} @") {
-        format!("{}{}", pad, step)
-    } else {
-        pad.to_string()
-    }
+    // Before a closing bracket, the comment belongs to what it closes
+    let step = if closes(text) { step } else { "" };
+    format!("{}{step}", pad_of(text))
 }
 
 /// A comment token of a text in `syntax` as the text in `to` writes it: `// x` is `# x`.
@@ -441,14 +471,17 @@ fn respell(c: Token, syntax: Syntax, to: Syntax) -> Token {
     Token::new(c.kind, text, c.line, c.col, c.width)
 }
 
-/// An annotation to print: its name and its entries, as written.
-type Part = (String, Vec<String>);
+/// An entry of an annotation to print: its origin, None for that of the line before, and its text.
+type EntryText = (Option<usize>, String);
+/// An annotation to print: its name and its entries.
+type Part = (String, Vec<EntryText>);
 
 /// `@name entry, entry`, on one line.
-fn annotation(name: &str, entries: &[String]) -> String {
+fn annotation(name: &str, entries: &[EntryText]) -> String {
     if entries.is_empty() {
         format!("@{name}")
     } else {
+        let entries: Vec<&str> = entries.iter().map(|(_, e)| e.as_str()).collect();
         format!("@{name} {}", entries.join(", "))
     }
 }
@@ -571,6 +604,7 @@ impl Printer {
             // Parameters one per line: two levels of .bn, one of .bny
             param_step: "    ",
             unwritable: RefCell::new(None),
+            places: Places::default(),
         }
     }
 
@@ -659,8 +693,8 @@ impl Printer {
                 Some(ref fields) if char_len(&flat) > WIDTH => {
                     lines.push((c.line, format!("{step}{}(", c.name)));
                     lines.extend(self.params_per_line(fields, &format!("{step}{step}")));
-                    let last = fields.last().map_or(c.line, |f| f.line);
-                    lines.push((last, format!("{step}),")));
+                    let end = self.params_end(fields, c.line);
+                    lines.push((end, format!("{step}),")));
                 }
                 _ => lines.push((c.line, flat)),
             }
@@ -836,13 +870,17 @@ impl Printer {
         if char_len(&line) <= WIDTH || u.names.is_none() {
             return vec![(u.line, line)];
         }
+        let names = u.names.as_deref().unwrap_or_default();
+        let (origins, end) = self
+            .places
+            .use_names(u)
+            .filter(|(origins, _)| origins.len() == names.len())
+            .unwrap_or_else(|| (vec![u.line; names.len()], u.line));
         let mut lines = vec![(u.line, format!("use {}{} (", u.name, alias_str))];
-        if let Some(ref names) = u.names {
-            for n in names {
-                lines.push((u.line, format!("{}{},", self.indent, n)));
-            }
+        for (origin, n) in origins.into_iter().zip(names) {
+            lines.push((origin, format!("{}{},", self.indent, n)));
         }
-        lines.push((u.line, format!("){}", tail)));
+        lines.push((end, format!("){}", tail)));
         lines
     }
 
@@ -896,6 +934,8 @@ impl Printer {
         lines
     }
 
+    /// Params and panels one per line, separated by commas. An empty panel holding comments keeps
+    /// its braces apart, around them.
     fn one_per_line(&self, items: &[ParamTreeItem], pad: &str) -> Vec<(usize, String)> {
         let mut lines = Vec::new();
         for i in items {
@@ -906,7 +946,8 @@ impl Printer {
                     } else {
                         format!("({})", self.format_args(&p.options))
                     };
-                    let close = if p.items.is_empty() { " {}," } else { " {" };
+                    let apart = !p.items.is_empty() || self.places.commented(p);
+                    let close = if apart { " {" } else { " {}," };
                     let head = format!("{}{}{}{}", pad, quote(&p.name), opt_str, close);
                     if char_len(&head) > WIDTH && !p.options.is_empty() {
                         let open = format!("{}{}(", pad, quote(&p.name));
@@ -920,7 +961,7 @@ impl Printer {
                     } else {
                         lines.push((p.line, head));
                     }
-                    if !p.items.is_empty() {
+                    if apart {
                         let inner_pad = format!("{}{}", pad, self.param_step);
                         lines.extend(self.one_per_line(&p.items, &inner_pad));
                         lines.push((p.end, format!("{}}},", pad)));
@@ -937,15 +978,20 @@ impl Printer {
         lines
     }
 
+    /// The source line of the bracket closing a list; without a source, that of its last item's end.
     fn last_line(&self, items: &[ParamTreeItem]) -> usize {
-        if let Some(last) = items.last() {
-            match last {
-                ParamTreeItem::Panel(p) => p.end,
-                ParamTreeItem::Param(p) => p.line,
-            }
-        } else {
-            0
+        match items.last() {
+            Some(ParamTreeItem::Panel(p)) => self.places.list_end(p.line, p.col).unwrap_or(p.end),
+            Some(ParamTreeItem::Param(p)) => self.places.list_end(p.line, p.col).unwrap_or(p.line),
+            None => 0,
         }
+    }
+
+    /// The same for a list of params alone, `line` when it is empty.
+    fn params_end(&self, params: &[Param], line: usize) -> usize {
+        params.last().map_or(line, |p| {
+            self.places.list_end(p.line, p.col).unwrap_or(p.line)
+        })
     }
 
     fn format_param(&self, p: &Param) -> String {
@@ -1149,8 +1195,7 @@ impl Printer {
             .get_or_insert_with(|| message.to_string());
     }
 
-    /// The annotations after a statement, (name, entries) each: its look, the frame around it,
-    /// those of a host.
+    /// The annotations after a statement: its look, the frame around it, those of a host.
     fn annotation_parts(&self, s: &Stmt, frame: Option<&Frame>) -> Vec<Part> {
         let (look, annotations) = match s {
             Stmt::Assign(a) => (a.look.as_ref(), &a.annotations),
@@ -1173,39 +1218,50 @@ impl Printer {
     }
 
     /// `label: "Height"`, `color: teal`, `hide`, `mute`: what a look holds.
-    fn look_entries(&self, look: &Look) -> Vec<String> {
+    fn look_entries(&self, look: &Look) -> Vec<EntryText> {
+        let places = self.places.look_entries(look);
+        let at = |name: &str| places.get(name).copied();
         let mut entries = Vec::new();
         if let Some(ref label) = look.label {
-            entries.push(format!("label: {}", quote(label)));
+            entries.push((at("label"), format!("label: {}", quote(label))));
         }
         if let Some(ref color) = look.color {
-            entries.push(format!("color: {}", self.entry_color(color)));
+            entries.push((at("color"), format!("color: {}", self.entry_color(color))));
         }
-        entries.extend(look.flags.iter().cloned());
+        entries.extend(look.flags.iter().map(|f| (at(f), f.clone())));
         entries
     }
 
     /// `title: "Noise"`, `color: teal`, `continues`: what a frame's head says.
-    fn frame_entries(&self, f: &Frame) -> Vec<String> {
+    fn frame_entries(&self, f: &Frame) -> Vec<EntryText> {
+        let places = self.places.frame_entries(f);
+        let at = |name: &str| places.get(name).copied();
         let mut entries = Vec::new();
         if let Some(ref label) = f.label {
-            entries.push(format!("title: {}", quote(label)));
+            entries.push((at("title"), format!("title: {}", quote(label))));
         }
         match (&f.color, f.continued) {
-            (_, true) => entries.push("continues".to_string()),
-            (Some(color), false) => entries.push(format!("color: {}", self.entry_color(color))),
+            (_, true) => entries.push((at("continues"), "continues".to_string())),
+            (Some(color), false) => {
+                entries.push((at("color"), format!("color: {}", self.entry_color(color))))
+            }
             (None, false) => {}
         }
         entries
     }
 
-    fn host_entries(&self, a: &Annotation) -> Vec<String> {
+    fn host_entries(&self, a: &Annotation) -> Vec<EntryText> {
         a.entries
             .iter()
-            .map(|e| match &e.value {
-                None => e.name.clone(),
-                Some(EntryValue::Color(c)) => format!("{}: {}", e.name, self.color(c)),
-                Some(EntryValue::Value(v)) => format!("{}: {}", e.name, self.format_expr(v, 0)),
+            .map(|e| {
+                let text = match &e.value {
+                    None => e.name.clone(),
+                    Some(EntryValue::Color(c)) => format!("{}: {}", e.name, self.color(c)),
+                    Some(EntryValue::Value(v)) => {
+                        format!("{}: {}", e.name, self.format_expr(v, 0))
+                    }
+                };
+                (Some(e.line), text)
             })
             .collect()
     }
@@ -1244,11 +1300,14 @@ impl Printer {
             let mut lines = lines_with(&format!("{tail} @{name}("));
             let origin = lines.last().expect("a line").0;
             let inner = format!("{pad}{}", self.indent);
-            let (last, head) = entries.split_last().expect("entries");
-            lines.extend(head.iter().map(|e| (origin, format!("{inner}{e},"))));
+            let ((at, last), head) = entries.split_last().expect("entries");
+            lines.extend(
+                head.iter()
+                    .map(|(at, e)| (at.unwrap_or(origin), format!("{inner}{e},"))),
+            );
             let last = format!("{inner}{last})");
             let rest = self.annotated(
-                &|t: &str| vec![(origin, format!("{last}{t}"))],
+                &|t: &str| vec![(at.unwrap_or(origin), format!("{last}{t}"))],
                 pad,
                 &parts[k + 1..],
             );
@@ -1345,7 +1404,7 @@ impl Printer {
             last.1.pop(); // remove comma
         }
         lines.push((
-            c.params.last().map(|p| p.line).unwrap_or(c.line),
+            self.params_end(&c.params, c.line),
             format!("{}) -> {}{}", pad, outs, self.opens),
         ));
         lines
@@ -1449,7 +1508,7 @@ impl Printer {
                     origin,
                     pad,
                     &format!("{one}){tail}"),
-                    &|item, p, t| self.layout(item, p, p, t, 0, item.line()),
+                    &|item, p, t| self.layout(item, p, p, t, 0, item.first_line()),
                 )
             }
             Expr::Member(m) => self.layout(
@@ -1561,7 +1620,14 @@ impl Printer {
         let second_lead = format!("{inner}{second_word}");
         lines.extend(self.layout(second, &second_lead, &inner, "", 1, c.line));
         let last_lead = format!("{inner}{last_word}");
-        lines.extend(self.layout(&c.orelse, &last_lead, &inner, tail, 0, c.orelse.line()));
+        lines.extend(self.layout(
+            &c.orelse,
+            &last_lead,
+            &inner,
+            tail,
+            0,
+            c.orelse.first_line(),
+        ));
         lines
     }
 

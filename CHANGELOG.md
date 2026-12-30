@@ -13,6 +13,16 @@ Versions below 1.0.0 are pre-releases: the text format can change between them.
   block's `}`, `@frame` or a host's. It came out one step to the left.
 - The formatter keeps the last comment of a parameter panel indented in it, before the `},` or the
   `}` that closes the panel. It came out to the left.
+- The formatter keeps every comment by its code in a list laid out one item per line
+  ([reference, 5.1](spec/reference.md#51-canonical-layout)). A comment before the `)` closing the
+  parameters or the outputs of a graph, named or not, or the fields of an enum's case, came out after
+  that line, in the body; one after the last item moved to the `)`; one before the `)` of a record or
+  an enum lost its indent. Comments between the names of a `use`, the entries of `@look(…)`,
+  `@frame(…)` or a host's annotation, and the operators of a tuple's item or of a ternary's last
+  branch came out before or after the whole.
+- An empty panel holding comments keeps its braces apart, around them: they came out after its `{}`.
+- Formatting twice gives what formatting once gives, for a comment in a `record` or an `enum`
+  brought back to one line before a graph: a blank line came up the second time.
 
 ## [1.4.0] - 2026-12-16
 

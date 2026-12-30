@@ -310,6 +310,19 @@ pub enum Expr {
 }
 
 impl Expr {
+    /// The line the expression starts on: its own is that of its operator, `a + b` that of the `+`.
+    pub(crate) fn first_line(&self) -> usize {
+        match self {
+            Expr::Pipe(e) => e.left.first_line(),
+            Expr::BinOp(e) => e.left.first_line(),
+            Expr::Member(e) => e.target.first_line(),
+            Expr::With(e) => e.target.first_line(),
+            // The condition first in .bn, the value in .bny
+            Expr::Cond(e) => e.cond.first_line().min(e.then.first_line()),
+            _ => self.line(),
+        }
+    }
+
     pub fn line(&self) -> usize {
         match self {
             Expr::Number(e) => e.line,
