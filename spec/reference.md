@@ -379,6 +379,12 @@ The formatter and the printer print one layout, set by a width of 100 characters
 - **Annotations** that do not fit after the statement spread last: the statement first, then an
   annotation in parentheses, one entry per line ([4.1](#41-annotations-)).
 - A line stays longer than 100 only where nothing is left to spread: a single string or name longer than the room it has.
+- **Comments stay by their code** in the formatter. One on a line of its own stays above the code it
+  was above, at its indent; before the bracket that closes a list or a block, at the indent of what
+  the list or the block holds. One after code stays at the end of its line. An empty panel holding
+  comments keeps its braces apart, around them, as an empty frame does. A comment inside what is
+  printed on one line follows that line, and one before a `)` printed at the end of the last item
+  (a call's) follows that item.
 
 ```bn
   transform = Cube(size: CombineXYZ(x: 2.0))
