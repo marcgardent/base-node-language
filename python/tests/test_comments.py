@@ -11,7 +11,8 @@ from base_node import ast
 from base_node.format import format_source
 
 PATH = Path(__file__).resolve().parents[2] / "conformance" / "comment-cases.json"
-CASES = json.loads(PATH.read_text(encoding="utf-8"))["cases"]
+CORPUS = json.loads(PATH.read_text(encoding="utf-8"))
+CASES = CORPUS["cases"]
 # A comment at every place of the layout: `// 3 above`, `// 3 after`
 EVERYWHERE = [c for c in CASES if re.search(r"(//|#) 1 above\n", c["text"])]
 
@@ -101,6 +102,39 @@ def test_a_comment_in_a_short_list_stays_in_it(source):
             assert printed.count("// kept") == 1
             depth = [t[:t.index("// kept")].count("(") - t[:t.index("// kept")].count(")") for t in (text, printed)]
             assert depth[0] == depth[1], printed
+
+
+OTHER = {"bn": "bny", "bny": "bn"}
+
+
+@pytest.mark.parametrize("twin", CORPUS["twins"], ids=[c["name"] for c in CORPUS["twins"]])
+@pytest.mark.parametrize("syntax", OTHER)
+def test_each_of_two_twins_is_written_from_the_other(twin, syntax):
+    other = OTHER[syntax]
+    assert format_source(twin[syntax], syntax=syntax) == twin[syntax]
+    assert format_source(twin[syntax], syntax=syntax, to=other) == twin[other]
+
+
+@pytest.mark.parametrize("case", CORPUS["conversions"], ids=[c["name"] for c in CORPUS["conversions"]])
+def test_comments_go_where_the_case_says_in_the_other_syntax(case):
+    other = OTHER[case["syntax"]]
+    assert format_source(case["text"], syntax=case["syntax"], to=other) == case["written"]
+    assert format_source(case["written"], syntax=other) == case["written"]
+
+
+# The annotations after a `}` have no .bny spelling, nor a comment after one
+ROUND = [c for c in EVERYWHERE if c["name"] != "frames"]
+
+
+@pytest.mark.parametrize("case", ROUND, ids=[c["name"] for c in ROUND])
+def test_a_text_comes_back_from_the_other_syntax(case):
+    """With a comment at every place of its layout, and with each one alone."""
+    syntax, other = case["syntax"], OTHER[case["syntax"]]
+    text = re.sub(r"(?m)^( *\}.*?)  // \d+ after$", r"\1", case["text"]) if syntax == "bn" else case["text"]
+    for t in [text, *each_alone({**case, "text": text})]:
+        written = format_source(t, syntax=syntax, to=other)
+        assert format_source(written, syntax=other) == written
+        assert format_source(written, syntax=other, to=syntax) == t
 
 
 TERNARY = {

@@ -19,6 +19,10 @@ Versions below 1.0.0 are pre-releases: the text format can change between them.
 
 ### Fixed
 
+- A comment in a conditional keeps its place when a `.bn` is written as `.bny`, or back
+  ([reference, 8](spec/reference.md#8-the-bny-spelling)): each part of `c ? a : b` takes its comments
+  with it into `a if c else b`. The two syntaxes write the first two parts in another order, and the
+  comments kept that of the source: they went to another part, or out of the list that held them.
 - A graph, a call with a body or a nameless graph with no statement is written in `.bny` with its
   `pass`, by the formatter and by what prints a tree. It came out as a block with no body, which did
   not read back.

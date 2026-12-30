@@ -5,10 +5,11 @@ use crate::ast::*;
 use crate::colors::{is_css_name, is_hex};
 use crate::errors::BnError;
 use crate::lexer::tokenize_with;
-use crate::parser::parse_with;
+use crate::parser::{parse_turned, read};
 use crate::places::{List, Places};
 use crate::syntax::Syntax;
 use crate::tokens::{Token, TokenKind};
+use crate::turn::{turned, Source};
 
 const WIDTH: usize = 100;
 
@@ -95,17 +96,45 @@ pub fn format_source_with(
     syntax: Syntax,
     to: Syntax,
 ) -> Result<String, BnError> {
-    let file = parse_with(source, filename, syntax)?;
-    let layout = Layout::new(source, filename, syntax, to)?;
-    let commented = !layout.comments.is_empty();
-    let text = layout.text(&file, filename)?;
-    if syntax == to || !commented {
-        return Ok(text);
+    let (mut file, tokens, ternaries) = read(source, filename, syntax)?;
+    let mut text = read_source(source, filename, syntax)?;
+    if syntax != to && !text.comments.is_empty() && !ternaries.is_empty() {
+        // The parts of a ternary are printed in another order there: the comments follow them
+        text = turned(text, &tokens, &ternaries, syntax == Syntax::Bny);
+        file = parse_turned(&text.tokens, filename, syntax)?;
     }
-    // A ternary has its parts in another order there: a comment that came out of a list of one of
-    // them no longer keeps that list from its line
-    let file = parse_with(&text, filename, to)?;
-    Layout::new(&text, filename, to, to)?.text(&file, filename)
+    text.comments = text
+        .comments
+        .into_iter()
+        .map(|c| respell(c, syntax, to))
+        .collect();
+    Layout::new(text, to).text(&file, filename)
+}
+
+/// The rows, the tokens and the comments of a source.
+fn read_source<'a>(source: &'a str, filename: &str, syntax: Syntax) -> Result<Source<'a>, BnError> {
+    let rows: Vec<&str> = source.split('\n').collect();
+    let (comments, tokens): (Vec<Token>, Vec<Token>) =
+        tokenize_with(source, filename, false, syntax)?
+            .into_iter()
+            .partition(|t| t.kind == TokenKind::Comment);
+    let alone = comments
+        .iter()
+        .filter(|c| {
+            c.line <= rows.len()
+                && rows[c.line - 1]
+                    .chars()
+                    .take(c.col - 1)
+                    .all(char::is_whitespace)
+        })
+        .map(|c| c.line)
+        .collect();
+    Ok(Source {
+        rows,
+        tokens,
+        comments,
+        alone,
+    })
 }
 
 /// The printed lines of a file, then its comments put back where they were
@@ -135,30 +164,16 @@ struct Layout<'a> {
 type Placed = (Vec<(usize, String)>, HashMap<usize, Vec<String>>);
 
 impl<'a> Layout<'a> {
-    fn new(source: &'a str, filename: &str, syntax: Syntax, to: Syntax) -> Result<Self, BnError> {
-        let rows: Vec<&str> = source.split('\n').collect();
-        let (comments, tokens): (Vec<Token>, Vec<Token>) =
-            tokenize_with(source, filename, false, syntax)?
-                .into_iter()
-                .partition(|t| t.kind == TokenKind::Comment);
-        let comments: Vec<Token> = comments
-            .into_iter()
-            .map(|c| respell(c, syntax, to))
-            .collect();
-        let alone: HashSet<usize> = comments
-            .iter()
-            .filter(|c| {
-                c.line <= rows.len()
-                    && rows[c.line - 1]
-                        .chars()
-                        .take(c.col - 1)
-                        .all(char::is_whitespace)
-            })
-            .map(|c| c.line)
-            .collect();
+    fn new(source: Source<'a>, to: Syntax) -> Self {
+        let Source {
+            rows,
+            tokens,
+            comments,
+            alone,
+        } = source;
         let mut printer = Printer::new(to);
         printer.places = Places::new(tokens, &comments, alone.clone());
-        Ok(Layout {
+        Layout {
             rows,
             printer,
             comments,
@@ -168,7 +183,7 @@ impl<'a> Layout<'a> {
             gap: HashMap::new(),
             moved: HashSet::new(),
             last_printed: HashMap::new(),
-        })
+        }
     }
 
     fn text(mut self, file: &File, filename: &str) -> Result<String, BnError> {
