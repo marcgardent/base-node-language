@@ -11,6 +11,8 @@ Versions below 1.0.0 are pre-releases: the text format can change between them.
 
 - The formatter keeps the last comment of a block indented in it when an annotation follows the
   block's `}`, `@frame` or a host's. It came out one step to the left.
+- The formatter keeps the last comment of a parameter panel indented in it, before the `},` or the
+  `}` that closes the panel. It came out to the left.
 
 ## [1.4.0] - 2026-12-16
 

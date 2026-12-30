@@ -82,8 +82,8 @@ struct Layout<'a> {
     /// The lines of the comments with nothing but blanks before them.
     alone: HashSet<usize>,
     /// (origin, text, starts): the source line the code comes from, the line, and whether it may
-    /// follow a kept blank line. The end of a .bny block is no line: its text is None, and `ends`
-    /// keeps the indent of the block it closes.
+    /// follow a kept blank line. The end of a .bny block is no line: its text is None. `ends`
+    /// keeps, for such an end and for the line closing a panel, the indent of what it closes.
     printed: Printed,
     ends: HashMap<usize, String>,
     /// Index into `printed` -> a blank line before it, in place of the source's.
@@ -291,14 +291,30 @@ impl<'a> Layout<'a> {
     }
 
     fn graph(&mut self, g: &Graph) {
-        let header = self.printer.format_header(g);
-        self.add(header);
+        self.header(g);
         let description = self.printer.description(g);
         self.printed
             .extend(description.into_iter().map(|(o, t)| (o, Some(t), true)));
         let step = self.printer.indent;
         self.statements(&g.body, step, g.description.is_some());
         self.close(g.end, "", false, &[]);
+    }
+
+    /// A graph's signature. A panel's items go a parameter's step in, not a block's: a comment
+    /// before the line that closes it takes that step.
+    fn header(&mut self, g: &Graph) {
+        let first = self.printed.len();
+        let header = self.printer.format_header(g);
+        self.add(header);
+        for (k, (_, text, _)) in self.printed.iter().enumerate().skip(first) {
+            let Some(text) = text else { continue };
+            let closer = text.trim_start();
+            if closer == "}" || closer == "}," {
+                let pad = &text[..text.len() - closer.len()];
+                self.ends
+                    .insert(k, format!("{pad}{}", self.printer.param_step));
+            }
+        }
     }
 
     fn place_comments(&self, file: &File) -> Placed {
@@ -374,9 +390,10 @@ impl<'a> Layout<'a> {
         let mut own = own.iter().peekable();
         for (k, (origin, text, starts)) in printed.into_iter().enumerate() {
             while let Some((at, comment)) = own.next_if(|(at, _)| *at < origin) {
-                let pad = match &text {
-                    Some(t) => indent(t, printer.indent),
-                    None => ends[&k].clone(),
+                let pad = match (ends.get(&k), &text) {
+                    (Some(pad), _) => pad.clone(),
+                    (None, Some(t)) => indent(t, printer.indent),
+                    (None, None) => unreachable!("the end of a .bny block has its indent"),
                 };
                 line(*at, format!("{pad}{comment}"), true, None);
             }
