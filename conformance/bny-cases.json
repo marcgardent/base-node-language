@@ -6,7 +6,7 @@
       "about": "Frames: a color by name or by its hex digits, a frame continued, one with no title, a note, an empty one holding a comment",
       "text": "geometry graph g(x: Float) -> Float:\n    \"Grain\" 0xe73:\n        n = x * 2.0\n    \"Wet\" teal:\n        w = n + 1.0\n    \"Grain\" ..:\n        k = w * n\n    \"\":\n        m = k + 1.0\n    \"Check\" tomato: pass\n    \"Later\":\n        # nothing yet\n        pass\n    return m\n",
       "formatted": "geometry graph g(x: Float) -> Float:\n    n = x * 2.0 @frame title: \"Grain\", color: 0xe73\n    w = n + 1.0 @frame title: \"Wet\", color: teal\n    k = w * n @frame title: \"Grain\", continues\n    m = k + 1.0 @frame\n    \"Check\" tomato: pass\n    \"Later\":\n        # nothing yet\n        pass\n    return m\n",
-      "bn": "geometry graph g(x: Float) -> Float {\n  n = x * 2.0 @frame title: \"Grain\", color: #e73\n  w = n + 1.0 @frame title: \"Wet\", color: teal\n  k = w * n @frame title: \"Grain\", continues\n  m = k + 1.0 @frame\n  {} @frame title: \"Check\", color: tomato\n  {\n  // nothing yet\n  } @frame title: \"Later\"\n  return m\n}\n"
+      "bn": "geometry graph g(x: Float) -> Float {\n  n = x * 2.0 @frame title: \"Grain\", color: #e73\n  w = n + 1.0 @frame title: \"Wet\", color: teal\n  k = w * n @frame title: \"Grain\", continues\n  m = k + 1.0 @frame\n  {} @frame title: \"Check\", color: tomato\n  {\n    // nothing yet\n  } @frame title: \"Later\"\n  return m\n}\n"
     },
     {
       "name": "looks",

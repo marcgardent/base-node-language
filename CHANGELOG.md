@@ -7,6 +7,11 @@ Versions below 1.0.0 are pre-releases: the text format can change between them.
 
 ## [Unreleased]
 
+### Fixed
+
+- The formatter keeps the last comment of a block indented in it when an annotation follows the
+  block's `}`, `@frame` or a host's. It came out one step to the left.
+
 ## [1.4.0] - 2026-12-16
 
 1.3.0 was not published on its own: its annotations, read beside the forms before, come out here

@@ -201,7 +201,7 @@ class Layout:
 def indent(text, step):
     pad = text[:len(text) - len(text.lstrip())]
     # Before a closing brace, the comment belongs to the block it closes
-    return pad + step if text.strip() == "}" else pad
+    return pad + step if text.strip() == "}" or text.lstrip().startswith("} @") else pad
 
 
 def respell(comment, syntax, to):

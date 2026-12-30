@@ -173,6 +173,36 @@
       "name": "format_keeps_comments_by_their_code",
       "text": "geometry graph g(geometry: Geometry) -> Geometry {\n  return geometry |> SubdivideMesh(level: 2)  // finer\n    // then shade\n    |> SetShadeSmooth()  // smooth\n}\n",
       "formatted": "geometry graph g(geometry: Geometry) -> Geometry {\n  return geometry\n    |> SubdivideMesh(level: 2)  // finer\n    // then shade\n    |> SetShadeSmooth()  // smooth\n}\n"
+    },
+    {
+      "name": "comment_before_the_brace_of_a_frame",
+      "about": "The last comment of a block stays in it when `@frame` follows its `}`",
+      "text": "geometry graph g(a: Float) -> Float {\n  {\n    x = a\n    y = x\n    // last\n  } @frame title: \"T\"\n  return a\n}\n",
+      "formatted": "geometry graph g(a: Float) -> Float {\n  {\n    x = a\n    y = x\n    // last\n  } @frame title: \"T\"\n  return a\n}\n"
+    },
+    {
+      "name": "comment_before_the_brace_of_an_annotated_block",
+      "about": "The same with a host's annotation after the `}`",
+      "text": "geometry graph g(a: Float) -> Float {\n  {\n    x = a\n    y = x\n    // last\n  } @note text: \"T\"\n  return a\n}\n",
+      "formatted": "geometry graph g(a: Float) -> Float {\n  {\n    x = a\n    y = x\n    // last\n  } @note text: \"T\"\n  return a\n}\n"
+    },
+    {
+      "name": "comment_before_the_brace_of_a_long_annotation",
+      "about": "The same when the annotation takes parentheses",
+      "text": "geometry graph g(a: Float) -> Float {\n  {\n    x = a\n    y = x\n    // last\n  } @frame(\n    title: \"A long title A long title A long title A long title A long title A long title A long title \",\n    color: teal)\n  return a\n}\n",
+      "formatted": "geometry graph g(a: Float) -> Float {\n  {\n    x = a\n    y = x\n    // last\n  } @frame(\n    title: \"A long title A long title A long title A long title A long title A long title A long title \",\n    color: teal)\n  return a\n}\n"
+    },
+    {
+      "name": "comment_in_an_empty_frame",
+      "about": "The same in a frame that holds only comments",
+      "text": "geometry graph g(a: Float) -> Float {\n  {\n    // note\n  } @frame title: \"T\"\n  return a\n}\n",
+      "formatted": "geometry graph g(a: Float) -> Float {\n  {\n    // note\n  } @frame title: \"T\"\n  return a\n}\n"
+    },
+    {
+      "name": "comment_before_the_brace_of_an_annotated_body",
+      "about": "The same in a call's body with an annotation after its `}`",
+      "text": "geometry graph g(a: Float) -> Float {\n  s = simulate(v: a) -> {\n    return (v: v)\n    // last\n  } @note text: \"T\"\n  return s.v\n}\n",
+      "formatted": "geometry graph g(a: Float) -> Float {\n  s = simulate(v: a) -> {\n    return (v: v)\n    // last\n  } @note text: \"T\"\n  return s.v\n}\n"
     }
   ]
 }

@@ -408,7 +408,7 @@ fn indent(text: &str, step: &str) -> String {
     let stripped = text.trim_start();
     let pad = &text[..text.len() - stripped.len()];
     // Before a closing brace, the comment belongs to the block it closes
-    if stripped == "}" {
+    if stripped == "}" || stripped.starts_with("} @") {
         format!("{}{}", pad, step)
     } else {
         pad.to_string()
