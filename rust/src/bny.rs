@@ -9,7 +9,7 @@
 //! errors point into the .bny. python/base_node/bny.py does the same.
 
 use crate::colors::is_css_name;
-use crate::errors::BnError;
+use crate::errors::{BnError, SYNTAX};
 use crate::tokens::{Punct, Token, TokenKind};
 
 const LOOK_FLAGS: [&str; 2] = ["hide", "mute"];
@@ -132,7 +132,7 @@ impl<'a> Blocks<'a> {
     }
 
     fn fail(&self, message: impl Into<String>, tok: &Token) -> BnError {
-        BnError::new(self.filename, tok.line, tok.col, message)
+        BnError::new(self.filename, tok.line, tok.col, SYNTAX, message)
     }
 
     /// (indent, tokens) of each statement: its lines, continued ones and bracketed ones too.

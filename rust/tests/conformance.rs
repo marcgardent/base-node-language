@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::Path;
 
-use base_node::{format_source, parse, ReadOptions, Syntax};
+use base_node::{format_source, header, parse, ReadOptions, Syntax};
 
 /// Every `.bn` of `conformance/` is in `manifest.json`, which says what it holds: its types, its
 /// graphs with their inputs and outputs, and whether it is already in canonical form
@@ -218,7 +218,7 @@ fn annotations_read_as_python_reads_them() {
 }
 
 /// The cases of a file of conformance/: each prints back as `formatted`, or is refused at `error`
-/// with `message`.
+/// with `message` and `code`.
 fn read_as_written(path: &str) {
     let corpus: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
@@ -237,11 +237,43 @@ fn read_cases(cases: &[serde_json::Value]) {
             if let Some(message) = case["message"].as_str() {
                 assert_eq!(d.message, message, "{name}");
             }
+            assert_eq!(d.code, case["code"].as_str().unwrap_or("syntax"), "{name}");
         } else {
             let formatted = format_source(text, "case.bn", ReadOptions::default(), Syntax::Bn)
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             assert_eq!(formatted, case["formatted"].as_str().unwrap(), "{name}");
         }
+    }
+}
+
+/// Each error of conformance/code-cases.json with its code, as python/tests/test_conformance.py
+/// reads it.
+#[test]
+fn errors_have_the_codes_python_gives_them() {
+    let corpus: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string("../conformance/code-cases.json").unwrap())
+            .unwrap();
+    for case in corpus["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let text = case["text"].as_str().unwrap();
+        let options = ReadOptions {
+            syntax: match case["syntax"].as_str().unwrap() {
+                "bny" => Syntax::Bny,
+                _ => Syntax::Bn,
+            },
+            ..Default::default()
+        };
+        let e = match case["read"].as_str().unwrap() {
+            "header" => header(text, "case", options).map(|_| ()),
+            _ => parse(text, "case", options).map(|_| ()),
+        }
+        .expect_err(name);
+        let errors: Vec<String> = e
+            .diagnostics
+            .iter()
+            .map(|d| format!("{}:{} {}", d.line, d.col, d.code))
+            .collect();
+        assert_eq!(serde_json::json!(errors), case["errors"], "{name}");
     }
 }
 

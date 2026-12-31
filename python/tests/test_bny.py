@@ -34,6 +34,7 @@ def test_cases(case):
         d = e.value.diagnostics[0]
         assert f"{d.line}:{d.col}" == case["error"]
         assert d.message == case["message"]
+        assert d.code == "syntax"
         return
     assert format_source(case["text"], "case.bny", syntax=Syntax.BNY) == case["formatted"]
     assert format_source(case["text"], "case.bny", syntax=Syntax.BNY, to=Syntax.BN) == case["bn"]

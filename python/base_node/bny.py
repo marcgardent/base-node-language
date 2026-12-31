@@ -10,7 +10,7 @@ that layout into the braces, arrows and colors of a .bn text, each token at its 
 
 from .ast import LOOK_FLAGS
 from .colors import rgb
-from .errors import BnError, Diagnostic
+from .errors import SYNTAX, BnError, Diagnostic
 from .lexer import Token
 OPEN = ("(", "[", "{")
 CLOSE = (")", "]", "}")
@@ -37,7 +37,7 @@ class Blocks:
         self.last_line = 0
 
     def fail(self, message, tok):
-        raise BnError([Diagnostic(self.filename, tok.line, tok.col, message)])
+        raise BnError([Diagnostic(self.filename, tok.line, tok.col, message, code=SYNTAX)])
 
     def statements(self):
         """(indent, tokens) of each statement: its lines, continued ones and bracketed ones too."""

@@ -165,6 +165,7 @@ pub fn edition_error(source: &str, filename: &str, options: ReadOptions) -> Opti
         filename: filename.to_owned(),
         line: d.line,
         col: d.col,
+        code: "@edition".to_owned(),
         message: unknown_edition(&value),
     })
 }
@@ -220,7 +221,7 @@ pub fn read_head(source: &str, filename: &str, options: ReadOptions) -> Head {
     }
     if let (Some(d), Some(value)) = (get("edition"), h.edition.as_deref()) {
         if !EDITIONS.contains(&value) {
-            errors.add(d.line, d.col, unknown_edition(value));
+            errors.add(&d, d.col, unknown_edition(value));
         }
     }
     if let Some(d) = get("target") {
@@ -239,18 +240,19 @@ pub fn read_head(source: &str, filename: &str, options: ReadOptions) -> Head {
     }
 }
 
-/// The diagnostics of a head, as they are found.
+/// The diagnostics of a head, as they are found, each on a directive.
 struct Errors<'a> {
     filename: &'a str,
     diagnostics: Vec<Diagnostic>,
 }
 
 impl Errors<'_> {
-    fn add(&mut self, line: usize, col: usize, message: String) {
+    fn add(&mut self, d: &Directive, col: usize, message: String) {
         self.diagnostics.push(Diagnostic {
             filename: self.filename.to_owned(),
-            line,
+            line: d.line,
             col,
+            code: format!("@{}", d.name),
             message,
         });
     }
@@ -271,12 +273,12 @@ fn written_once(
         }
         if let Some(first) = written.get(&d.name) {
             let message = format!("@{} is already set on line {}", d.name, first.line);
-            errors.add(d.line, d.col, message);
+            errors.add(&d, d.col, message);
             continue;
         }
         lines.insert(d.name.clone(), d.line);
         if d.value.is_empty() {
-            errors.add(d.line, d.col, format!("@{} needs a value", d.name));
+            errors.add(&d, d.col, format!("@{} needs a value", d.name));
         }
         written.insert(d.name.clone(), d);
     }
@@ -294,7 +296,7 @@ fn target_names(d: &Directive, refuse: Refuse, errors: &mut Errors) -> Vec<Strin
         let where_ = at + lead;
         at += part.chars().count() + 1;
         if let Some(why) = refuse(&word) {
-            errors.add(d.line, where_, format!("@target '{word}': {why}"));
+            errors.add(d, where_, format!("@target '{word}': {why}"));
         } else if !out.contains(&word) {
             out.push(word);
         }
@@ -307,7 +309,7 @@ fn module_name(d: &Directive, errors: &mut Errors) -> Option<String> {
     let name = unquote(&d.value).filter(|n| is_bare(n));
     if name.is_none() {
         errors.add(
-            d.line,
+            d,
             d.col,
             format!(
                 "@module '{}': a module is named by an identifier (letters, digits, _), its file being <name>.bn",
@@ -332,7 +334,7 @@ fn writer(d: &Directive, errors: &mut Errors) -> Option<Written> {
         }
     }
     errors.add(
-        d.line,
+        d,
         d.col,
         format!(
             "@written '{text}': the tool that wrote the text and its version, written host@version (an identifier, @, a version without spaces)"

@@ -566,3 +566,18 @@ One place has no equivalent: a comment on a line of its own above the second par
         x = F()  # the last of the body
     # of the body
 ```
+
+## 9. Errors
+
+An error is a `Diagnostic`: its place (file, line, column), a `message` for the reader of the text, and a `code` for a program, which tells what kind of error it is without reading the message.
+
+| Code | The error |
+|---|---|
+| `syntax` | The text does not read: a character, a token or a layout the grammar does not take |
+| `limit` | The text is past a limit of [7](#7-limits) |
+| `@edition`, `@module`, `@target`… | A directive of the head is wrong: the code is the directive's name with its `@`, those a host reads with `read_head` included |
+| `unwritable` | The text reads, and holds a name the `.bny` asked for cannot write ([8](#8-the-bny-spelling)). In Rust only: Python raises a `ValueError` there |
+
+The codes are the same in Python and in Rust. They are stable, the messages are not: a message may be reworded in any version ([versioning, 3](versioning.md#3-lifecycle--stability-policy-pre-lts-vs-lts)).
+
+A host gives its own errors its own codes, written `host.name`: `blender.missing-datablock`. No code of the core holds a dot. In Python `code` is empty when whoever made the `Diagnostic` gave none; the core always gives one.

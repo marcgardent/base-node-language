@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from base_node import BnError, Syntax, format_source, parse
+from base_node import BnError, Syntax, format_source, header, parse
 from base_node_cli.cli import main as cli_main
 
 MANIFEST_PATH = Path(__file__).resolve().parents[2] / "conformance" / "manifest.json"
@@ -139,13 +139,26 @@ def test_annotations_read_as_rust_reads_them(case):
         assert format_source(bny, syntax=Syntax.BNY, to=Syntax.BN) == case["formatted"]
 
 
+CODE_CASES = json.loads((CONFORMANCE_DIR / "code-cases.json").read_text(encoding="utf-8"))["cases"]
+
+
+@pytest.mark.parametrize("case", CODE_CASES, ids=lambda c: c["name"])
+def test_errors_have_the_codes_rust_gives_them(case):
+    """Each error with its code, as rust/tests/conformance.rs reads it."""
+    read = {"parse": parse, "header": header}[case["read"]]
+    with pytest.raises(BnError) as err:
+        read(case["text"], "case", syntax=Syntax(case["syntax"]))
+    assert [f"{d.line}:{d.col} {d.code}" for d in err.value.diagnostics] == case["errors"]
+
+
 def read_as_written(case):
-    """A case of conformance/: it prints back as `formatted`, or is refused at `error` with `message`."""
+    """A case of conformance/: it prints back as `formatted`, or is refused at `error` with `message` and `code`."""
     if "error" in case:
         with pytest.raises(BnError) as err:
             parse(case["text"], "case.bn")
         d = err.value.diagnostics[0]
         assert f"{d.line}:{d.col}" == case["error"]
         assert d.message == case.get("message", d.message)
+        assert d.code == case.get("code", "syntax")
     else:
         assert format_source(case["text"]) == case["formatted"]

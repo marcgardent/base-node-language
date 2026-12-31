@@ -1,0 +1,88 @@
+{
+  "about": "The code of each error (spec/reference.md, 9): what refuses `text`, a .bn or a .bny (`syntax`), `read` by the parser (`parse`) or by the reader of the head (`header`), each error as `line:col code`. The errors of the other files of conformance/ have the code `syntax`, or their `code`; those of written-cases.json, `@written`. Read by python/tests/test_conformance.py and rust/tests/conformance.rs.",
+  "cases": [
+    {
+      "name": "lexer",
+      "about": "A character no token starts with",
+      "read": "parse",
+      "syntax": "bn",
+      "text": "kind graph g() -> Float {\n  return 1.0 ;\n}\n",
+      "errors": [
+        "2:14 syntax"
+      ]
+    },
+    {
+      "name": "parser",
+      "about": "A graph with no name",
+      "read": "parse",
+      "syntax": "bn",
+      "text": "kind graph (",
+      "errors": [
+        "1:12 syntax"
+      ]
+    },
+    {
+      "name": "bny_layout",
+      "about": "A line indented to no open level",
+      "read": "parse",
+      "syntax": "bny",
+      "text": "kind graph g() -> Float:\n    x = 1.0\n  return x\n",
+      "errors": [
+        "3:3 syntax"
+      ]
+    },
+    {
+      "name": "nesting",
+      "about": "33 brackets open at once",
+      "read": "parse",
+      "syntax": "bn",
+      "text": "kind graph g(a: Float) -> Float {\n  return (((((((((((((((((((((((((((((((((a)))))))))))))))))))))))))))))))))\n}\n",
+      "errors": [
+        "2:43 limit"
+      ]
+    },
+    {
+      "name": "edition_parsed",
+      "about": "An edition the reader does not know: the parser refuses the text",
+      "read": "parse",
+      "syntax": "bn",
+      "text": "// @edition 2028\nkind graph g() -> Float {\n  return 1.0\n}\n",
+      "errors": [
+        "1:13 @edition"
+      ]
+    },
+    {
+      "name": "edition_read",
+      "about": "The same, in the head",
+      "read": "header",
+      "syntax": "bn",
+      "text": "// @edition 2028\nkind graph g() -> Float {\n  return 1.0\n}\n",
+      "errors": [
+        "1:13 @edition"
+      ]
+    },
+    {
+      "name": "each_its_directive",
+      "about": "The head gives every error, each with its directive",
+      "read": "header",
+      "syntax": "bn",
+      "text": "// @title A\n// @title B\n// @author\n// @module my-module\n// @written tool\nkind graph g() -> Float {\n  return 1.0\n}\n",
+      "errors": [
+        "2:11 @title",
+        "3:11 @author",
+        "4:12 @module",
+        "5:13 @written"
+      ]
+    },
+    {
+      "name": "head_of_a_bny",
+      "about": "The same codes in a .bny",
+      "read": "header",
+      "syntax": "bny",
+      "text": "# @module my-module\n",
+      "errors": [
+        "1:11 @module"
+      ]
+    }
+  ]
+}

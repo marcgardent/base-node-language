@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from .errors import BnError, Diagnostic
+from .errors import SYNTAX, BnError, Diagnostic
 from .names import ASCII_CONTINUE, goes_on_name, starts_name
 from .syntax import Syntax
 
@@ -60,7 +60,7 @@ class Lexer:
 
     def fail(self, message, line=None, col=None):
         raise BnError([Diagnostic(self.filename, self.line if line is None else line,
-                                  self.col if col is None else col, message)])
+                                  self.col if col is None else col, message, code=SYNTAX)])
 
     def at(self, prefixes):
         return self.source.startswith(prefixes, self.i)

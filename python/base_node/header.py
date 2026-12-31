@@ -97,7 +97,7 @@ def edition_error(source, filename="<text>", syntax=Syntax.BN):
     for name, value, line, col in directives(source, syntax):
         if name == "edition":
             if value and unquoted(value) not in EDITIONS:
-                return Diagnostic(filename, line, col, unknown_edition(unquoted(value)))
+                return Diagnostic(filename, line, col, unknown_edition(unquoted(value)), code="@edition")
             return None  # the first one written is the file's: a second is an error of the head
     return None
 
@@ -117,8 +117,8 @@ def read_head(source, filename="<text>", targets=(), extra=(), syntax=Syntax.BN)
     h = Header()
     diags = []
 
-    def error(line, col, message):
-        diags.append(Diagnostic(filename, line, col, message))
+    def error(name, line, col, message):
+        diags.append(Diagnostic(filename, line, col, message, code=f"@{name}"))
 
     written = written_once(directives(source, syntax), KNOWN | set(extra), h.lines, error)
 
@@ -131,7 +131,7 @@ def read_head(source, filename="<text>", targets=(), extra=(), syntax=Syntax.BN)
         setattr(h, name, unquoted(value) if value else value)
     _value, line, col = get("edition")
     if h.edition is not None and h.edition not in EDITIONS:
-        error(line, col, unknown_edition(h.edition))
+        error("edition", line, col, unknown_edition(h.edition))
     value, line, col = get("target")
     if value is not None:
         h.target = target_names(value, line, col, targets, error)
@@ -152,12 +152,12 @@ def written_once(found, names, lines, error):
         if name not in names:
             continue
         if name in written:
-            error(line, col, f"@{name} is already set on line {written[name][1]}")
+            error(name, line, col, f"@{name} is already set on line {written[name][1]}")
             continue
         written[name] = (value, line, col)
         lines[name] = line
         if not value:
-            error(line, col, f"@{name} needs a value")
+            error(name, line, col, f"@{name} needs a value")
     return written
 
 
@@ -174,7 +174,7 @@ def target_names(value, line, col, known, error):
         else:
             why = f"one of {', '.join(known)}" if known and word not in known else None
         if why is not None:
-            error(line, where, f"@target '{word}': {why}")
+            error("target", line, where, f"@target '{word}': {why}")
         elif word not in out:
             out.append(word)
     return out
@@ -184,8 +184,8 @@ def module_name(value, line, col, error):
     """The name of `@module name`, or None with an error when it is no identifier."""
     name = unquote(value)
     if name is None or not is_bare(name):
-        error(line, col, f"@module '{value}': a module is named by an identifier "
-                         "(letters, digits, _), its file being <name>.bn")
+        error("module", line, col, f"@module '{value}': a module is named by an identifier "
+                                   "(letters, digits, _), its file being <name>.bn")
         return None
     return name
 
@@ -197,8 +197,8 @@ def writer(value, line, col, error):
     host, at, version = text.partition("@")
     if is_bare(host) and at and version and not any(c.isspace() for c in version):
         return Written(host, version)
-    error(line, col, f"@written '{text}': the tool that wrote the text and its version, "
-                     "written host@version (an identifier, @, a version without spaces)")
+    error("written", line, col, f"@written '{text}': the tool that wrote the text and its version, "
+                                "written host@version (an identifier, @, a version without spaces)")
     return None
 
 

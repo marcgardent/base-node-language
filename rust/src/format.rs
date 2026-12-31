@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ast::*;
 use crate::colors::{is_css_name, is_hex};
-use crate::errors::BnError;
+use crate::errors::{BnError, UNWRITABLE};
 use crate::lexer::tokenize;
 use crate::parser::{parse_turned, read};
 use crate::places::{List, Places};
@@ -872,7 +872,7 @@ impl Printer {
     /// Fails when the text printed held a name with no spelling in its syntax.
     fn written(&self, filename: &str) -> Result<(), BnError> {
         match self.unwritable.borrow().as_ref() {
-            Some(why) => Err(BnError::new(filename, 1, 1, why.clone())),
+            Some(why) => Err(BnError::new(filename, 1, 1, UNWRITABLE, why.clone())),
             None => Ok(()),
         }
     }

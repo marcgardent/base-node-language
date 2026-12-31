@@ -1,5 +1,5 @@
 {
-  "about": "Settings in brackets: `Name[SETTING, key: value](inputs)`, between a call's name (and its template types) and its parentheses (spec/reference.md, 5). A case is a whole `text`; `formatted` is how it prints back, `error` the line:col of the error that refuses it. Read by python/tests/test_conformance.py and rust/tests/conformance.rs.",
+  "about": "Settings in brackets: `Name[SETTING, key: value](inputs)`, between a call's name (and its template types) and its parentheses (spec/reference.md, 5). A case is a whole `text`; `formatted` is how it prints back, `error` the line:col of the error that refuses it, with its `code` when it is not `syntax`. Read by python/tests/test_conformance.py and rust/tests/conformance.rs.",
   "cases": [
     {
       "name": "positional",
@@ -275,7 +275,8 @@
       "name": "error_too_deep",
       "about": "Brackets count toward the nesting limit, as parentheses do",
       "text": "geometry graph g(a: Float, b: Float, s: String, p: Vector, f: Float) -> Float {\n  x = T[((((((((((((((((((((((((((((((((((((((((1.0))))))))))))))))))))))))))))))))))))))))]()\n  return a\n}\n",
-      "error": "2:41"
+      "error": "2:41",
+      "code": "limit"
     },
     {
       "name": "error_negative_name",
