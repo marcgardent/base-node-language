@@ -10,16 +10,29 @@
 
 use crate::colors::is_css_name;
 use crate::errors::BnError;
-use crate::lexer::{DOCSTRING, NEWLINE};
-use crate::tokens::{Token, TokenKind};
+use crate::tokens::{Punct, Token, TokenKind};
 
 const LOOK_FLAGS: [&str; 2] = ["hide", "mute"];
-const OPEN: [&str; 3] = ["(", "[", "{"];
-const CLOSE: [&str; 3] = [")", "]", "}"];
+const OPEN: [Punct; 3] = [Punct::LParen, Punct::LBracket, Punct::LBrace];
+const CLOSE: [Punct; 3] = [Punct::RParen, Punct::RBracket, Punct::RBrace];
 /// What a line that goes on with the statement above starts with: a pipe, an operator, the
 /// branches of a ternary, a look. Any other line indented further is an error, as in Python.
-const CONTINUES: [&str; 15] = [
-    "|>", "+", "-", "*", "/", "⋅", "·", "×", "<", "<=", ">", ">=", "==", "!=", "@",
+const CONTINUES: [Punct; 15] = [
+    Punct::Pipe,
+    Punct::Plus,
+    Punct::Minus,
+    Punct::Star,
+    Punct::Slash,
+    Punct::DotOp,
+    Punct::MiddleDot,
+    Punct::Times,
+    Punct::Lt,
+    Punct::Le,
+    Punct::Gt,
+    Punct::Ge,
+    Punct::EqEq,
+    Punct::Ne,
+    Punct::At,
 ];
 const CONTINUING_WORDS: [&str; 7] = ["and", "or", "xor", "if", "else", "dot", "cross"];
 const DOCSTRING_PLACE: &str =
@@ -56,29 +69,29 @@ struct Blocks<'a> {
     last_line: usize,
 }
 
-fn is_word(t: &Token, kind: &str, words: &[&str]) -> bool {
+fn is_word(t: &Token, kind: TokenKind, words: &[&str]) -> bool {
     t.is(kind) && words.contains(&t.text.as_str())
 }
 
 fn is_pass(t: &Token) -> bool {
-    t.is_with_text("KEYWORD", "pass")
+    t.is_with_text(TokenKind::Keyword, "pass")
 }
 
 /// Whether a statement's tokens end with the `:` of a block (and not `: pass`).
 fn opens(toks: &[Token]) -> bool {
-    toks.last().is_some_and(|t| t.is(":"))
+    toks.last().is_some_and(|t| t.is(Punct::Colon))
 }
 
 /// Whether a line starting with `t` goes on with the statement above it.
 fn continues(t: &Token) -> bool {
-    CONTINUES.contains(&t.kind_str())
-        || is_word(t, "KEYWORD", &CONTINUING_WORDS)
-        || is_word(t, "IDENT", &CONTINUING_WORDS)
+    matches!(t.kind, TokenKind::Punct(p) if CONTINUES.contains(&p))
+        || is_word(t, TokenKind::Keyword, &CONTINUING_WORDS)
+        || is_word(t, TokenKind::Ident, &CONTINUING_WORDS)
 }
 
 /// A .bny token as .bn writes it: `True` is `true`.
 fn spell(t: Token) -> Token {
-    if is_word(&t, "KEYWORD", &["True", "False"]) {
+    if is_word(&t, TokenKind::Keyword, &["True", "False"]) {
         let text = t.text.to_lowercase();
         Token::new(TokenKind::Keyword, text, t.line, t.col, t.width)
     } else {
@@ -86,8 +99,9 @@ fn spell(t: Token) -> Token {
     }
 }
 
-fn punct(p: &str, line: usize, col: usize, width: usize) -> Token {
-    Token::new(TokenKind::Punct(p.into()), p, line, col, width)
+/// The end of a block: width 0, as nothing is written there.
+fn block_end(line: usize, col: usize) -> Token {
+    Token::new(TokenKind::BlockEnd, "}", line, col, 0)
 }
 
 fn color(t: &Token) -> Token {
@@ -105,7 +119,7 @@ impl<'a> Blocks<'a> {
         Self {
             tokens,
             filename,
-            comments: tokens.iter().filter(|t| t.is("COMMENT")).collect(),
+            comments: tokens.iter().filter(|t| t.is(TokenKind::Comment)).collect(),
             out: Vec::new(),
             stack: vec![Block {
                 indent: 0,
@@ -129,10 +143,10 @@ impl<'a> Blocks<'a> {
         let mut depth = 0usize;
         let mut line_start = true;
         for t in self.tokens {
-            if t.is("COMMENT") || t.is("EOF") {
+            if t.is(TokenKind::Comment) || t.is(TokenKind::Eof) {
                 continue;
             }
-            if t.is(NEWLINE) {
+            if t.is(TokenKind::Newline) {
                 line_start = line_start || depth == 0;
                 continue;
             }
@@ -152,9 +166,9 @@ impl<'a> Blocks<'a> {
             if let Some(c) = current.as_mut() {
                 c.push(t.clone());
             }
-            if OPEN.contains(&t.kind_str()) {
+            if OPEN.iter().any(|&p| t.is(p)) {
                 depth += 1;
-            } else if CLOSE.contains(&t.kind_str()) {
+            } else if CLOSE.iter().any(|&p| t.is(p)) {
                 depth = depth.saturating_sub(1);
             }
         }
@@ -220,7 +234,7 @@ impl<'a> Blocks<'a> {
             }
         }
         // Width 0: no brace is written there (Token::describe)
-        self.out.push(punct("}", last + 1, 1, 0));
+        self.out.push(block_end(last + 1, 1));
     }
 
     /// Writes one statement's .bn tokens; what kind of block it opens, if any.
@@ -237,9 +251,9 @@ impl<'a> Blocks<'a> {
         self.last_line = self.last_line.max(toks[toks.len() - 1].line);
 
         let n = toks.len();
-        let empty = n >= 2 && toks[n - 2].is(":") && is_pass(&toks[n - 1]);
+        let empty = n >= 2 && toks[n - 2].is(Punct::Colon) && is_pass(&toks[n - 1]);
         let toks = if empty { &toks[..n - 1] } else { &toks[..] };
-        let opener = toks[toks.len() - 1].is(":");
+        let opener = toks[toks.len() - 1].is(Punct::Colon);
         if !opener && empty {
             return Err(self.fail("pass is the body of an empty block", &toks[toks.len() - 1]));
         }
@@ -251,7 +265,7 @@ impl<'a> Blocks<'a> {
         };
         let kind = if block_kind == Kind::File {
             Kind::Graph
-        } else if opener && body[0].is("STRING") {
+        } else if opener && body[0].is(TokenKind::String) {
             body = frame_head(body);
             Kind::Frame
         } else {
@@ -261,19 +275,20 @@ impl<'a> Blocks<'a> {
         if opener
             && kind == Kind::Body
             && body.len() > 2
-            && body[1].is("=")
-            && !body[2].is_with_text("KEYWORD", "graph")
+            && body[1].is(Punct::Assign)
+            && !body[2].is_with_text(TokenKind::Keyword, "graph")
         {
             // `r = repeat(n, v: 0.0):` is `r = repeat(n, v: 0.0) -> {`
-            body.push(punct("->", colon.line, colon.col, 1));
+            body.push(Token::punct(Punct::Arrow, colon.line, colon.col, 1));
         }
         self.out.extend(look(body).into_iter().map(spell));
         if !opener {
             return Ok(None);
         }
-        self.out.push(punct("{", colon.line, colon.col, 1));
+        self.out
+            .push(Token::punct(Punct::LBrace, colon.line, colon.col, 1));
         if empty {
-            self.out.push(punct("}", colon.line, colon.col, 0));
+            self.out.push(block_end(colon.line, colon.col));
             return Ok(None);
         }
         Ok(Some(kind))
@@ -307,7 +322,7 @@ impl<'a> Blocks<'a> {
         opener: bool,
         first: bool,
     ) -> Result<Vec<Token>, BnError> {
-        if let Some(d) = body.iter().find(|t| t.is(DOCSTRING)) {
+        if let Some(d) = body.iter().find(|t| t.is(TokenKind::Docstring)) {
             if body.len() > 1 || opener || !first {
                 return Err(self.fail(DOCSTRING_PLACE, d));
             }
@@ -319,7 +334,7 @@ impl<'a> Blocks<'a> {
                 d.width,
             )]);
         }
-        if body.len() == 1 && body[0].is("STRING") && !opener && first {
+        if body.len() == 1 && body[0].is(TokenKind::String) && !opener && first {
             return Err(self.fail(r#"a graph's description is written """…""""#, &body[0]));
         }
         Ok(body)
@@ -334,7 +349,7 @@ fn frame_head(body: Vec<Token>) -> Vec<Token> {
         out.push(body[0].clone());
     }
     let rest = &body[1..];
-    if rest.len() == 1 && rest[0].is("IDENT") {
+    if rest.len() == 1 && rest[0].is(TokenKind::Ident) {
         out.push(color(&rest[0]));
     } else {
         out.extend(rest.iter().cloned());
@@ -348,19 +363,24 @@ fn frame_head(body: Vec<Token>) -> Vec<Token> {
 fn look(mut body: Vec<Token>) -> Vec<Token> {
     let mut depth = 0i64;
     for i in 0..body.len() {
-        let k = body[i].kind_str();
-        if OPEN.contains(&k) {
+        let t = &body[i];
+        if OPEN.iter().any(|&p| t.is(p)) {
             depth += 1;
-        } else if CLOSE.contains(&k) {
+        } else if CLOSE.iter().any(|&p| t.is(p)) {
             depth -= 1;
-        } else if k == "@" && depth == 0 {
+        } else if t.is(Punct::At) && depth == 0 {
             let mut j = i + 1;
-            if j < body.len() && body[j].is("STRING") {
+            if j < body.len() && body[j].is(TokenKind::String) {
                 j += 1;
-            } else if !(j < body.len() && body[j].is("IDENT") && is_css_name(&body[j].text)) {
+            } else if !(j < body.len()
+                && body[j].is(TokenKind::Ident)
+                && is_css_name(&body[j].text))
+            {
                 continue;
             }
-            if j < body.len() && body[j].is("IDENT") && !LOOK_FLAGS.contains(&body[j].text.as_str())
+            if j < body.len()
+                && body[j].is(TokenKind::Ident)
+                && !LOOK_FLAGS.contains(&body[j].text.as_str())
             {
                 body[j] = color(&body[j]);
             }

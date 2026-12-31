@@ -7,6 +7,22 @@ Versions below 1.0.0 are pre-releases: the text format can change between them.
 
 ## [Unreleased]
 
+### Changed: breaking
+
+The Rust interface of the core changes in a way that breaks code written for 1.x, so the release
+that holds this is 2.0.0 ([versioning](spec/versioning.md)). The language, what a text reads to, the
+output and the error messages are the same.
+
+- Changed (Rust): a token is told apart by its type. `TokenKind::Punct` holds a `Punct`, an enum of
+  the marks, in place of a `String`.
+- Changed (Rust): `TokenKind` has `Newline`, `Docstring` and `BlockEnd`, and is `Copy`. A `match` on
+  it names the new cases. The end of a block of a `.bny` text is `BlockEnd`, no longer a `}` of
+  width 0.
+- Changed (Rust): `Token::is` and `Token::is_with_text` take a `TokenKind` or a `Punct`, no longer a
+  string: `t.is("IDENT")` becomes `t.is(TokenKind::Ident)`, `t.is("(")` becomes
+  `t.is(Punct::LParen)`.
+- Removed (Rust): `tokens::PUNCT`; `Punct::ALL` lists the marks and `Punct::as_str` gives their text.
+
 ### Changed
 
 - The formatter keeps a list that holds a comment one item per line, even when it would fit on one

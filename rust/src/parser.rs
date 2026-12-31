@@ -5,7 +5,7 @@ use crate::colors::is_css_name;
 use crate::errors::BnError;
 use crate::lexer::{lex, tokenize};
 use crate::syntax::Syntax;
-use crate::tokens::{Token, WORD_NUMBERS};
+use crate::tokens::{Punct, Token, TokenKind, WORD_NUMBERS};
 use crate::turn::Ternaries;
 
 // What a reader accepts, the same in every implementation (spec/reference.md, "Limits"): a .bn text
@@ -168,11 +168,11 @@ impl<'a> Parser<'a> {
         &self.tokens[idx]
     }
 
-    fn at(&self, kind_or_punct: &str) -> bool {
-        self.tok().is(kind_or_punct)
+    fn at(&self, kind: impl Into<TokenKind>) -> bool {
+        self.tok().is(kind)
     }
 
-    fn at_text(&self, kind: &str, text: &str) -> bool {
+    fn at_text(&self, kind: TokenKind, text: &str) -> bool {
         self.tok().is_with_text(kind, text)
     }
 
@@ -184,15 +184,15 @@ impl<'a> Parser<'a> {
         t
     }
 
-    fn accept(&mut self, kind_or_punct: &str) -> Option<Token> {
-        if self.at(kind_or_punct) {
+    fn accept(&mut self, kind: impl Into<TokenKind>) -> Option<Token> {
+        if self.at(kind) {
             Some(self.advance())
         } else {
             None
         }
     }
 
-    fn accept_text(&mut self, kind: &str, text: &str) -> Option<Token> {
+    fn accept_text(&mut self, kind: TokenKind, text: &str) -> Option<Token> {
         if self.at_text(kind, text) {
             Some(self.advance())
         } else {
@@ -200,14 +200,15 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn expect(&mut self, kind_or_punct: &str, what: Option<&str>) -> Result<Token, BnError> {
-        if self.at(kind_or_punct) {
+    fn expect(&mut self, kind: impl Into<TokenKind>, what: Option<&str>) -> Result<Token, BnError> {
+        let kind = kind.into();
+        if self.at(kind) {
             Ok(self.advance())
         } else {
-            if kind_or_punct == "IDENT" {
+            if kind == TokenKind::Ident {
                 self.not_reserved(0)?;
             }
-            let desc = what.unwrap_or(kind_or_punct);
+            let desc = what.unwrap_or(kind.name());
             Err(self.fail(
                 format!("expected {}, found {}", desc, self.tok().describe()),
                 None,
@@ -217,7 +218,7 @@ impl<'a> Parser<'a> {
 
     fn expect_text(
         &mut self,
-        kind: &str,
+        kind: TokenKind,
         text: &str,
         what: Option<&str>,
     ) -> Result<Token, BnError> {
@@ -235,8 +236,8 @@ impl<'a> Parser<'a> {
     /// Refuses a reserved word where a name is written: `inf = 1.0`, `f(true: x)`; the token
     /// `offset` ahead.
     /// After an item of a list: true when no comma follows, its closing token then consumed.
-    fn ends_list(&mut self, close: &str, what: Option<&str>) -> Result<bool, BnError> {
-        if self.accept(",").is_some() {
+    fn ends_list(&mut self, close: Punct, what: Option<&str>) -> Result<bool, BnError> {
+        if self.accept(Punct::Comma).is_some() {
             return Ok(false);
         }
         self.expect(close, what)?;
@@ -306,7 +307,7 @@ impl<'a> Parser<'a> {
         }
         let mut graphs = Vec::new();
         let mut types = Vec::new();
-        while !self.at("EOF") {
+        while !self.at(TokenKind::Eof) {
             if self.at_use() {
                 return Err(self.fail(
                     "use declarations must appear at top of file before graphs",
@@ -335,19 +336,19 @@ impl<'a> Parser<'a> {
 
     /// `record Name` or `enum Name`: a type declared. `record graph g` is a graph of kind record.
     fn at_type(&self) -> bool {
-        self.at("IDENT")
+        self.at(TokenKind::Ident)
             && TYPE_WORDS.contains(&self.tok().text.as_str())
-            && self.peek(1).is("IDENT")
+            && self.peek(1).is(TokenKind::Ident)
     }
 
     /// The word and the name of a type, and the `(` after them: the name.
     fn type_name(&mut self, word: &str) -> Result<Token, BnError> {
         self.values.clear();
         self.advance();
-        let name = self.expect("IDENT", Some(&format!("{word} name")))?;
+        let name = self.expect(TokenKind::Ident, Some(&format!("{word} name")))?;
         let what = if word == "record" { "fields" } else { "cases" };
         self.expect(
-            "(",
+            Punct::LParen,
             Some(&format!("'(' and the {what} after the {word}'s name")),
         )?;
         Ok(name)
@@ -357,7 +358,7 @@ impl<'a> Parser<'a> {
     fn record_type(&mut self) -> Result<RecordType, BnError> {
         let t = self.tok().clone();
         let name = self.type_name("record")?;
-        let fields = flatten(&self.typed_list(")", false)?);
+        let fields = flatten(&self.typed_list(Punct::RParen, false)?);
         if fields.is_empty() {
             return Err(self.fail(
                 format!("a record has fields: record {}(value: Float)", name.text),
@@ -379,11 +380,11 @@ impl<'a> Parser<'a> {
         let t = self.tok().clone();
         let name = self.type_name("enum")?;
         let mut cases = Vec::new();
-        while self.accept(")").is_none() {
-            let c = self.expect("IDENT", Some("case name"))?;
+        while self.accept(Punct::RParen).is_none() {
+            let c = self.expect(TokenKind::Ident, Some("case name"))?;
             let mut fields = None;
-            if self.accept("(").is_some() {
-                let list = flatten(&self.typed_list(")", false)?);
+            if self.accept(Punct::LParen).is_some() {
+                let list = flatten(&self.typed_list(Punct::RParen, false)?);
                 if list.is_empty() {
                     return Err(self.fail(
                         format!("a case with no fields writes no parentheses: {}", c.text),
@@ -398,7 +399,7 @@ impl<'a> Parser<'a> {
                 line: c.line,
                 col: c.col,
             });
-            if self.ends_list(")", None)? {
+            if self.ends_list(Punct::RParen, None)? {
                 break;
             }
         }
@@ -418,24 +419,24 @@ impl<'a> Parser<'a> {
     }
 
     fn at_use(&self) -> bool {
-        self.at_text("IDENT", "use") && self.peek(1).is("IDENT")
+        self.at_text(TokenKind::Ident, "use") && self.peek(1).is(TokenKind::Ident)
     }
 
     fn parse_use(&mut self) -> Result<Use, BnError> {
         let t = self.advance();
         let name_tok = self.advance();
         let mut alias = None;
-        if self.accept_text("IDENT", "as").is_some() {
-            let a = self.expect("IDENT", Some("module alias"))?;
+        if self.accept_text(TokenKind::Ident, "as").is_some() {
+            let a = self.expect(TokenKind::Ident, Some("module alias"))?;
             alias = Some(a.text);
         }
         let mut names = None;
-        if self.accept("(").is_some() {
+        if self.accept(Punct::LParen).is_some() {
             let mut list = Vec::new();
-            while self.accept(")").is_none() {
-                let g = self.expect("IDENT", Some("graph name"))?;
+            while self.accept(Punct::RParen).is_none() {
+                let g = self.expect(TokenKind::Ident, Some("graph name"))?;
                 list.push(g.text);
-                if self.ends_list(")", None)? {
+                if self.ends_list(Punct::RParen, None)? {
                     break;
                 }
             }
@@ -451,8 +452,8 @@ impl<'a> Parser<'a> {
             names = Some(list);
         }
         let mut source = None;
-        if self.accept_text("IDENT", "from").is_some() {
-            let s = self.expect("STRING", Some("quoted source"))?;
+        if self.accept_text(TokenKind::Ident, "from").is_some() {
+            let s = self.expect(TokenKind::String, Some("quoted source"))?;
             source = Some(s.text);
         }
         Ok(Use {
@@ -468,31 +469,31 @@ impl<'a> Parser<'a> {
     fn parse_graph(&mut self) -> Result<Graph, BnError> {
         // A header holds no value: those of the graph before stay there
         self.values.clear();
-        let kind = self.expect("IDENT", Some("tree kind"))?;
-        let settings = if self.accept("(").is_some() {
+        let kind = self.expect(TokenKind::Ident, Some("tree kind"))?;
+        let settings = if self.accept(Punct::LParen).is_some() {
             self.args(true)?
         } else {
             Vec::new()
         };
-        self.expect_text("KEYWORD", "graph", None)?;
-        let name_tok = if let Some(s) = self.accept("STRING") {
+        self.expect_text(TokenKind::Keyword, "graph", None)?;
+        let name_tok = if let Some(s) = self.accept(TokenKind::String) {
             s
         } else {
-            self.expect("IDENT", Some("graph name"))?
+            self.expect(TokenKind::Ident, Some("graph name"))?
         };
-        let type_params = if self.accept("<").is_some() {
+        let type_params = if self.accept(Punct::Lt).is_some() {
             self.type_params()?
         } else {
             Vec::new()
         };
-        self.expect("(", None)?;
-        let param_tree = self.typed_list(")", true)?;
-        self.expect("->", None)?;
+        self.expect(Punct::LParen, None)?;
+        let param_tree = self.typed_list(Punct::RParen, true)?;
+        self.expect(Punct::Arrow, None)?;
         let (output_tree, single) = self.output_tree(true)?;
         let params = flatten(&param_tree);
         let outputs = flatten(&output_tree);
         self.values = params.iter().map(Param::key).collect();
-        self.expect("{", None)?;
+        self.expect(Punct::LBrace, None)?;
         let (description, body, end) = self.graph_body()?;
         Ok(Graph {
             kind: kind.text,
@@ -525,8 +526,8 @@ impl<'a> Parser<'a> {
                 None
             };
         let mut body = Vec::new();
-        while !self.at("}") {
-            if self.at("EOF") {
+        while !self.at(Punct::RBrace) {
+            if self.at(TokenKind::Eof) {
                 return Err(self.fail("expected '}' before end of file", None));
             }
             if self.at_description() {
@@ -544,8 +545,8 @@ impl<'a> Parser<'a> {
     fn type_params(&mut self) -> Result<Vec<TypeParam>, BnError> {
         let mut out = Vec::new();
         loop {
-            let t = self.expect("IDENT", Some("type parameter name, such as T"))?;
-            if self.accept(":").is_none() {
+            let t = self.expect(TokenKind::Ident, Some("type parameter name, such as T"))?;
+            if self.accept(Punct::Colon).is_none() {
                 return Err(self.fail(
                     format!(
                         "a type parameter lists its types: <{}: Float | Vector>",
@@ -554,9 +555,9 @@ impl<'a> Parser<'a> {
                     None,
                 ));
             }
-            let mut types = vec![self.expect("IDENT", Some("type"))?.text];
-            while self.accept("|").is_some() {
-                types.push(self.expect("IDENT", Some("type after '|'"))?.text);
+            let mut types = vec![self.expect(TokenKind::Ident, Some("type"))?.text];
+            while self.accept(Punct::Bar).is_some() {
+                types.push(self.expect(TokenKind::Ident, Some("type after '|'"))?.text);
             }
             out.push(TypeParam {
                 name: t.text,
@@ -564,7 +565,7 @@ impl<'a> Parser<'a> {
                 line: t.line,
                 col: t.col,
             });
-            if self.ends_list(">", Some("'>' after the type parameters"))? {
+            if self.ends_list(Punct::Gt, Some("'>' after the type parameters"))? {
                 return Ok(out);
             }
         }
@@ -574,40 +575,41 @@ impl<'a> Parser<'a> {
     ///
     /// A name that holds a value is no template: `max(a < b, c > (d))` compares.
     fn at_type_args(&self, name: &str) -> bool {
-        if self.values.contains(name) || !self.at("<") || !self.peek(1).is("IDENT") {
+        if self.values.contains(name) || !self.at(Punct::Lt) || !self.peek(1).is(TokenKind::Ident) {
             return false;
         }
         let mut i = 2;
-        while self.peek(i).is(",") {
-            if !self.peek(i + 1).is("IDENT") {
+        while self.peek(i).is(Punct::Comma) {
+            if !self.peek(i + 1).is(TokenKind::Ident) {
                 return false;
             }
             i += 2;
         }
-        self.peek(i).is(">") && (self.peek(i + 1).is("(") || self.peek(i + 1).is("["))
+        self.peek(i).is(Punct::Gt)
+            && (self.peek(i + 1).is(Punct::LParen) || self.peek(i + 1).is(Punct::LBracket))
     }
 
     /// In a .bny, the docstring: a string alone on its line, where a frame's title has its color
     /// or its block after it on the same line.
     fn at_docstring(&self) -> bool {
-        self.bny && self.at("STRING") && self.peek(1).line > self.tok().line
+        self.bny && self.at(TokenKind::String) && self.peek(1).line > self.tok().line
     }
 
     /// A string, then `{ … } @frame` ahead.
     fn before_framed_block(&self) -> bool {
-        if !(self.at("STRING") && self.peek(1).is("{")) {
+        if !(self.at(TokenKind::String) && self.peek(1).is(Punct::LBrace)) {
             return false;
         }
         let mut depth = 0usize;
         for j in self.i + 1..self.tokens.len() {
-            if self.tokens[j].is("{") {
+            if self.tokens[j].is(Punct::LBrace) {
                 depth += 1;
-            } else if self.tokens[j].is("}") {
+            } else if self.tokens[j].is(Punct::RBrace) {
                 depth -= 1;
                 if depth == 0 {
                     let (at, name) = (self.token(j + 1), self.token(j + 2));
-                    return at.is("@")
-                        && name.is_with_text("IDENT", "frame")
+                    return at.is(Punct::At)
+                        && name.is_with_text(TokenKind::Ident, "frame")
                         && name.line == at.line;
                 }
             }
@@ -616,16 +618,18 @@ impl<'a> Parser<'a> {
     }
 
     fn at_description(&self) -> bool {
-        self.at("STRING")
-            && !self.peek(1).is("{")
-            && !self.peek(1).is("COLOR")
-            && !self.peek(1).is("..")
+        self.at(TokenKind::String)
+            && !self.peek(1).is(Punct::LBrace)
+            && !self.peek(1).is(TokenKind::Color)
+            && !self.peek(1).is(Punct::DotDot)
     }
 
-    fn typed_list(&mut self, close: &str, header: bool) -> Result<Vec<ParamTreeItem>, BnError> {
+    fn typed_list(&mut self, close: Punct, header: bool) -> Result<Vec<ParamTreeItem>, BnError> {
         let mut items = Vec::new();
         while self.accept(close).is_none() {
-            if self.at("STRING") && (self.peek(1).is("{") || self.peek(1).is("(")) {
+            if self.at(TokenKind::String)
+                && (self.peek(1).is(Punct::LBrace) || self.peek(1).is(Punct::LParen))
+            {
                 if !header {
                     return Err(self.fail(
                         "panels are only allowed in the header of a named graph",
@@ -645,24 +649,24 @@ impl<'a> Parser<'a> {
 
     /// `name as key: Type(options) = default in lo..hi`, all but `name: Type` optional.
     fn param(&mut self, header: bool) -> Result<Param, BnError> {
-        let name = match self.accept("STRING") {
+        let name = match self.accept(TokenKind::String) {
             Some(s) => s,
-            None => self.expect("IDENT", Some("name"))?,
+            None => self.expect(TokenKind::Ident, Some("name"))?,
         };
         let alias = self.param_alias(header)?;
-        self.expect(":", None)?;
-        let t = self.expect("IDENT", Some("type"))?;
-        let options = if self.accept("(").is_some() {
+        self.expect(Punct::Colon, None)?;
+        let t = self.expect(TokenKind::Ident, Some("type"))?;
+        let options = if self.accept(Punct::LParen).is_some() {
             self.args(true)?
         } else {
             Vec::new()
         };
-        let default = if self.accept("=").is_some() {
+        let default = if self.accept(Punct::Assign).is_some() {
             Some(self.unary()?)
         } else {
             None
         };
-        let range = if self.at_text("IDENT", "in") && !self.peek(1).is(":") {
+        let range = if self.at_text(TokenKind::Ident, "in") && !self.peek(1).is(Punct::Colon) {
             self.advance();
             Some(self.param_range()?)
         } else {
@@ -682,10 +686,10 @@ impl<'a> Parser<'a> {
 
     /// The key after `as`, or none.
     fn param_alias(&mut self, header: bool) -> Result<Option<String>, BnError> {
-        if self.at_text("IDENT", "as") {
+        if self.at_text(TokenKind::Ident, "as") {
             self.not_reserved(1)?;
         }
-        if !(self.at_text("IDENT", "as") && self.peek(1).is("IDENT")) {
+        if !(self.at_text(TokenKind::Ident, "as") && self.peek(1).is(TokenKind::Ident)) {
             return Ok(None);
         }
         if !header {
@@ -697,13 +701,13 @@ impl<'a> Parser<'a> {
 
     /// `lo..hi` after `in`: either side may be left open, `0.0..`, `..1.0`.
     fn param_range(&mut self) -> Result<(Option<Expr>, Option<Expr>), BnError> {
-        let lo = if self.at("..") {
+        let lo = if self.at(Punct::DotDot) {
             None
         } else {
             Some(self.unary()?)
         };
-        self.expect("..", Some("'..' between min and max"))?;
-        let hi = if self.tok().is("NUMBER") || self.tok().is("-") {
+        self.expect(Punct::DotDot, Some("'..' between min and max"))?;
+        let hi = if self.tok().is(TokenKind::Number) || self.tok().is(Punct::Minus) {
             Some(self.unary()?)
         } else {
             None
@@ -716,14 +720,14 @@ impl<'a> Parser<'a> {
 
     fn panel(&mut self) -> Result<Panel, BnError> {
         let t = self.advance();
-        let options = if self.accept("(").is_some() {
+        let options = if self.accept(Punct::LParen).is_some() {
             self.args(true)?
         } else {
             Vec::new()
         };
-        self.expect("{", Some("'{' after panel name"))?;
+        self.expect(Punct::LBrace, Some("'{' after panel name"))?;
         self.enter()?;
-        let items = self.typed_list("}", true)?;
+        let items = self.typed_list(Punct::RBrace, true)?;
         self.leave();
         let end = self.tokens[self.i - 1].line;
         Ok(Panel {
@@ -741,13 +745,13 @@ impl<'a> Parser<'a> {
         if self.at_frame() {
             return Ok(Stmt::Frame(self.frame()?));
         }
-        if self.accept_text("KEYWORD", "return").is_some() {
+        if self.accept_text(TokenKind::Keyword, "return").is_some() {
             return self.return_statement(&t);
         }
-        if self.peek(1).is("=") {
+        if self.peek(1).is(Punct::Assign) {
             self.not_reserved(0)?;
         }
-        if self.at("IDENT") && self.peek(1).is("=") {
+        if self.at(TokenKind::Ident) && self.peek(1).is(Punct::Assign) {
             return self.assign(t);
         }
         Err(self.fail(
@@ -761,19 +765,21 @@ impl<'a> Parser<'a> {
 
     /// A frame starts: `{`, a color or `..`, after its title or not.
     fn at_frame(&self) -> bool {
-        self.at("{")
-            || self.at("COLOR")
-            || self.at("..")
-            || (self.at("STRING")
-                && (self.peek(1).is("{") || self.peek(1).is("COLOR") || self.peek(1).is("..")))
+        self.at(Punct::LBrace)
+            || self.at(TokenKind::Color)
+            || self.at(Punct::DotDot)
+            || (self.at(TokenKind::String)
+                && (self.peek(1).is(Punct::LBrace)
+                    || self.peek(1).is(TokenKind::Color)
+                    || self.peek(1).is(Punct::DotDot)))
     }
 
     /// After `return` at `t`: a record `(name: value, …)` or a value, then its look.
     fn return_statement(&mut self, t: &Token) -> Result<Stmt, BnError> {
-        let record = self.at("(")
-            && (self.peek(1).is(")")
-                || ((self.peek(1).is("IDENT") || self.peek(1).is("STRING"))
-                    && self.peek(2).is(":")));
+        let record = self.at(Punct::LParen)
+            && (self.peek(1).is(Punct::RParen)
+                || ((self.peek(1).is(TokenKind::Ident) || self.peek(1).is(TokenKind::String))
+                    && self.peek(2).is(Punct::Colon)));
         let value = if record {
             self.advance();
             ReturnValue::Record(Record {
@@ -807,7 +813,7 @@ impl<'a> Parser<'a> {
         }
         self.advance(); // IDENT
         self.advance(); // =
-        let value = if self.at_text("KEYWORD", "graph") {
+        let value = if self.at_text(TokenKind::Keyword, "graph") {
             AssignValue::NamelessGraph(self.nameless()?)
         } else if self.at_body_call() {
             AssignValue::BodyCall(self.body_call()?)
@@ -867,9 +873,9 @@ impl<'a> Parser<'a> {
     /// After a body or a frame, an `@` that is no `@name` is left: the next statement refuses it.
     fn annotations(&mut self, owner: Owner) -> Result<Annotated, BnError> {
         let (mut look, mut frame, mut others) = (None, None, Vec::new());
-        while self.at("@") {
+        while self.at(Punct::At) {
             let name = self.peek(1).clone();
-            if !(name.is("IDENT")
+            if !(name.is(TokenKind::Ident)
                 && !LOOK_FLAGS.contains(&name.text.as_str())
                 && name.line == self.tok().line)
             {
@@ -925,26 +931,26 @@ impl<'a> Parser<'a> {
     /// without, on the line of the `@`, up to its end or the next `@`.
     fn annotation_entries(&mut self, at: &Token) -> Result<Vec<Entry>, BnError> {
         let mut entries = Vec::new();
-        if self.at("(") && self.tok().line == at.line {
+        if self.at(Punct::LParen) && self.tok().line == at.line {
             self.advance();
             self.enter()?;
-            while self.accept(")").is_none() {
+            while self.accept(Punct::RParen).is_none() {
                 let e = self.annotation_entry(&entries)?;
                 entries.push(e);
-                if self.ends_list(")", Some("',' or ')' after an entry"))? {
+                if self.ends_list(Punct::RParen, Some("',' or ')' after an entry"))? {
                     break;
                 }
             }
             self.leave();
             return Ok(entries);
         }
-        while self.at("IDENT") && self.tok().line == at.line {
+        while self.at(TokenKind::Ident) && self.tok().line == at.line {
             let e = self.annotation_entry(&entries)?;
             entries.push(e);
-            if self.accept(",").is_none() {
+            if self.accept(Punct::Comma).is_none() {
                 break;
             }
-            if !(self.at("IDENT") && self.tok().line == at.line) {
+            if !(self.at(TokenKind::Ident) && self.tok().line == at.line) {
                 return Err(self.fail(
                     "an entry after ',', on the line of its @: or the entries in parentheses, @name(…)",
                     None,
@@ -957,13 +963,13 @@ impl<'a> Parser<'a> {
     /// `name: value` or `name`, a flag.
     fn annotation_entry(&mut self, entries: &[Entry]) -> Result<Entry, BnError> {
         self.not_reserved(0)?;
-        let t = self.expect("IDENT", Some("an entry (name, or name: value)"))?;
+        let t = self.expect(TokenKind::Ident, Some("an entry (name, or name: value)"))?;
         if entries.iter().any(|e| e.name == t.text) {
             return Err(self.fail(format!("'{}' given twice", t.text), Some(&t)));
         }
-        let value = if self.accept(":").is_none() {
+        let value = if self.accept(Punct::Colon).is_none() {
             None
-        } else if self.at("COLOR") {
+        } else if self.at(TokenKind::Color) {
             Some(EntryValue::Color(self.advance().text))
         } else {
             // An entry holds no wire: a name there is a word, even one that holds a value
@@ -1092,22 +1098,22 @@ impl<'a> Parser<'a> {
     }
 
     fn look(&mut self) -> Result<Option<Look>, BnError> {
-        let at = match self.accept("@") {
+        let at = match self.accept(Punct::At) {
             Some(tok) => tok,
             None => return Ok(None),
         };
-        let label = if self.at("STRING") && self.tok().line == at.line {
+        let label = if self.at(TokenKind::String) && self.tok().line == at.line {
             Some(self.advance().text)
         } else {
             None
         };
-        let color = if self.at("COLOR") && self.tok().line == at.line {
+        let color = if self.at(TokenKind::Color) && self.tok().line == at.line {
             Some(self.advance().text)
         } else {
             None
         };
         let mut flags = Vec::new();
-        while self.at("IDENT")
+        while self.at(TokenKind::Ident)
             && (self.tok().text == "hide" || self.tok().text == "mute")
             && self.tok().line == at.line
         {
@@ -1134,26 +1140,26 @@ impl<'a> Parser<'a> {
 
     fn frame(&mut self) -> Result<Frame, BnError> {
         let t = self.tok().clone();
-        let label = if self.at("STRING") {
+        let label = if self.at(TokenKind::String) {
             Some(self.advance().text)
         } else {
             None
         };
-        let continued = self.accept("..").is_some();
+        let continued = self.accept(Punct::DotDot).is_some();
         let color = if continued {
             None
-        } else if self.at("COLOR") {
+        } else if self.at(TokenKind::Color) {
             Some(self.advance().text)
         } else {
             None
         };
-        if continued && self.at("COLOR") {
+        if continued && self.at(TokenKind::Color) {
             return Err(self.fail(
                 "continued frame retains its color: write only \"title\" .. {",
                 None,
             ));
         }
-        self.expect("{", None)?;
+        self.expect(Punct::LBrace, None)?;
         let (body, end) = self.block(None)?;
         let at = self.tok().clone();
         let (_look, frame, annotations) = self.annotations(Owner::Frame)?;
@@ -1184,26 +1190,26 @@ impl<'a> Parser<'a> {
     /// `name(…) -> {` or `name[…](…) -> {`, the name qualified or not: a call that takes a body.
     /// The arrow tells it from `x = f(a)` followed by a frame with no title.
     fn at_body_call(&self) -> bool {
-        if !self.at("IDENT") {
+        if !self.at(TokenKind::Ident) {
             return false;
         }
         let mut i = self.i + 1;
-        while self.token(i).is("::")
-            && (self.token(i + 1).is("IDENT") || self.token(i + 1).is("STRING"))
+        while self.token(i).is(Punct::DoubleColon)
+            && (self.token(i + 1).is(TokenKind::Ident) || self.token(i + 1).is(TokenKind::String))
         {
             i += 2;
         }
-        if self.token(i).is("[") {
-            match self.matching(i, "[", "]") {
+        if self.token(i).is(Punct::LBracket) {
+            match self.matching(i, Punct::LBracket, Punct::RBracket) {
                 Some(j) => i = j + 1,
                 None => return false,
             }
         }
-        if !self.token(i).is("(") {
+        if !self.token(i).is(Punct::LParen) {
             return false;
         }
-        match self.matching(i, "(", ")") {
-            Some(j) => self.token(j + 1).is("->") && self.token(j + 2).is("{"),
+        match self.matching(i, Punct::LParen, Punct::RParen) {
+            Some(j) => self.token(j + 1).is(Punct::Arrow) && self.token(j + 2).is(Punct::LBrace),
             None => false,
         }
     }
@@ -1211,10 +1217,10 @@ impl<'a> Parser<'a> {
     fn body_call(&mut self) -> Result<BodyCall, BnError> {
         let t = self.advance();
         let mut name = t.text.clone();
-        while self.accept("::").is_some() {
+        while self.accept(Punct::DoubleColon).is_some() {
             name = format!("{}::{}", name, self.advance().text);
         }
-        let settings = if self.at("[") {
+        let settings = if self.at(Punct::LBracket) {
             self.settings()?
         } else {
             Vec::new()
@@ -1257,8 +1263,8 @@ impl<'a> Parser<'a> {
             outer
         });
         let mut body = Vec::new();
-        while !self.at("}") {
-            if self.at("EOF") {
+        while !self.at(Punct::RBrace) {
+            if self.at(TokenKind::Eof) {
                 return Err(self.fail("expected '}' before end of file", None));
             }
             body.push(self.statement()?);
@@ -1272,7 +1278,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Index of the `close` closing the `open` at token i, or None.
-    fn matching(&self, i: usize, open: &str, close: &str) -> Option<usize> {
+    fn matching(&self, i: usize, open: Punct, close: Punct) -> Option<usize> {
         let mut depth = 0;
         for (j, token) in self.tokens.iter().enumerate().skip(i) {
             if token.is(open) {
@@ -1282,7 +1288,7 @@ impl<'a> Parser<'a> {
                 if depth == 0 {
                     return Some(j);
                 }
-            } else if token.is("EOF") {
+            } else if token.is(TokenKind::Eof) {
                 return None;
             }
         }
@@ -1293,13 +1299,13 @@ impl<'a> Parser<'a> {
     fn nameless(&mut self) -> Result<NamelessGraph, BnError> {
         let t = self.advance();
         self.expect(
-            "(",
+            Punct::LParen,
             Some("'(' after graph: a graph with no name is written graph(x: Float) -> Float { … }"),
         )?;
-        let params = flatten(&self.typed_list(")", false)?);
-        self.expect("->", None)?;
+        let params = flatten(&self.typed_list(Punct::RParen, false)?);
+        self.expect(Punct::Arrow, None)?;
         let (outputs, single) = self.outputs()?;
-        self.expect("{", Some("'{' after graph(…) -> …"))?;
+        self.expect(Punct::LBrace, Some("'{' after graph(…) -> …"))?;
         let items = params.iter().map(Param::key).collect();
         let (body, end) = self.block(Some(items))?;
         Ok(NamelessGraph {
@@ -1321,10 +1327,10 @@ impl<'a> Parser<'a> {
 
     /// The same, its panels kept (`header`: those of a graph's header); whether it is one Type.
     fn output_tree(&mut self, header: bool) -> Result<(Vec<ParamTreeItem>, bool), BnError> {
-        if self.accept("(").is_some() {
-            return Ok((self.typed_list(")", header)?, false));
+        if self.accept(Punct::LParen).is_some() {
+            return Ok((self.typed_list(Punct::RParen, header)?, false));
         }
-        let t = self.expect("IDENT", Some("return type"))?;
+        let t = self.expect(TokenKind::Ident, Some("return type"))?;
         let output = Param {
             name: t.text.clone(),
             type_name: t.text,
@@ -1349,7 +1355,7 @@ impl<'a> Parser<'a> {
         }
         let start = self.i;
         let cond = self.piped()?;
-        if !self.at("?") {
+        if !self.at(Punct::Question) {
             return Ok(cond);
         }
         let mut height = self.height;
@@ -1359,7 +1365,7 @@ impl<'a> Parser<'a> {
         let then = self.expr()?;
         height = height.max(self.height);
         self.expect(
-            ":",
+            Punct::Colon,
             Some("':' and the value when the condition is false, cond ? a : b"),
         )?;
         self.orelse(cond, then, (start, at), height)
@@ -1368,7 +1374,7 @@ impl<'a> Parser<'a> {
     fn python_ternary(&mut self) -> Result<Expr, BnError> {
         let start = self.i;
         let then = self.piped()?;
-        if !self.at_text("KEYWORD", "if") {
+        if !self.at_text(TokenKind::Keyword, "if") {
             return Ok(then);
         }
         let mut height = self.height;
@@ -1378,7 +1384,7 @@ impl<'a> Parser<'a> {
         let cond = self.piped()?;
         height = height.max(self.height);
         self.expect_text(
-            "KEYWORD",
+            TokenKind::Keyword,
             "else",
             Some("else and the value when the condition is false, a if c else b"),
         )?;
@@ -1414,9 +1420,9 @@ impl<'a> Parser<'a> {
     fn piped(&mut self) -> Result<Expr, BnError> {
         let mut left = self.disjunction()?;
         let mut height = self.height;
-        while self.at("|>") || self.at_with() {
+        while self.at(Punct::Pipe) || self.at_with() {
             let op = self.advance();
-            if op.is("IDENT") {
+            if op.is(TokenKind::Ident) {
                 left = self.with_fields(left, &op)?;
                 height = self.tall(height.max(self.height) + 1, &op)?;
                 continue;
@@ -1442,7 +1448,7 @@ impl<'a> Parser<'a> {
 
     /// `with (` after a value: nothing else may follow one, so `with` stays a name elsewhere.
     fn at_with(&self) -> bool {
-        self.at_text("IDENT", "with") && self.peek(1).is("(")
+        self.at_text(TokenKind::Ident, "with") && self.peek(1).is(Punct::LParen)
     }
 
     /// `(lives: 2, …)` after `with`: the fields changed, by name. Leaves their height.
@@ -1474,7 +1480,7 @@ impl<'a> Parser<'a> {
     fn disjunction(&mut self) -> Result<Expr, BnError> {
         let mut left = self.conjunction()?;
         let mut height = self.height;
-        while self.at_text("KEYWORD", "or") || self.at_text("KEYWORD", "xor") {
+        while self.at_text(TokenKind::Keyword, "or") || self.at_text(TokenKind::Keyword, "xor") {
             let op = self.advance();
             let right = self.conjunction()?;
             height = self.tall(height.max(self.height) + 1, &op)?;
@@ -1492,7 +1498,7 @@ impl<'a> Parser<'a> {
     fn conjunction(&mut self) -> Result<Expr, BnError> {
         let mut left = self.negation()?;
         let mut height = self.height;
-        while self.at_text("KEYWORD", "and") {
+        while self.at_text(TokenKind::Keyword, "and") {
             let op = self.advance();
             let right = self.negation()?;
             height = self.tall(height.max(self.height) + 1, &op)?;
@@ -1508,7 +1514,7 @@ impl<'a> Parser<'a> {
     }
 
     fn negation(&mut self) -> Result<Expr, BnError> {
-        if self.at_text("KEYWORD", "not") {
+        if self.at_text(TokenKind::Keyword, "not") {
             let op = self.advance();
             self.enter()?;
             let val = self.negation()?;
@@ -1525,9 +1531,11 @@ impl<'a> Parser<'a> {
 
     fn comparison(&mut self) -> Result<Expr, BnError> {
         let mut left = self.additive()?;
-        let is_cmp = |s: &str| ["<", "<=", ">", ">=", "==", "!="].contains(&s);
-        let cur_kind = self.tok().kind_str();
-        if is_cmp(cur_kind) {
+        let is_cmp = |kind: TokenKind| {
+            use Punct::{EqEq, Ge, Gt, Le, Lt, Ne};
+            matches!(kind, TokenKind::Punct(Lt | Le | Gt | Ge | EqEq | Ne))
+        };
+        if is_cmp(self.tok().kind) {
             let height = self.height;
             let op = self.advance();
             let right = self.additive()?;
@@ -1539,7 +1547,7 @@ impl<'a> Parser<'a> {
                 line: op.line,
                 col: op.col,
             });
-            if is_cmp(self.tok().kind_str()) {
+            if is_cmp(self.tok().kind) {
                 return Err(self.fail(
                     "chained comparisons not allowed; assign intermediate result to a variable",
                     None,
@@ -1552,7 +1560,7 @@ impl<'a> Parser<'a> {
     fn additive(&mut self) -> Result<Expr, BnError> {
         let mut left = self.multiplicative()?;
         let mut height = self.height;
-        while self.at("+") || self.at("-") {
+        while self.at(Punct::Plus) || self.at(Punct::Minus) {
             let op = self.advance();
             let right = self.multiplicative()?;
             height = self.tall(height.max(self.height) + 1, &op)?;
@@ -1570,15 +1578,20 @@ impl<'a> Parser<'a> {
     fn multiplicative(&mut self) -> Result<Expr, BnError> {
         let mut left = self.unary()?;
         let mut height = self.height;
-        let punct_ops = ["*", "/", "⋅", "·", "×"];
-        let is_punct = |s: &str| punct_ops.contains(&s);
+        let is_punct = |kind: TokenKind| {
+            use Punct::{DotOp, MiddleDot, Slash, Star, Times};
+            matches!(
+                kind,
+                TokenKind::Punct(Star | Slash | DotOp | MiddleDot | Times)
+            )
+        };
         let is_word_product = |t: &Token, peek: &Token| {
-            t.is("IDENT")
+            t.is(TokenKind::Ident)
                 && (t.text == "dot" || t.text == "cross" || t.text == "·")
-                && !peek.is("=")
+                && !peek.is(Punct::Assign)
         };
 
-        while is_punct(self.tok().kind_str()) || is_word_product(self.tok(), self.peek(1)) {
+        while is_punct(self.tok().kind) || is_word_product(self.tok(), self.peek(1)) {
             let op = self.advance();
             let canonical_op = match op.text.as_str() {
                 "dot" | "·" => "⋅",
@@ -1599,7 +1612,7 @@ impl<'a> Parser<'a> {
     }
 
     fn unary(&mut self) -> Result<Expr, BnError> {
-        if self.at("-") {
+        if self.at(Punct::Minus) {
             let op = self.advance();
             self.enter()?;
             let val = self.unary()?;
@@ -1625,8 +1638,8 @@ impl<'a> Parser<'a> {
     fn postfix(&mut self) -> Result<Expr, BnError> {
         let mut node = self.primary()?;
         if let Expr::Call(ref mut c) = node {
-            if self.at("->") {
-                if self.peek(1).is("{") {
+            if self.at(Punct::Arrow) {
+                if self.peek(1).is(Punct::LBrace) {
                     let at = Token {
                         line: c.line,
                         col: c.col,
@@ -1647,9 +1660,9 @@ impl<'a> Parser<'a> {
                 return Ok(node);
             }
         }
-        while self.at(".") {
+        while self.at(Punct::Dot) {
             let dot = self.advance();
-            if self.at("IDENT") || self.at("STRING") {
+            if self.at(TokenKind::Ident) || self.at(TokenKind::String) {
                 let member_tok = self.advance();
                 self.tall(self.height + 1, &dot)?;
                 node = Expr::Member(Member {
@@ -1671,18 +1684,18 @@ impl<'a> Parser<'a> {
         if self.at_match() {
             return self.parse_match();
         }
-        if self.accept("NUMBER").is_some() {
+        if self.accept(TokenKind::Number).is_some() {
             return self.number(&t);
         }
-        if self.accept("STRING").is_some() {
+        if self.accept(TokenKind::String).is_some() {
             return Ok(Expr::String(StringLit {
                 value: t.text,
                 line: t.line,
                 col: t.col,
             }));
         }
-        if self.accept_text("KEYWORD", "true").is_some()
-            || self.accept_text("KEYWORD", "false").is_some()
+        if self.accept_text(TokenKind::Keyword, "true").is_some()
+            || self.accept_text(TokenKind::Keyword, "false").is_some()
         {
             return Ok(Expr::Bool(BoolLit {
                 value: t.text == "true",
@@ -1690,13 +1703,13 @@ impl<'a> Parser<'a> {
                 col: t.col,
             }));
         }
-        if self.at_text("KEYWORD", "graph") {
+        if self.at_text(TokenKind::Keyword, "graph") {
             return Err(self.fail(
                 "a graph with no name is the value of an assignment: f = graph(x: Float) -> Float { … }",
                 Some(&t),
             ));
         }
-        if self.at_text("KEYWORD", "xor") && self.peek(1).is("(") {
+        if self.at_text(TokenKind::Keyword, "xor") && self.peek(1).is(Punct::LParen) {
             // `xor(a, b)`: the function form of the operator
             self.advance();
             self.advance();
@@ -1713,10 +1726,10 @@ impl<'a> Parser<'a> {
                 settings: Vec::new(),
             }));
         }
-        if self.accept("IDENT").is_some() {
+        if self.accept(TokenKind::Ident).is_some() {
             return self.name_or_call(&t);
         }
-        if self.accept("(").is_some() {
+        if self.accept(Punct::LParen).is_some() {
             return self.group(&t);
         }
         Err(self.fail(
@@ -1764,10 +1777,10 @@ impl<'a> Parser<'a> {
     /// inputs, or nothing for a reference to a value.
     fn name_or_call(&mut self, t: &Token) -> Result<Expr, BnError> {
         let mut name = t.text.clone();
-        while self.accept("::").is_some() {
-            let part = match self.accept("STRING") {
+        while self.accept(Punct::DoubleColon).is_some() {
+            let part = match self.accept(TokenKind::String) {
                 Some(s) => s,
-                None => self.expect("IDENT", Some("identifier or name after '::'"))?,
+                None => self.expect(TokenKind::Ident, Some("identifier or name after '::'"))?,
             };
             name = format!("{}::{}", name, part.text);
         }
@@ -1778,15 +1791,15 @@ impl<'a> Parser<'a> {
         };
         let mut settings = Vec::new();
         let mut height = 0;
-        if self.at("[") {
+        if self.at(Punct::LBracket) {
             // Right after a call's name, brackets are its settings: its inputs follow
             settings = self.settings()?;
             height = self.height;
             self.expect(
-                "(",
+                Punct::LParen,
                 Some("'(' and the inputs after the settings: Name[SETTING](…)"),
             )?;
-        } else if self.accept("(").is_none() {
+        } else if self.accept(Punct::LParen).is_none() {
             return Ok(Expr::Ref(Ref {
                 name,
                 line: t.line,
@@ -1811,10 +1824,10 @@ impl<'a> Parser<'a> {
     fn type_args(&mut self) -> Result<Vec<String>, BnError> {
         self.advance();
         let mut types = vec![self.advance().text];
-        while self.accept(",").is_some() {
+        while self.accept(Punct::Comma).is_some() {
             types.push(self.advance().text);
         }
-        self.expect(">", None)?;
+        self.expect(Punct::Gt, None)?;
         Ok(types)
     }
 
@@ -1823,14 +1836,14 @@ impl<'a> Parser<'a> {
         self.enter()?;
         let mut items = vec![self.expr()?];
         let mut height = self.height;
-        while self.accept(",").is_some() {
-            if self.at(")") {
+        while self.accept(Punct::Comma).is_some() {
+            if self.at(Punct::RParen) {
                 break;
             }
             items.push(self.expr()?);
             height = height.max(self.height);
         }
-        self.expect(")", None)?;
+        self.expect(Punct::RParen, None)?;
         self.leave();
         if items.len() == 1 {
             return Ok(items.remove(0));
@@ -1846,19 +1859,19 @@ impl<'a> Parser<'a> {
     /// `match subject {`, the subject a name and its outputs: `match(m) {}` stays a call and a
     /// frame, `match dot n` a product, `x = match` before `y = …` a name.
     fn at_match(&self) -> bool {
-        if !(self.at_text("IDENT", "match")
-            && self.peek(1).is("IDENT")
+        if !(self.at_text(TokenKind::Ident, "match")
+            && self.peek(1).is(TokenKind::Ident)
             && !NOT_A_SUBJECT.contains(&self.peek(1).text.as_str()))
         {
             return false;
         }
         let mut i = 2;
-        while (self.peek(i).is(".") || self.peek(i).is("::"))
-            && (self.peek(i + 1).is("IDENT") || self.peek(i + 1).is("STRING"))
+        while (self.peek(i).is(Punct::Dot) || self.peek(i).is(Punct::DoubleColon))
+            && (self.peek(i + 1).is(TokenKind::Ident) || self.peek(i + 1).is(TokenKind::String))
         {
             i += 2;
         }
-        self.peek(i).is("{")
+        self.peek(i).is(Punct::LBrace)
     }
 
     /// `match mode { Walk: 4.0, Spawn(object, at): at.x, _: 0.0 }`: a value chosen by case. The
@@ -1867,18 +1880,18 @@ impl<'a> Parser<'a> {
         let t = self.advance();
         let subject = self.postfix()?;
         let mut height = self.height;
-        self.expect("{", None)?;
+        self.expect(Punct::LBrace, None)?;
         self.enter()?;
         let mut cases = Vec::new();
-        while self.accept("}").is_none() {
-            let c = self.expect("IDENT", Some("case name, or _ for the others"))?;
-            let bindings = if self.accept("(").is_some() {
+        while self.accept(Punct::RBrace).is_none() {
+            let c = self.expect(TokenKind::Ident, Some("case name, or _ for the others"))?;
+            let bindings = if self.accept(Punct::LParen).is_some() {
                 Some(self.case_bindings(&c)?)
             } else {
                 None
             };
             self.expect(
-                ":",
+                Punct::Colon,
                 Some(&format!("':' and the value of the case, {}: value", c.text)),
             )?;
             let outer = self.values.clone();
@@ -1893,7 +1906,7 @@ impl<'a> Parser<'a> {
                 line: c.line,
                 col: c.col,
             });
-            if self.ends_list("}", Some("',' or '}' after a case"))? {
+            if self.ends_list(Punct::RBrace, Some("',' or '}' after a case"))? {
                 break;
             }
         }
@@ -1918,12 +1931,12 @@ impl<'a> Parser<'a> {
     /// After `(` of the case `c`: the names of the fields it binds, up to `)`, which is consumed.
     fn case_bindings(&mut self, c: &Token) -> Result<Vec<String>, BnError> {
         let mut names = Vec::new();
-        while self.accept(")").is_none() {
+        while self.accept(Punct::RParen).is_none() {
             names.push(
-                self.expect("IDENT", Some("name of a field the case binds"))?
+                self.expect(TokenKind::Ident, Some("name of a field the case binds"))?
                     .text,
             );
-            if self.ends_list(")", None)? {
+            if self.ends_list(Punct::RParen, None)? {
                 break;
             }
         }
@@ -1944,12 +1957,12 @@ impl<'a> Parser<'a> {
         self.enter()?;
         let mut args: Vec<Arg> = Vec::new();
         let mut height = 0;
-        while self.accept(")").is_none() {
+        while self.accept(Punct::RParen).is_none() {
             self.height = 0;
             let positional = !args.iter().any(|a| a.name.is_some());
             args.push(self.arg(named_only, positional)?);
             height = height.max(self.height);
-            if self.ends_list(")", None)? {
+            if self.ends_list(Punct::RParen, None)? {
                 break;
             }
         }
@@ -1962,14 +1975,17 @@ impl<'a> Parser<'a> {
     /// value alone where `positional`. Leaves its height, its options' included.
     fn arg(&mut self, named_only: bool, positional: bool) -> Result<Arg, BnError> {
         let t = self.tok().clone();
-        let named = t.is("IDENT") || t.is("STRING");
-        let as_key = named && self.peek(1).is_with_text("IDENT", "as");
+        let named = t.is(TokenKind::Ident) || t.is(TokenKind::String);
+        let as_key = named && self.peek(1).is_with_text(TokenKind::Ident, "as");
         if as_key {
             self.not_reserved(2)?;
-        } else if self.peek(1).is(":") {
+        } else if self.peek(1).is(Punct::Colon) {
             self.not_reserved(0)?;
         }
-        if as_key && self.peek(2).is("IDENT") && (self.peek(3).is(":") || self.peek(3).is("(")) {
+        if as_key
+            && self.peek(2).is(TokenKind::Ident)
+            && (self.peek(3).is(Punct::Colon) || self.peek(3).is(Punct::LParen))
+        {
             self.advance(); // name
             self.advance(); // as
             let alias = self.advance();
@@ -1979,7 +1995,7 @@ impl<'a> Parser<'a> {
                     Some(&alias),
                 ));
             }
-            let options = if self.accept("(").is_some() {
+            let options = if self.accept(Punct::LParen).is_some() {
                 self.args(true)?
             } else {
                 Vec::new()
@@ -1988,7 +2004,7 @@ impl<'a> Parser<'a> {
             item.alias = Some(alias.text);
             return Ok(item);
         }
-        if named && self.peek(1).is(":") {
+        if named && self.peek(1).is(Punct::Colon) {
             self.advance();
             self.advance();
             return self.item(&t, Vec::new());
@@ -2020,7 +2036,7 @@ impl<'a> Parser<'a> {
     /// After an item's options: `:` and its value. Leaves the taller of the two.
     fn item_after_options(&mut self, t: &Token, options: Vec<Arg>) -> Result<Arg, BnError> {
         let height = self.height;
-        self.expect(":", None)?;
+        self.expect(Punct::Colon, None)?;
         let item = self.item(t, options)?;
         self.height = self.height.max(height);
         Ok(item)
@@ -2032,16 +2048,16 @@ impl<'a> Parser<'a> {
     fn settings(&mut self) -> Result<Vec<Setting>, BnError> {
         let start = self.advance();
         self.enter()?;
-        if self.at("]") {
+        if self.at(Punct::RBracket) {
             return Err(self.fail(
                 "empty settings: a call with none writes no brackets, Name(…)",
                 Some(&start),
             ));
         }
         let items = self.named_values(
-            "]",
+            Punct::RBracket,
             Some("',' or ']' after a setting"),
-            &["IDENT"],
+            &[TokenKind::Ident],
             "setting",
         )?;
         self.leave();
@@ -2062,14 +2078,14 @@ impl<'a> Parser<'a> {
     fn setting_value(&mut self) -> Result<Expr, BnError> {
         let t = self.tok().clone();
         self.height = 1;
-        if t.is("NUMBER")
-            || t.is("STRING")
-            || t.is_with_text("KEYWORD", "true")
-            || t.is_with_text("KEYWORD", "false")
+        if t.is(TokenKind::Number)
+            || t.is(TokenKind::String)
+            || t.is_with_text(TokenKind::Keyword, "true")
+            || t.is_with_text(TokenKind::Keyword, "false")
         {
             return self.primary();
         }
-        if t.is("-") && self.peek(1).is("NUMBER") {
+        if t.is(Punct::Minus) && self.peek(1).is(TokenKind::Number) {
             self.advance();
             if let Expr::Number(n) = self.primary()? {
                 return Ok(Expr::Number(Number {
@@ -2080,11 +2096,11 @@ impl<'a> Parser<'a> {
                 }));
             }
         }
-        if t.is("IDENT") {
+        if t.is(TokenKind::Ident) {
             self.advance();
             return self.setting_name(t);
         }
-        if self.accept("(").is_some() {
+        if self.accept(Punct::LParen).is_some() {
             return self.setting_tuple(&t);
         }
         Err(self.fail(
@@ -2098,7 +2114,7 @@ impl<'a> Parser<'a> {
 
     /// After the name `t` in a setting: a call of setting values, or a name that holds no value.
     fn setting_name(&mut self, t: Token) -> Result<Expr, BnError> {
-        if self.accept("(").is_some() {
+        if self.accept(Punct::LParen).is_some() {
             let args = self.setting_args()?;
             self.tall(self.height + 1, &t)?;
             return Ok(Expr::Call(Call {
@@ -2135,15 +2151,15 @@ impl<'a> Parser<'a> {
         self.enter()?;
         let mut items = Vec::new();
         let (mut height, mut comma) = (0, false);
-        while !self.at(")") {
+        while !self.at(Punct::RParen) {
             items.push(self.setting_value()?);
             height = height.max(self.height);
-            if self.accept(",").is_none() {
+            if self.accept(Punct::Comma).is_none() {
                 break;
             }
             comma = true;
         }
-        self.expect(")", None)?;
+        self.expect(Punct::RParen, None)?;
         self.leave();
         if items.len() == 1 && !comma {
             return Ok(items.remove(0));
@@ -2160,7 +2176,12 @@ impl<'a> Parser<'a> {
     /// up to `)`, which is consumed: values as a setting holds. Leaves the height of the tallest.
     fn setting_args(&mut self) -> Result<Vec<Arg>, BnError> {
         self.enter()?;
-        let items = self.named_values(")", None, &["IDENT", "STRING"], "argument")?;
+        let items = self.named_values(
+            Punct::RParen,
+            None,
+            &[TokenKind::Ident, TokenKind::String],
+            "argument",
+        )?;
         self.leave();
         Ok(items
             .into_iter()
@@ -2181,19 +2202,19 @@ impl<'a> Parser<'a> {
     /// `names`. Leaves the height of the tallest.
     fn named_values(
         &mut self,
-        close: &str,
+        close: Punct,
         what: Option<&str>,
-        names: &[&str],
+        names: &[TokenKind],
         item: &str,
     ) -> Result<Vec<NamedValue>, BnError> {
         let mut items: Vec<NamedValue> = Vec::new();
         let mut height = 0;
         while self.accept(close).is_none() {
             let t = self.tok().clone();
-            if self.peek(1).is(":") {
+            if self.peek(1).is(Punct::Colon) {
                 self.not_reserved(0)?;
             }
-            let name = if names.iter().any(|&k| t.is(k)) && self.peek(1).is(":") {
+            let name = if names.iter().any(|&k| t.is(k)) && self.peek(1).is(Punct::Colon) {
                 self.advance();
                 self.advance();
                 Some(t.text.clone())
@@ -2215,25 +2236,25 @@ impl<'a> Parser<'a> {
     }
 
     fn at_item_options(&self) -> bool {
-        if !self.tok().is("IDENT") && !self.tok().is("STRING") {
+        if !self.tok().is(TokenKind::Ident) && !self.tok().is(TokenKind::String) {
             return false;
         }
-        if !self.peek(1).is("(") {
+        if !self.peek(1).is(Punct::LParen) {
             return false;
         }
         let mut depth = 0;
         let mut k = 1;
         loop {
             let peeked = self.peek(k);
-            if peeked.is("EOF") {
+            if peeked.is(TokenKind::Eof) {
                 return false;
             }
-            if peeked.is("(") {
+            if peeked.is(Punct::LParen) {
                 depth += 1;
-            } else if peeked.is(")") {
+            } else if peeked.is(Punct::RParen) {
                 depth -= 1;
                 if depth == 0 {
-                    return self.peek(k + 1).is(":");
+                    return self.peek(k + 1).is(Punct::Colon);
                 }
             }
             k += 1;
@@ -2243,7 +2264,7 @@ impl<'a> Parser<'a> {
     fn item(&mut self, t: &Token, mut options: Vec<Arg>) -> Result<Arg, BnError> {
         let mut value = self.expr()?;
         let mut type_decl = None;
-        if self.at("=") {
+        if self.at(Punct::Assign) {
             let eq = self.advance();
             let mut p = self.item_type(&t.text, &value, &eq)?;
             options.extend(p.options);
