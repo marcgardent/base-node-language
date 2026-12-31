@@ -19,6 +19,10 @@ Versions below 1.0.0 are pre-releases: the text format can change between them.
 
 ### Fixed
 
+- A comment after a `}` is written in `.bny` on a line of its own under the block, which has no `}`
+  there ([reference, 8](spec/reference.md#8-the-bny-spelling)). It went to the end of the last line
+  of the block, after that line's comment, and came back as part of it. Back in `.bn` it stays on
+  its own line under the `}`.
 - A comment in a conditional keeps its place when a `.bn` is written as `.bny`, or back
   ([reference, 8](spec/reference.md#8-the-bny-spelling)): each part of `c ? a : b` takes its comments
   with it into `a if c else b`. The two syntaxes write the first two parts in another order, and the

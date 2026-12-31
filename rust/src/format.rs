@@ -151,6 +151,8 @@ struct Layout<'a> {
     /// indent of what they close.
     printed: Printed,
     ends: HashMap<usize, String>,
+    /// .bny only: the lines of the `}` of the source it writes no line for.
+    closed: HashSet<usize>,
     /// Index into `printed` -> a blank line before it, in place of the source's.
     gap: HashMap<usize, bool>,
     /// The lines of the comments printed with their use.
@@ -159,9 +161,13 @@ struct Layout<'a> {
     last_printed: HashMap<usize, usize>,
 }
 
-/// The comments on lines of their own, (line, text), and those after code, by the index of the
-/// printed line they end.
-type Placed = (Vec<(usize, String)>, HashMap<usize, Vec<String>>);
+/// A comment on a line of its own: its line, whether it stands for the comment of the `}` on that
+/// line, which goes right under it, and its text.
+type Own = (usize, bool, String);
+
+/// The comments on lines of their own, and those after code, by the index of the printed line they
+/// end.
+type Placed = (Vec<Own>, HashMap<usize, Vec<String>>);
 
 impl<'a> Layout<'a> {
     fn new(source: Source<'a>, to: Syntax) -> Self {
@@ -180,6 +186,7 @@ impl<'a> Layout<'a> {
             alone,
             printed: Vec::new(),
             ends: HashMap::new(),
+            closed: HashSet::new(),
             gap: HashMap::new(),
             moved: HashSet::new(),
             last_printed: HashMap::new(),
@@ -218,6 +225,7 @@ impl<'a> Layout<'a> {
             self.printed
                 .push((origin, Some(format!("{pad}{step}pass")), false));
         } else {
+            self.closed.insert(origin);
             self.ends.insert(self.printed.len(), format!("{pad}{step}"));
             self.printed.push((origin, None, false));
         }
@@ -232,6 +240,14 @@ impl<'a> Layout<'a> {
             match s {
                 Stmt::Frame(f) if self.printer.braceless(f) && !self.commented(f) => {
                     self.statement(&f.body[0], pad, Some(f));
+                    let first = match &f.body[0] {
+                        Stmt::Assign(a) => a.line,
+                        Stmt::Return(r) => r.line,
+                        Stmt::Frame(g) => g.line,
+                    };
+                    if self.printer.bny && f.line != first {
+                        self.closed.insert(f.end); // written as a block in the source
+                    }
                 }
                 Stmt::Frame(f)
                     if !f.body.is_empty()
@@ -286,8 +302,12 @@ impl<'a> Layout<'a> {
         }
         let places = &self.printer.places;
         let after = places.inside(places.frame_list(f));
+        // The line of the `}`: its comment, which a .bny writes under the block. One with a line of
+        // its own there is under a block of a .bny, not in it
         self.comments.iter().any(|c| {
-            f.line <= c.line && c.line <= f.end && !after.iter().any(|(line, _)| *line == c.line)
+            (f.line <= c.line && c.line < f.end
+                || c.line == f.end && !self.alone.contains(&c.line) && !self.printer.bny)
+                && !after.iter().any(|(line, _)| *line == c.line)
         })
     }
 
@@ -411,13 +431,23 @@ impl<'a> Layout<'a> {
             .declarations()
             .first()
             .map_or(self.rows.len() + 1, |d| d.line());
+        // The lines of the `}` a .bny writes no line for
+        let closed: HashSet<usize> = self
+            .closed
+            .iter()
+            .copied()
+            .filter(|&n| self.last_code(|o| o == n).is_none())
+            .collect();
         for c in &self.comments {
             if self.moved.contains(&c.line) {
                 continue;
             }
             let text = c.text.trim_end().to_string();
             if self.alone.contains(&c.line) {
-                own.push((c.line, text));
+                own.push((c.line, false, text));
+            } else if closed.contains(&c.line) {
+                // After such a `}`: a line of its own under the block, at the level that opened it
+                own.push((c.line, true, text));
             } else {
                 let at = self.trailing_at(file, c.line, uses_end);
                 trailing.entry(at).or_default().push(text);
@@ -466,7 +496,7 @@ impl<'a> Layout<'a> {
     }
 
     /// The text: each comment on its own line before the first line whose code came after it.
-    fn emit(self, own: &[(usize, String)], trailing: &HashMap<usize, Vec<String>>) -> String {
+    fn emit(self, own: &[Own], trailing: &HashMap<usize, Vec<String>>) -> String {
         let Layout {
             rows,
             printer,
@@ -489,13 +519,14 @@ impl<'a> Layout<'a> {
 
         let mut own = own.iter().peekable();
         for (k, (origin, text, starts)) in printed.into_iter().enumerate() {
-            while let Some((at, comment)) = own.next_if(|(at, _)| *at < origin) {
+            while let Some((at, under, comment)) = own.next_if(|(at, _, _)| *at < origin) {
                 let pad = match (ends.get(&k), &text) {
                     (Some(pad), _) => pad.clone(),
                     (None, Some(t)) => indent(t, printer.indent),
                     (None, None) => unreachable!("the end of a .bny block has its indent"),
                 };
-                line(*at, format!("{pad}{comment}"), true, None);
+                // Under the `}` of its line, with no line between
+                line(*at, format!("{pad}{comment}"), true, under.then_some(false));
             }
             let Some(text) = text else { continue };
             let text = match trailing.get(&k) {
@@ -507,8 +538,8 @@ impl<'a> Layout<'a> {
             };
             line(origin, text, starts, gap.get(&k).copied());
         }
-        for (at, comment) in own {
-            line(*at, comment.clone(), true, None);
+        for (at, under, comment) in own {
+            line(*at, comment.clone(), true, under.then_some(false));
         }
 
         let mut result = out.join("\n");

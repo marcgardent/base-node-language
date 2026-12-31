@@ -628,6 +628,48 @@
       "syntax": "bn",
       "text": "geometry graph g(a: Float, b: Float, c: Bool) -> Float {\n  x = c ? c ? F(\n    // in F\n    a) // the value of the second\n    : b // the other\n    : a\n  return x\n}\n",
       "written": "geometry graph g(a: Float, b: Float, c: Bool) -> Float:\n    x = (F(\n                # in F\n                a)  # the value of the second\n            if c\n            else b)  # the other\n        if c\n        else a\n    return x\n"
+    },
+    {
+      "name": "comment_after_the_brace_of_a_block",
+      "about": "A .bny writes no line for a `}`: its comment goes under the block, at the level that opened it, apart from the comment of the line before",
+      "syntax": "bn",
+      "text": "geometry graph g(a: Float) -> Float {\n  {\n    r = repeat(a) -> {\n      x = F()  // the last of the body\n    }  // of the body\n  } @frame title: \"Loop\"  // of the frame\n\n  b = F()\n}  // of the graph\n\ngeometry graph h() -> Float {\n  return 1.0  // the value\n}  // of the other graph\n",
+      "written": "geometry graph g(a: Float) -> Float:\n    \"Loop\":\n        r = repeat(a):\n            x = F()  # the last of the body\n        # of the body\n    # of the frame\n\n    b = F()\n\n# of the graph\n\ngeometry graph h() -> Float:\n    return 1.0  # the value\n# of the other graph\n"
+    },
+    {
+      "name": "comment_after_the_brace_of_a_block_back",
+      "about": "Back from there, it stays under the `}`",
+      "syntax": "bny",
+      "text": "geometry graph g(a: Float) -> Float:\n    \"Loop\":\n        r = repeat(a):\n            x = F()  # the last of the body\n        # of the body\n    # of the frame\n\n    b = F()\n\n# of the graph\n\ngeometry graph h() -> Float:\n    return 1.0  # the value\n# of the other graph\n",
+      "written": "geometry graph g(a: Float) -> Float {\n  {\n    r = repeat(a) -> {\n      x = F()  // the last of the body\n    }\n    // of the body\n  } @frame title: \"Loop\"\n  // of the frame\n\n  b = F()\n}\n\n// of the graph\n\ngeometry graph h() -> Float {\n  return 1.0  // the value\n}\n// of the other graph\n"
+    },
+    {
+      "name": "comment_after_the_brace_of_a_frame_of_one_statement",
+      "about": "Under it too, and the frame needs its block no more",
+      "syntax": "bn",
+      "text": "geometry graph g() -> Float {\n  {\n    x = F()\n  } @frame title: \"Alone\"  // of the frame\n  return x\n}\n",
+      "written": "geometry graph g() -> Float:\n    x = F() @frame title: \"Alone\"\n    # of the frame\n    return x\n"
+    },
+    {
+      "name": "comment_after_the_brace_of_a_frame_of_one_statement_back",
+      "about": "Back from there, it stays under the `}`",
+      "syntax": "bny",
+      "text": "geometry graph g() -> Float:\n    x = F() @frame title: \"Alone\"\n    # of the frame\n    return x\n",
+      "written": "geometry graph g() -> Float {\n  x = F() @frame title: \"Alone\"\n  // of the frame\n  return x\n}\n"
+    },
+    {
+      "name": "comment_after_the_brace_of_a_frame_holding_one",
+      "about": "With a comment of its own inside, the frame keeps its block",
+      "syntax": "bn",
+      "text": "geometry graph g() -> Float {\n  {\n    x = F()  // the value\n  } @frame title: \"Alone\"  // of the frame\n  return x\n}\n",
+      "written": "geometry graph g() -> Float:\n    \"Alone\":\n        x = F()  # the value\n    # of the frame\n    return x\n"
+    },
+    {
+      "name": "comment_after_the_brace_of_a_frame_holding_one_back",
+      "about": "Back from there, it stays under the `}`",
+      "syntax": "bny",
+      "text": "geometry graph g() -> Float:\n    \"Alone\":\n        x = F()  # the value\n    # of the frame\n    return x\n",
+      "written": "geometry graph g() -> Float {\n  {\n    x = F()  // the value\n  } @frame title: \"Alone\"\n  // of the frame\n  return x\n}\n"
     }
   ]
 }
