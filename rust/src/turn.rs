@@ -12,7 +12,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::tokens::{Token, TokenKind};
+use crate::tokens::{Punct, Token, TokenKind};
 
 /// The ternaries of a source: the index of the first token of each -> those of its two operators and
 /// of the token after it.
@@ -112,26 +112,36 @@ impl Turner<'_, '_> {
         // The second part of a .bn is a whole expression, that of a .bny a pipe
         let nested = self.ternaries.contains_key(&(op + 1));
         if nested {
-            self.put(&word("(", second));
+            self.put(&Token::punct(Punct::LParen, second, 0, 1));
         }
         self.write(op + 1, other);
         if nested {
-            self.put(&word(")", self.at));
+            self.put(&Token::punct(Punct::RParen, self.at, 0, 1));
         }
         self.lay(other, false);
         self.lay(other + 1, false);
-        self.operator(op, if self.bny { "?" } else { "if" }, first);
+        let turned = if self.bny {
+            (Punct::Question.into(), "?")
+        } else {
+            (TokenKind::Keyword, "if")
+        };
+        self.operator(op, turned, first);
         self.write(start, op);
         self.lay(op, false);
         self.lay(op + 1, false);
-        self.operator(other, if self.bny { ":" } else { "else" }, third);
+        let turned = if self.bny {
+            (Punct::Colon.into(), ":")
+        } else {
+            (TokenKind::Keyword, "else")
+        };
+        self.operator(other, turned, third);
         self.write(other + 1, end);
     }
 
-    /// The comments on lines of their own around the operator `i` of a ternary, then `text` in its
+    /// The comments on lines of their own around the operator `i` of a ternary, then the token `kind`, `text` in its
     /// place, on a line of its own where the source has a line break there, the part of the line
     /// `part` after it.
-    fn operator(&mut self, i: usize, text: &str, part: usize) {
+    fn operator(&mut self, i: usize, (kind, text): (TokenKind, &str), part: usize) {
         let (before, op, after) = (
             self.tokens[i - 1].line,
             self.tokens[i].line,
@@ -148,7 +158,7 @@ impl Turner<'_, '_> {
             }
         }
         self.at = part - usize::from(self.commented || after > before);
-        self.put(&word(text, part));
+        self.put(&Token::new(kind, text, part, 0, text.len()));
     }
 
     /// Writes the comments between the token `i` and the one before; those after code only, unless
@@ -176,7 +186,7 @@ impl Turner<'_, '_> {
             self.out.rows.len(),
             self.out.tokens.len() + self.out.comments.len() + 1,
         );
-        let written = Token::new(t.kind.clone(), t.text.as_str(), line, col, t.width);
+        let written = Token::new(t.kind, t.text.as_str(), line, col, t.width);
         if self.commented {
             if self.alone.contains(&t.line) {
                 self.out.alone.insert(line);
@@ -186,13 +196,4 @@ impl Turner<'_, '_> {
             self.out.tokens.push(written);
         }
     }
-}
-
-/// A bracket or an operator of a ternary, on the line `line` of the source.
-fn word(text: &str, line: usize) -> Token {
-    let kind = match text {
-        "if" | "else" => TokenKind::Keyword,
-        _ => TokenKind::Punct(text.into()),
-    };
-    Token::new(kind, text, line, 0, text.len())
 }

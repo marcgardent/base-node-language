@@ -1,7 +1,7 @@
 use crate::ast::{goes_on_name, starts_name};
 use crate::errors::BnError;
 use crate::syntax::Syntax;
-use crate::tokens::{Token, TokenKind, KEYWORDS, PUNCT, WORD_NUMBERS};
+use crate::tokens::{Punct, Token, TokenKind, KEYWORDS, WORD_NUMBERS};
 
 /// The keywords of a .bny text: Python's booleans, its conditional, its empty block.
 pub const BNY_KEYWORDS: &[&str] = &[
@@ -20,11 +20,8 @@ fn bny_refused(word: &str) -> Option<&'static str> {
     }
 }
 
-/// The end of a line of a .bny text, a token [`lex`] gives and [`crate::bny::blocks`] reads.
-pub(crate) const NEWLINE: &str = "\n";
-/// A .bny docstring as [`lex`] gives it, its text its value: a string where it is no longer told
-/// apart from one.
-pub(crate) const DOCSTRING: &str = "\"\"\"";
+/// What opens and closes a .bny docstring.
+const DOCSTRING_QUOTES: &str = "\"\"\"";
 
 /// What the error of an unknown escape lists.
 const ESCAPES_TOLD: &str = r#"a string's escapes are \", \\, \n, \t, \r and \u{…}, a character's code in 1 to 6 hex digits"#;
@@ -43,9 +40,9 @@ pub fn tokenize_with(
 ) -> Result<Vec<Token>, BnError> {
     Ok(lex(source, filename, strict, syntax)?
         .into_iter()
-        .filter(|t| !t.is(NEWLINE) && !(strict && t.is("COMMENT")))
+        .filter(|t| !t.is(TokenKind::Newline) && !(strict && t.is(TokenKind::Comment)))
         .map(|t| {
-            if t.is(DOCSTRING) {
+            if t.is(TokenKind::Docstring) {
                 Token::new(TokenKind::String, t.text, t.line, t.col, t.width)
             } else {
                 t
@@ -54,8 +51,9 @@ pub fn tokenize_with(
         .collect())
 }
 
-/// [`tokenize_with`]'s tokens; a .bny text's also hold a [`NEWLINE`] at the end of each line, its
-/// comments even when strict, and its docstrings as [`DOCSTRING`]: what its blocks are read from.
+/// [`tokenize_with`]'s tokens; a .bny text's also hold a [`TokenKind::Newline`] at the end of each
+/// line, its comments even when strict, and its docstrings as [`TokenKind::Docstring`]: what its
+/// blocks are read from.
 pub(crate) fn lex(
     source: &str,
     filename: &str,
@@ -153,20 +151,15 @@ impl<'a> Lexer<'a> {
                 return Err(self.fail(format!("'{word}' is not .bny: {hint}")));
             }
         }
-        if self.bny && self.at(DOCSTRING) {
+        if self.bny && self.at(DOCSTRING_QUOTES) {
             return self.docstring();
         }
         if self.bny && (self.at("0x") || self.at("0X")) {
             return self.hex_color();
         }
         if self.bny && self.at(">>") {
-            self.tokens.push(Token::new(
-                TokenKind::Punct("|>".into()),
-                ">>",
-                self.line,
-                self.col,
-                2,
-            ));
+            self.tokens
+                .push(Token::new(Punct::Pipe.into(), ">>", self.line, self.col, 2));
             self.i += 2;
             self.col += 2;
             return Ok(());
@@ -194,13 +187,8 @@ impl<'a> Lexer<'a> {
 
     fn newline(&mut self) {
         if self.bny {
-            self.tokens.push(Token::new(
-                TokenKind::Punct(NEWLINE.into()),
-                "",
-                self.line,
-                self.col,
-                0,
-            ));
+            self.tokens
+                .push(Token::new(TokenKind::Newline, "", self.line, self.col, 0));
         }
         self.i += 1;
         self.line += 1;
@@ -238,7 +226,7 @@ impl<'a> Lexer<'a> {
         let n = self.chars.len();
         self.i += 3;
         let mut value = String::new();
-        while self.i < n && !self.at(DOCSTRING) {
+        while self.i < n && !self.at(DOCSTRING_QUOTES) {
             if self.at_escape() {
                 let before = self.i;
                 let (line, col) = (self.line, self.col);
@@ -266,7 +254,7 @@ impl<'a> Lexer<'a> {
             ));
         }
         self.tokens.push(Token::new(
-            TokenKind::Punct(DOCSTRING.into()),
+            TokenKind::Docstring,
             docstring(&value, start_col - 1),
             start_line,
             start_col,
@@ -401,10 +389,10 @@ impl<'a> Lexer<'a> {
 
     fn punctuation(&mut self, c: char) -> Result<(), BnError> {
         let start = self.i;
-        match PUNCT.iter().find(|p| self.at(p)) {
-            Some(p) => {
-                self.i += p.chars().count();
-                self.emit(TokenKind::Punct(p.to_string()), *p, start);
+        match Punct::ALL.iter().find(|p| self.at(p.as_str())) {
+            Some(&p) => {
+                self.i += p.as_str().chars().count();
+                self.emit(p.into(), p.as_str(), start);
             }
             None if self.strict => {
                 return Err(self.fail(format!("unexpected character '{}'", c)));

@@ -28,4 +28,4 @@ pub use identifiers::UNICODE_VERSION;
 pub use lexer::{tokenize, tokenize_with};
 pub use parser::{parse, parse_with, MAX_HEIGHT, MAX_NESTING, MAX_SOURCE_BYTES, ZONE_NAMES};
 pub use syntax::Syntax;
-pub use tokens::{Token, TokenKind};
+pub use tokens::{Punct, Token, TokenKind};

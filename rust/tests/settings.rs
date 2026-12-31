@@ -3,7 +3,7 @@
 //! read by conformance.rs; these look at the tree.
 
 use base_node::ast::{AssignValue, Call, Expr, Stmt};
-use base_node::{parse, tokenize, TokenKind};
+use base_node::{parse, tokenize, Punct, TokenKind};
 
 const HEAD: &str = "kind graph g(a: Float, s: String) -> Float {\n";
 
@@ -41,10 +41,10 @@ fn brackets_are_tokens() {
         kinds,
         vec![
             TokenKind::Ident,
-            TokenKind::Punct("[".into()),
+            TokenKind::Punct(Punct::LBracket),
             TokenKind::Ident,
-            TokenKind::Punct("]".into()),
-            TokenKind::Punct("(".into()),
+            TokenKind::Punct(Punct::RBracket),
+            TokenKind::Punct(Punct::LParen),
         ]
     );
 }

@@ -11,7 +11,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::*;
-use crate::tokens::Token;
+use crate::tokens::{Punct, Token, TokenKind};
 
 /// The place of a list: the index of its opening bracket among the tokens. None for one the source
 /// does not hold.
@@ -83,7 +83,7 @@ impl Places {
         let mut at = HashMap::new();
         let mut around = Vec::with_capacity(tokens.len());
         let mut closing = HashMap::new();
-        let mut opened: Vec<(usize, &str)> = Vec::new();
+        let mut opened: Vec<(usize, Punct)> = Vec::new();
         for (i, t) in tokens.iter().enumerate() {
             at.insert((t.line, t.col), i);
             if let Some(&(open, close)) = opened.last() {
@@ -93,10 +93,10 @@ impl Places {
                 }
             }
             around.push(opened.last().map(|&(open, _)| open));
-            match t.kind_str() {
-                "(" => opened.push((i, ")")),
-                "[" => opened.push((i, "]")),
-                "{" => opened.push((i, "}")),
+            match t.kind {
+                TokenKind::Punct(Punct::LParen) => opened.push((i, Punct::RParen)),
+                TokenKind::Punct(Punct::LBracket) => opened.push((i, Punct::RBracket)),
+                TokenKind::Punct(Punct::LBrace) => opened.push((i, Punct::RBrace)),
                 _ => {}
             }
         }
@@ -114,8 +114,12 @@ impl Places {
         self.at.get(&node.at()).copied()
     }
 
-    fn kind(&self, i: usize) -> &str {
-        self.tokens.get(i).map_or("EOF", Token::kind_str)
+    /// Whether the token `i` is of `kind`; past the end is the end of the file.
+    fn is(&self, i: usize, kind: impl Into<TokenKind>) -> bool {
+        let kind = kind.into();
+        self.tokens
+            .get(i)
+            .map_or(kind == TokenKind::Eof, |t| t.is(kind))
     }
 
     /// The index after the token `i`, or after its closing bracket when it opens one.
@@ -156,22 +160,26 @@ impl Places {
     /// The list of a call's arguments: after its name, its types and its settings.
     pub(crate) fn arguments(&self, call: &impl Placed) -> List {
         let mut i = self.index(call)? + 1;
-        while self.kind(i) == "::" {
+        while self.is(i, Punct::DoubleColon) {
             i += 2;
         }
         i = self.after_types(i);
-        self.opened(if self.kind(i) == "[" { self.past(i) } else { i })
+        self.opened(if self.is(i, Punct::LBracket) {
+            self.past(i)
+        } else {
+            i
+        })
     }
 
     /// The list of the parameters of a graph, named or not: after `graph`, its name and its types.
     pub(crate) fn parameters(&self, graph: &impl Placed) -> List {
         let mut i = self.index(graph)?;
-        if self.kind(i) != "KEYWORD" {
+        if !self.is(i, TokenKind::Keyword) {
             // Its kind, and the settings of its kind
             i = self.closing.get(&(i + 1)).copied().unwrap_or(i) + 1;
         }
         i += 1;
-        self.opened(if self.kind(i) == "(" {
+        self.opened(if self.is(i, Punct::LParen) {
             i
         } else {
             self.after_types(i + 1)
@@ -180,10 +188,10 @@ impl Places {
 
     /// The index after the types `<…>` at `i`, `i` when there is none.
     fn after_types(&self, mut i: usize) -> usize {
-        if self.kind(i) != "<" {
+        if !self.is(i, Punct::Lt) {
             return i;
         }
-        while !matches!(self.kind(i), ">" | "EOF") {
+        while !(self.is(i, Punct::Gt) || self.is(i, TokenKind::Eof)) {
             i += 1;
         }
         i + 1
@@ -192,7 +200,7 @@ impl Places {
     /// The list of the outputs written after another list: `) -> (`.
     pub(crate) fn outputs(&self, list: List) -> List {
         let close = self.close(list)?;
-        if self.kind(close + 1) != "->" {
+        if !self.is(close + 1, Punct::Arrow) {
             return None;
         }
         self.opened(close + 2)
@@ -201,7 +209,11 @@ impl Places {
     /// The list of a panel: `{` after its title and its options.
     pub(crate) fn panel_items(&self, panel: &Panel) -> List {
         let i = self.index(panel)? + 1;
-        self.opened(if self.kind(i) == "(" { self.past(i) } else { i })
+        self.opened(if self.is(i, Punct::LParen) {
+            self.past(i)
+        } else {
+            i
+        })
     }
 
     /// The lines of the comments in a list, those in its items included.
@@ -242,7 +254,7 @@ impl Places {
         let (end, mut i) = (self.closing[&opening], opening + 1);
         let mut starts = if i < end { vec![i] } else { Vec::new() };
         while i < end {
-            if self.kind(i) == "," && i + 1 < end {
+            if self.is(i, Punct::Comma) && i + 1 < end {
                 starts.push(i + 1);
             }
             i = self.past(i);
@@ -286,15 +298,19 @@ impl Places {
 
     /// Whether the annotation whose `@` is the token `at` has its entries in parentheses.
     fn parenthesized(&self, at: usize) -> bool {
-        self.kind(at + 2) == "(" && self.tokens[at + 2].line == self.tokens[at].line
+        self.is(at + 2, Punct::LParen) && self.tokens[at + 2].line == self.tokens[at].line
     }
 
     /// The list of the entries of the `@frame` that makes the frame `f`: after its `}`, or after the
     /// one statement it is around. None for a frame whose title and color come before its `{`.
     pub(crate) fn frame_list(&self, f: &Frame) -> List {
         let mut i = self.index(f)?;
-        let head = |i: usize| matches!(self.kind(i), "STRING" | "COLOR" | "..");
-        let block = head(i) || self.kind(i) == "{";
+        let head = |i: usize| {
+            self.is(i, TokenKind::String)
+                || self.is(i, TokenKind::Color)
+                || self.is(i, Punct::DotDot)
+        };
+        let block = head(i) || self.is(i, Punct::LBrace);
         if block {
             while head(i) {
                 i += 1;
@@ -303,15 +319,15 @@ impl Places {
             i = self.closing.get(&i)? + 1;
         }
         // After a block, annotations alone; else up to the end of the statement
-        while self.kind(i) != "EOF"
+        while !self.is(i, TokenKind::Eof)
             && if block {
-                self.kind(i) == "@"
+                self.is(i, Punct::At)
             } else {
                 self.tokens[i].line <= f.end
             }
         {
-            if self.kind(i) == "@" {
-                if self.tokens[i + 1].is_with_text("IDENT", "frame") {
+            if self.is(i, Punct::At) {
+                if self.tokens[i + 1].is_with_text(TokenKind::Ident, "frame") {
                     return self.entry_list(i);
                 }
                 if block {
@@ -330,7 +346,9 @@ impl Places {
             return self.past(at + 2);
         }
         let mut i = at + 1;
-        while !matches!(self.kind(i), "@" | "EOF") && self.tokens[i].line == self.tokens[at].line {
+        while !(self.is(i, Punct::At) || self.is(i, TokenKind::Eof))
+            && self.tokens[i].line == self.tokens[at].line
+        {
             i = self.past(i);
         }
         i
