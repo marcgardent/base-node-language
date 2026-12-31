@@ -63,6 +63,16 @@ version left.
 - Changed (Python): the attributes `pipe`, `opens` and `reserved` of a `Printer` are those of its
   `spelling`, `bny` is `not spelling.braces`, `param_step` is `printer.PARAM_STEP`. `indent` stays.
   The attribute `bny` of a `Parser` is `docstrings`.
+- Changed (Rust): a `Diagnostic` has a `code`, which a struct literal must give, and `BnError::new`
+  takes it before the message: `BnError::new(filename, line, col, code, message)`.
+
+### Added
+
+- A `Diagnostic` has a `code`, in Rust and in Python, which tells what kind of error it is without
+  reading its message: `syntax`, `limit`, the directive of the head it is on (`@edition`,
+  `@written`…), or, in Rust, `unwritable` ([reference, 9](spec/reference.md#9-errors)). The codes are
+  stable, the messages are not. A host gives its own, `host.name`; in Python `code` is the last
+  field, empty by default. The constants are in `base_node.errors` and `base_node::errors`.
 
 ### Changed
 

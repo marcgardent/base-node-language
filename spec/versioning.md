@@ -84,13 +84,14 @@ What the number of the core promises is not the same for each part of it:
 | Part | Under the promise | Outside it |
 |---|---|---|
 | Language | The grammar of Edition 2026 and the limits of the [reference](reference.md) | — |
-| Tools | The interface of the core, in Python and in Rust, and the `base-node` command line | The interface a host library gives: its host says |
+| Tools | The interface of the core, in Python and in Rust, the [codes](reference.md#9-errors) of its errors, and the `base-node` command line | The text of the error messages; the interface a host library gives: its host says |
 
 - **Strict Semantic Versioning (SemVer 2.0.0)** on what is under the promise:
   - **`MAJOR`**: a text that was read is refused, or reads as another syntax tree.
   - **`MINOR`**: new syntax every older text ignores, new functions of the core.
   - **`PATCH`**: fixes, optimizations, documentation.
 - **An edition only grows.** After 1.0.0 nothing is taken out of Edition 2026; a change that breaks a text is a new edition. A reader refuses a text whose `@edition` it does not know.
+- **An error keeps its code.** A code is renamed or removed, and an error gets another code, only in a `MAJOR` version. A `MINOR` version may add a code for an error that did not exist: a program treats a code it does not know as an error like any other.
 - **Deprecation Cycle**: what is under the promise and planned for removal remains deprecated for at least one minor release cycle.
 
 ### Before 1.0.0

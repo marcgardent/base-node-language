@@ -1,5 +1,5 @@
 {
-  "about": "Tree -> text -> tree is exact: strings with escapes, inf and nan, sets of enum values in settings, a color as its tuple, the characters of a name (spec/reference.md, 2, 5 and 7). A case is a whole `text`; `formatted` is how it prints back, `error` the line:col of the error that refuses it and `message` its message. Read by python/tests/test_conformance.py and rust/tests/conformance.rs.",
+  "about": "Tree -> text -> tree is exact: strings with escapes, inf and nan, sets of enum values in settings, a color as its tuple, the characters of a name (spec/reference.md, 2, 5 and 7). A case is a whole `text`; `formatted` is how it prints back, `error` the line:col of the error that refuses it, `message` its message and `code` its code when it is not `syntax`. Read by python/tests/test_conformance.py and rust/tests/conformance.rs.",
   "cases": [
     {
       "name": "string_escapes",
@@ -109,7 +109,8 @@
       "about": "A float written with digits must be finite: inf is how infinity is written",
       "text": "geometry graph g(a: Float) -> Float {\n  x = 1e999\n  return a\n}\n",
       "error": "2:7",
-      "message": "number too large"
+      "message": "number too large",
+      "code": "limit"
     },
     {
       "name": "inf_bound",

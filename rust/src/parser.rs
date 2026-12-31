@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use crate::ast::*;
 use crate::colors::is_css_name;
-use crate::errors::BnError;
+use crate::errors::{BnError, LIMIT, SYNTAX};
 use crate::lexer::lex;
 use crate::syntax::{ReadOptions, Syntax};
 use crate::tokens::{Punct, Token, TokenKind, WORD_NUMBERS};
@@ -79,6 +79,7 @@ pub(crate) fn read(
             filename,
             1,
             1,
+            LIMIT,
             format!(
                 "source too large: at most {} MiB",
                 MAX_SOURCE_BYTES / (1024 * 1024)
@@ -253,7 +254,7 @@ impl<'a> Parser<'a> {
 
     fn fail(&self, message: impl Into<String>, tok: Option<&Token>) -> BnError {
         let t = tok.unwrap_or_else(|| self.tok());
-        BnError::new(self.filename, t.line, t.col, message)
+        BnError::new(self.filename, t.line, t.col, SYNTAX, message)
     }
 
     // Limits
@@ -263,6 +264,7 @@ impl<'a> Parser<'a> {
             self.filename,
             tok.line,
             tok.col,
+            LIMIT,
             format!("nested too deeply: at most {} levels", limit),
         )
     }
@@ -1090,7 +1092,7 @@ impl<'a> Parser<'a> {
     }
 
     fn fail_at(&self, line: usize, col: usize, message: impl Into<String>) -> BnError {
-        BnError::new(self.filename, line, col, message)
+        BnError::new(self.filename, line, col, SYNTAX, message)
     }
 
     fn look(&mut self) -> Result<Option<Look>, BnError> {
@@ -1753,18 +1755,17 @@ impl<'a> Parser<'a> {
             return number(value, false);
         }
         let is_int = !t.text.contains('.') && !t.text.contains('e') && !t.text.contains('E');
+        let too_large = || BnError::new(self.filename, t.line, t.col, LIMIT, "number too large");
         // The lexer gives digits only: what does not parse is out of range
         let value: f64 = if is_int {
-            t.text
-                .parse::<i64>()
-                .map_err(|_| self.fail("number too large", Some(t)))? as f64
+            t.text.parse::<i64>().map_err(|_| too_large())? as f64
         } else {
             t.text
                 .parse::<f64>()
                 .map_err(|_| self.fail("invalid float", Some(t)))?
         };
         if value.is_infinite() {
-            return Err(self.fail("number too large", Some(t)));
+            return Err(too_large());
         }
         number(value, is_int)
     }

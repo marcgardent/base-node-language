@@ -80,7 +80,7 @@ pip install -e ./python
 ```python
 import base_node as bn
 
-ast = bn.parse(source)                  # raises bn.BnError, its .diagnostics at their line and column
+ast = bn.parse(source)                  # raises bn.BnError, its .diagnostics: line, column, message, code
 formatted = bn.format_source(source)    # the canonical layout, comments kept
 head = bn.header(source)                # @module, @version, @edition, @target, @title, @author, @license
 

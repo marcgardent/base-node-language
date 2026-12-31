@@ -6,6 +6,7 @@
 use std::fs;
 use std::path::Path;
 
+use base_node::errors::UNWRITABLE;
 use base_node::{format_file, format_source, header, parse, ReadOptions, Syntax};
 
 const CONFORMANCE: &str = "../conformance";
@@ -64,6 +65,7 @@ fn test_cases() {
             let d = &e.diagnostics[0];
             assert_eq!(format!("{}:{}", d.line, d.col), at, "{name}");
             assert_eq!(d.message, case["message"].as_str().unwrap(), "{name}");
+            assert_eq!(d.code, "syntax", "{name}");
             continue;
         }
         let formatted = case["formatted"].as_str().unwrap();
@@ -169,7 +171,8 @@ fn test_a_name_bny_keeps_as_a_word_has_no_spelling_there() {
     parse(text, "g.bn", ReadOptions::default()).unwrap();
     let e = format_source(text, "g.bn", ReadOptions::default(), Syntax::Bny).unwrap_err();
     assert!(
-        e.to_string().contains("'pass' is a reserved word in .bny"),
+        e.to_string().contains("'pass' is a reserved word in .bny")
+            && e.diagnostics[0].code == UNWRITABLE,
         "{e}"
     );
 }

@@ -6,6 +6,7 @@
 use std::fs;
 use std::path::Path;
 
+use base_node::errors::LIMIT;
 use base_node::{
     format_source, parse, tokenize, ReadOptions, Syntax, MAX_HEIGHT, MAX_NESTING, MAX_SOURCE_BYTES,
 };
@@ -74,6 +75,14 @@ fn chain(name: &str, n: usize) -> String {
 
 const CHAINS: [&str; 7] = ["plus", "times", "and", "or", "pipe", "member", "with"];
 
+/// Whether a source is refused as past a limit, with `said` in the message.
+fn past_a_limit(source: &str, said: &str) -> bool {
+    parse(source, "<test>", ReadOptions::default()).is_err_and(|e| {
+        let d = &e.diagnostics[0];
+        d.code == LIMIT && d.message.contains(said)
+    })
+}
+
 fn message(source: &str) -> String {
     match parse(source, "<test>", ReadOptions::default()) {
         Ok(_) => "parsed".to_string(),
@@ -95,8 +104,10 @@ fn nesting_up_to_the_limit() {
 fn nesting_past_the_limit_is_an_error() {
     for name in SHAPES {
         for n in [MAX_NESTING + 1, 20_000] {
-            let found = message(&shape(name, n));
-            assert!(found.contains("nested too deeply"), "{name} {n}: {found}");
+            assert!(
+                past_a_limit(&shape(name, n), "nested too deeply"),
+                "{name} {n}"
+            );
         }
     }
 }
@@ -115,8 +126,10 @@ fn chain_up_to_the_limit() {
 fn chain_past_the_limit_is_an_error() {
     for name in CHAINS {
         for n in [MAX_HEIGHT, 20_000] {
-            let found = message(&chain(name, n));
-            assert!(found.contains("nested too deeply"), "{name} {n}: {found}");
+            assert!(
+                past_a_limit(&chain(name, n), "nested too deeply"),
+                "{name} {n}"
+            );
         }
     }
 }
@@ -133,7 +146,7 @@ fn chains_inside_brackets_add_up() {
         )
     };
     assert_eq!(message(&nested(7)), "parsed");
-    assert!(message(&nested(9)).contains("nested too deeply"));
+    assert!(past_a_limit(&nested(9), "nested too deeply"));
 }
 
 #[test]
@@ -157,11 +170,11 @@ fn source_too_large() {
         "{}{HEAD}a{TAIL}",
         padding.repeat(MAX_SOURCE_BYTES / 1024 + 1)
     );
-    assert!(message(&source).contains("source too large"));
+    assert!(past_a_limit(&source, "source too large"));
     assert!(format_source(&source, "<test>", ReadOptions::default(), Syntax::Bn).is_err());
     // Bytes of UTF-8 are counted, not characters
     let accents = format!("// {}\n{HEAD}a{TAIL}", "é".repeat(MAX_SOURCE_BYTES / 2));
-    assert!(message(&accents).contains("source too large"));
+    assert!(past_a_limit(&accents, "source too large"));
 }
 
 fn corpus() -> Vec<String> {

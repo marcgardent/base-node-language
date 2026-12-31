@@ -25,6 +25,7 @@ def test_a_head_reads_as_the_cases_say(case):
     want = case["written"]
     assert h.written == (None if want is None else Written(want["host"], want["version"]))
     assert [f"{d.line}:{d.col} {d.message}" for d in diags] == case["errors"]
+    assert all(d.code == "@written" for d in diags)
 
 
 def test_header_refuses_a_malformed_one():

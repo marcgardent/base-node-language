@@ -52,8 +52,9 @@ def test_nesting_up_to_the_limit(shape):
 @pytest.mark.parametrize("shape", SHAPES)
 @pytest.mark.parametrize("n", [MAX_NESTING + 1, 20_000])
 def test_nesting_past_the_limit_is_an_error(shape, n):
-    with pytest.raises(BnError, match="nested too deeply"):
+    with pytest.raises(BnError, match="nested too deeply") as e:
         parse(SHAPES[shape](n))
+    assert e.value.diagnostics[0].code == "limit"
 
 
 @pytest.mark.parametrize("chain", CHAINS)
@@ -66,8 +67,9 @@ def test_chain_up_to_the_limit(chain):
 @pytest.mark.parametrize("chain", CHAINS)
 @pytest.mark.parametrize("n", [MAX_HEIGHT, 20_000])
 def test_chain_past_the_limit_is_an_error(chain, n):
-    with pytest.raises(BnError, match="nested too deeply"):
+    with pytest.raises(BnError, match="nested too deeply") as e:
         parse(CHAINS[chain](n))
+    assert e.value.diagnostics[0].code == "limit"
 
 
 def test_chains_inside_brackets_add_up():
@@ -75,14 +77,16 @@ def test_chains_inside_brackets_add_up():
     step = MAX_HEIGHT // 8
     source = HEAD + "abs(" * 9 + "a" + (" + a" * step + ")") * 9 + TAIL
     parse(HEAD + "abs(" * 7 + "a" + (" + a" * step + ")") * 7 + TAIL)
-    with pytest.raises(BnError, match="nested too deeply"):
+    with pytest.raises(BnError, match="nested too deeply") as e:
         parse(source)
+    assert e.value.diagnostics[0].code == "limit"
 
 
 @pytest.mark.parametrize("number", ["9223372036854775808", "9" * 100_000, "1e999", "1.0e400"])
 def test_number_too_large(number):
-    with pytest.raises(BnError, match="number too large"):
+    with pytest.raises(BnError, match="number too large") as e:
         parse(HEAD + number + TAIL)
+    assert e.value.diagnostics[0].code == "limit"
 
 
 def test_largest_numbers():
@@ -94,13 +98,16 @@ def test_largest_numbers():
 def test_source_too_large():
     padding = "// " + "x" * 1021 + "\n"
     source = padding * (MAX_SOURCE_BYTES // 1024) + HEAD + "a" + TAIL
-    with pytest.raises(BnError, match="source too large"):
+    with pytest.raises(BnError, match="source too large") as e:
         parse(source)
-    with pytest.raises(BnError, match="source too large"):
+    assert e.value.diagnostics[0].code == "limit"
+    with pytest.raises(BnError, match="source too large") as e:
         format_source(source)
+    assert e.value.diagnostics[0].code == "limit"
     # Bytes of UTF-8 are counted, not characters
-    with pytest.raises(BnError, match="source too large"):
+    with pytest.raises(BnError, match="source too large") as e:
         parse("// " + "é" * (MAX_SOURCE_BYTES // 2) + "\n" + HEAD + "a" + TAIL)
+    assert e.value.diagnostics[0].code == "limit"
 
 
 def test_quote_cannot_be_left():

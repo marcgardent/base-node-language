@@ -1,5 +1,5 @@
 use crate::ast::{goes_on_name, starts_name};
-use crate::errors::BnError;
+use crate::errors::{BnError, SYNTAX};
 use crate::syntax::{ReadOptions, Spelling, Syntax};
 use crate::tokens::{Punct, Token, TokenKind, WORD_NUMBERS};
 
@@ -70,7 +70,7 @@ impl<'a> Lexer<'a> {
     }
 
     fn fail(&self, message: impl Into<String>) -> BnError {
-        BnError::new(self.filename, self.line, self.col, message)
+        BnError::new(self.filename, self.line, self.col, SYNTAX, message)
     }
 
     /// Whether the source goes on with `pattern` at the cursor.
@@ -229,6 +229,7 @@ impl<'a> Lexer<'a> {
                 self.filename,
                 start_line,
                 start_col,
+                SYNTAX,
                 r#"unclosed docstring: end it with """"#,
             ));
         }
@@ -261,6 +262,7 @@ impl<'a> Lexer<'a> {
                     self.filename,
                     line,
                     col,
+                    SYNTAX,
                     format!("unknown escape '{written}': {ESCAPES_TOLD}"),
                 ));
             }

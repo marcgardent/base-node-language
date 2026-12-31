@@ -276,5 +276,6 @@ fn the_tool_that_wrote_a_text_reads_as_the_cases_say() {
             .map(|e| e.as_str().unwrap().to_owned())
             .collect();
         assert_eq!(errors, want, "{head}");
+        assert!(read.diagnostics.iter().all(|d| d.code == "@written"));
     }
 }

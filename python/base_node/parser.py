@@ -8,7 +8,7 @@ expression ends where the next token cannot continue it.
 import math
 
 from . import ast, colors
-from .errors import BnError, Diagnostic
+from .errors import LIMIT, SYNTAX, BnError, Diagnostic
 from .header import edition_error
 from .lexer import WORD_NUMBERS, lex
 from .syntax import Syntax
@@ -43,7 +43,7 @@ MAX_INT = 2 ** 63 - 1
 
 
 def too_deep(filename, line=1, col=1, limit=MAX_NESTING):
-    return BnError([Diagnostic(filename, line, col, f"nested too deeply: at most {limit} levels")])
+    return BnError([Diagnostic(filename, line, col, f"nested too deeply: at most {limit} levels", code=LIMIT)])
 
 
 def parse(source, filename="<text>", syntax=Syntax.BN):
@@ -54,7 +54,8 @@ def parse(source, filename="<text>", syntax=Syntax.BN):
 def read(source, filename, syntax):
     """The syntax tree of a text and the parser that read it, with its tokens and their ternaries."""
     if len(source) > MAX_SOURCE_BYTES or len(source.encode("utf-8", "surrogatepass")) > MAX_SOURCE_BYTES:
-        raise BnError([Diagnostic(filename, 1, 1, f"source too large: at most {MAX_SOURCE_BYTES // 2 ** 20} MiB")])
+        raise BnError([Diagnostic(filename, 1, 1, f"source too large: at most {MAX_SOURCE_BYTES // 2 ** 20} MiB",
+                                  code=LIMIT)])
     # The edition says which language the text is written in: one this reader does not know is not read
     edition = edition_error(source, filename, syntax)
     if edition is not None:
@@ -131,9 +132,9 @@ class Parser:
         if reserved(tok):
             self.fail(f"'{tok.text}' is a reserved word: choose another name", tok)
 
-    def fail(self, message, tok=None):
+    def fail(self, message, tok=None, code=SYNTAX):
         tok = tok or self.tok
-        raise BnError([Diagnostic(self.filename, tok.line, tok.col, message)])
+        raise BnError([Diagnostic(self.filename, tok.line, tok.col, message, code=code)])
 
     # Limits
 
@@ -905,7 +906,7 @@ class Parser:
         is_int = not any(c in t.text for c in ".eE")
         # Digits are counted first: Python refuses to read an integer of thousands of them
         if is_int and (len(t.text) > 19 or int(t.text) > MAX_INT) or not is_int and math.isinf(float(t.text)):
-            self.fail("number too large", t)
+            self.fail("number too large", t, LIMIT)
         return ast.Number(int(t.text) if is_int else float(t.text), is_int, t.line, t.col)
 
     def name_or_call(self, t):
