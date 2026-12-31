@@ -64,6 +64,7 @@ class Layout:
         self.printer = Printer(to, Places(tokens, comments, alone))
         self.printed = []
         self.ends = {}
+        self.closed = set()  # .bny only: the lines of the `}` of the source it writes no line for
         self.gap = {}  # index into printed -> a blank line before it, in place of the source's
         self.moved = set()  # the lines of the comments printed with their use
         self.last_printed = {}  # use line -> index of the last printed line of that use
@@ -87,6 +88,7 @@ class Layout:
         elif empty:
             self.printed.append((origin, pad + printer.indent + "pass", False))
         else:
+            self.closed.add(origin)
             self.ends[len(self.printed)] = pad + printer.indent
             self.printed.append((origin, None, False))
 
@@ -98,6 +100,8 @@ class Layout:
             first = described and i == 0
             if isinstance(s, ast.Frame) and printer.braceless(s) and not self.commented(s):
                 self.statement(s.body[0], pad, s)
+                if printer.bny and s.line != s.body[0].line:
+                    self.closed.add(s.end)  # written as a block in the source
             elif isinstance(s, ast.Frame) and (s.body or any(s.line < n < s.end for n in self.alone)):
                 # An empty frame holding comments keeps its braces apart, around them
                 head, parts = printer.frame_ends(s, first)
@@ -130,7 +134,10 @@ class Layout:
         if f.line == first.line:
             return False
         after = places.inside(places.frame_list(f))
-        return any(f.line <= c.line <= f.end and c.line not in after for c in self.comments)
+        # The line of the `}`: its comment, which a .bny writes under the block. One with a line of
+        # its own there is under a block of a .bny, not in it
+        return any((f.line <= c.line < f.end or c.line == f.end and c.line not in self.alone
+                    and not self.printer.bny) and c.line not in after for c in self.comments)
 
     def uses(self, file):
         """Sorted, each use keeps its own line, and so its trailing comment; one printed over several
@@ -206,11 +213,15 @@ class Layout:
         own, trailing = [], {}
         declarations = file.declarations()
         uses_end = declarations[0].line if declarations else len(self.rows) + 1
+        closed = self.closed - {o for o, t, _s in self.printed if t}
         for c in self.comments:
             if c.line in self.moved:
                 continue
             if c.line in self.alone:
                 own.append((c.line, c.text.rstrip()))
+            elif c.line in closed:
+                # After such a `}`: a line of its own under the block, at the level that opened it
+                own.append((c.line + 0.5, c.text.rstrip()))
             else:
                 trailing.setdefault(self.trailing_at(file, c, uses_end), []).append(c.text.rstrip())
         return own, trailing
@@ -249,12 +260,13 @@ class Layout:
             while j < len(own) and own[j][0] < origin:
                 at, comment = own[j]
                 pad = self.ends[k] if k in self.ends else indent(text, self.printer.indent)
-                line(at, pad + comment, True)
+                # Half a line: under the `}` of its line, with no line between
+                line(at, pad + comment, True, False if at % 1 else None)
                 j += 1
             if text is not None:
                 line(origin, "  ".join([text] + trailing.get(k, [])), starts, self.gap.get(k))
         for at, comment in own[j:]:
-            line(at, comment, True)
+            line(at, comment, True, False if at % 1 else None)
         return "\n".join(out) + "\n"
 
 

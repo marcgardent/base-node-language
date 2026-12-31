@@ -122,7 +122,8 @@ def test_comments_go_where_the_case_says_in_the_other_syntax(case):
     assert format_source(case["written"], syntax=other) == case["written"]
 
 
-# The annotations after a `}` have no .bny spelling, nor a comment after one
+# The annotations after a `}` have no .bny spelling; a comment after one goes under its block (the
+# cases `comment_after_the_brace_…`), and so does not come back to its line
 ROUND = [c for c in EVERYWHERE if c["name"] != "frames"]
 
 

@@ -502,7 +502,7 @@ A host that reads the file a `use` names reads a regular file no larger than a s
 
 ## 8. The `.bny` spelling
 
-A `.bny` file is a Base Node text with Python's layout. It is not Python: it reads to the very syntax tree its `.bn` reads to, and prints back from it, comments and blank lines kept, so that `.bn → .bny → .bn` gives the same text ([proposal](../docs/proposals/bny.md)). Everything this reference says holds, but for these spellings:
+A `.bny` file is a Base Node text with Python's layout. It is not Python: it reads to the very syntax tree its `.bn` reads to, and prints back from it, comments and blank lines kept, so that `.bn → .bny → .bn` gives the same text, but for the comments that have no place in a `.bny` (below) ([proposal](../docs/proposals/bny.md)). Everything this reference says holds, but for these spellings:
 
 | `.bn` | `.bny` |
 |---|---|
@@ -552,3 +552,17 @@ Kept as in `.bn`: `name: value`, `@` looks and annotations (`@look hide`, `@fram
 ```
 
 One place has no equivalent: a comment on a line of its own above the second part. That part comes first in the other syntax, after `x = `, where a line above it is above the whole statement. The comment stays between the first two parts, and so comes back to its place. A conditional that fits on one line in the syntax it is written to has no place for comments between its parts: they follow that line (§5.1), and do not come back. This happens from `.bny` to `.bn`, whose lines are shorter.
+
+**Comments after a `}`.** A `.bny` closes a block by its indentation, so it has no line for the `}`, and no equivalent for the comment at the end of that line. The formatter writes such a comment on a line of its own right under the block, at the indent of the line that opened it, never at the end of the line before. It does not go back to the end of the `}`: in `.bn` it stays on its own line under the `}`. As any comment between two graphs or types, one after the `}` of a graph that another follows takes a blank line around it. A frame of one statement that held no other comment needs its block no more, and is written `… @frame …`. The `pass` of an empty block has a line, and keeps the comment of its `}`, both ways.
+
+```bn
+  r = repeat(n) -> {
+    x = F()  // the last of the body
+  }  // of the body
+```
+
+```bny
+    r = repeat(n):
+        x = F()  # the last of the body
+    # of the body
+```

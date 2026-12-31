@@ -155,7 +155,7 @@ fn a_conditional_comes_back_from_the_other_syntax() {
             Syntax::Bn => Syntax::Bny,
             Syntax::Bny => Syntax::Bn,
         };
-        // A comment after a `}` has no .bny spelling
+        // A comment after a `}` has no .bny spelling: it goes under its block, and stays there
         let spelled = |text: &String| !text.contains("\n}  //");
         let whole = case.text.split('\n').map(|line| match line {
             _ if line.starts_with("}  //") => "}",
