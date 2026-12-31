@@ -230,8 +230,6 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Refuses a reserved word where a name is written: `inf = 1.0`, `f(true: x)`; the token
-    /// `offset` ahead.
     /// After an item of a list: true when no comma follows, its closing token then consumed.
     fn ends_list(&mut self, close: Punct, what: Option<&str>) -> Result<bool, BnError> {
         if self.accept(Punct::Comma).is_some() {
@@ -241,6 +239,8 @@ impl<'a> Parser<'a> {
         Ok(true)
     }
 
+    /// Refuses a reserved word where a name is written: `inf = 1.0`, `f(true: x)`; the token
+    /// `offset` ahead.
     fn not_reserved(&self, offset: usize) -> Result<(), BnError> {
         let t = self.peek(offset);
         if t.is_reserved() {
@@ -308,7 +308,7 @@ impl<'a> Parser<'a> {
         while !self.at(TokenKind::Eof) {
             if self.at_use() {
                 return Err(self.fail(
-                    "use declarations must appear at top of file before graphs",
+                    "use statements must be at the top of the file, before graphs",
                     None,
                 ));
             }
@@ -323,7 +323,7 @@ impl<'a> Parser<'a> {
             }
         }
         if graphs.is_empty() && types.is_empty() {
-            return Err(self.fail("empty file: no graphs found", None));
+            return Err(self.fail("empty file: no graph found", None));
         }
         Ok(File {
             uses,
@@ -441,7 +441,7 @@ impl<'a> Parser<'a> {
             if list.is_empty() {
                 return Err(self.fail(
                     format!(
-                        "empty list: write 'use {}' to import the entire module",
+                        "empty list: write use {} for the whole module",
                         name_tok.text
                     ),
                     Some(&t),
@@ -526,11 +526,11 @@ impl<'a> Parser<'a> {
         let mut body = Vec::new();
         while !self.at(Punct::RBrace) {
             if self.at(TokenKind::Eof) {
-                return Err(self.fail("expected '}' before end of file", None));
+                return Err(self.fail("'}' expected before end of file", None));
             }
             if self.at_description() {
                 return Err(self.fail(
-                    "graph description must be the first statement in graph body",
+                    "graph description must be on the first line of its body",
                     None,
                 ));
             }
@@ -630,7 +630,7 @@ impl<'a> Parser<'a> {
             {
                 if !header {
                     return Err(self.fail(
-                        "panels are only allowed in the header of a named graph",
+                        "panels can only be defined in the header of a named graph",
                         None,
                     ));
                 }
@@ -691,7 +691,7 @@ impl<'a> Parser<'a> {
             return Ok(None);
         }
         if !header {
-            return Err(self.fail("'as' is only allowed in the header of a named graph", None));
+            return Err(self.fail("'as' can only be used in the header of a named graph", None));
         }
         self.advance();
         Ok(Some(self.advance().text))
@@ -711,7 +711,7 @@ impl<'a> Parser<'a> {
             None
         };
         if lo.is_none() && hi.is_none() {
-            return Err(self.fail("empty bounds: specify at least min or max", None));
+            return Err(self.fail("empty range: specify at least min or max", None));
         }
         Ok((lo, hi))
     }
@@ -754,7 +754,7 @@ impl<'a> Parser<'a> {
         }
         Err(self.fail(
             format!(
-                "expected statement (name = ..., return, or frame \"title\" {{ ... }}), found {}",
+                "statement expected (name = …, return, or a frame \"title\" {{ … }}), found {}",
                 t.describe()
             ),
             Some(&t),
@@ -1115,15 +1115,14 @@ impl<'a> Parser<'a> {
             && (self.tok().text == "hide" || self.tok().text == "mute")
             && self.tok().line == at.line
         {
-            let f = self.advance().text;
-            if flags.contains(&f) {
-                return Err(self.fail(format!("duplicate flag '{}'", f), None));
+            if flags.contains(&self.tok().text) {
+                return Err(self.fail(format!("'{}' given twice", self.tok().text), None));
             }
-            flags.push(f);
+            flags.push(self.advance().text);
         }
         if label.is_none() && color.is_none() && flags.is_empty() {
             return Err(self.fail(
-                "after '@' on the same line: a \"label\", #color, hide, or mute",
+                "after @ on the same line: a \"label\", a #color, hide, mute",
                 Some(&at),
             ));
         }
@@ -1153,7 +1152,7 @@ impl<'a> Parser<'a> {
         };
         if continued && self.at(TokenKind::Color) {
             return Err(self.fail(
-                "continued frame retains its color: write only \"title\" .. {",
+                "continued frame keeps its color: write only \"title\" .. {",
                 None,
             ));
         }
@@ -1263,7 +1262,7 @@ impl<'a> Parser<'a> {
         let mut body = Vec::new();
         while !self.at(Punct::RBrace) {
             if self.at(TokenKind::Eof) {
-                return Err(self.fail("expected '}' before end of file", None));
+                return Err(self.fail("'}' expected before end of file", None));
             }
             body.push(self.statement()?);
         }
@@ -1432,7 +1431,7 @@ impl<'a> Parser<'a> {
                 _ => &rhs,
             };
             if !matches!(call, Expr::Call(_)) {
-                return Err(self.fail("expected node call after |>", Some(&op)));
+                return Err(self.fail("node call expected after |>", Some(&op)));
             }
             left = Expr::Pipe(Pipe {
                 left: Box::new(left),
@@ -1547,7 +1546,7 @@ impl<'a> Parser<'a> {
             });
             if is_cmp(self.tok().kind) {
                 return Err(self.fail(
-                    "chained comparisons not allowed; assign intermediate result to a variable",
+                    "only one comparison at a time; assign to a name for multiple",
                     None,
                 ));
             }
@@ -1670,7 +1669,7 @@ impl<'a> Parser<'a> {
                     col: dot.col,
                 });
             } else {
-                return Err(self.fail("expected output socket name after '.'", None));
+                return Err(self.fail("output socket name expected after '.'", None));
             }
         }
         Ok(node)
@@ -1988,7 +1987,7 @@ impl<'a> Parser<'a> {
             let alias = self.advance();
             if named_only {
                 return Err(self.fail(
-                    "'as' is only allowed for items in itemized node calls or inputs in graph headers",
+                    "'as' aliases an item in an item node call or an input in a graph header",
                     Some(&alias),
                 ));
             }
@@ -2013,7 +2012,7 @@ impl<'a> Parser<'a> {
             return self.item_after_options(&t, options);
         }
         if named_only {
-            return Err(self.fail("expected named argument (name: value)", None));
+            return Err(self.fail("named field expected (name: value)", None));
         }
         if !positional {
             return Err(self.fail("positional argument after named argument", None));
