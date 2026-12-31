@@ -7,12 +7,14 @@ Versions below 1.0.0 are pre-releases: the text format can change between them.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-31
+
 ### Changed: breaking
 
-The Rust and Python interfaces of the core change in a way that breaks code written for 1.x, so the
-release that holds this is 2.0.0 ([versioning](spec/versioning.md)). The language, what a text reads
-to, the output and the error messages are the same. The old names are gone, with no deprecated
-version left.
+The Rust and Python interfaces of the core change in a way that breaks code written for 1.x
+([versioning](spec/versioning.md)). The language (Edition 2026), what a text reads to and the output
+of the formatter are the same as before these changes; some error messages are reworded (below). The
+old names are gone, with no deprecated version left.
 
 - Changed (Rust): a token is told apart by its type. `TokenKind::Punct` holds a `Punct`, an enum of
   the marks, in place of a `String`.
@@ -49,6 +51,9 @@ version left.
   | `edition_error_in(s, f, syntax)` | `edition_error(s, f, ReadOptions { syntax, ..Default::default() })` |
 
 - Removed (Rust): `tokens::KEYWORDS` and `lexer::BNY_KEYWORDS`. Nothing replaces them.
+- Removed (Rust): `format::format_param`, `format_statement`, `format_settings`, `format_args` and
+  `format_arg`, which printed a part of a tree. No function replaces them; `format::format_expr`
+  still prints an expression and `format_file` a whole tree.
 - Changed (Python): the syntax of a text is a `Syntax`, an enum, no longer a string: `"bn"` becomes
   `Syntax.BN` and `"bny"` becomes `Syntax.BNY`, or `Syntax("bny")` from a string, in `parse`,
   `tokenize`, `format_source` (`syntax` and `to`), `to_source`, `header`, `read_head`, `directives`,
@@ -65,6 +70,17 @@ version left.
   The attribute `bny` of a `Parser` is `docstrings`.
 - Changed (Rust): a `Diagnostic` has a `code`, which a struct literal must give, and `BnError::new`
   takes it before the message: `BnError::new(filename, line, col, code, message)`.
+
+- Changed (Rust): the wording of some error messages is now that of Python, so that both say the
+  same ([versioning](spec/versioning.md): the text of a message is outside the promise, read the
+  `code`). `empty file: no graphs found` is `no graph found`; `expected '}' before end of file` is
+  `'}' expected before end of file`, and likewise for a statement, a node call after `|>` and an
+  output socket name; the messages on `use`, a description, a panel, `as`, an empty range, a look, a
+  continued frame, a flag given twice, chained comparisons and named fields are reworded.
+- Changed (Rust): a flag given twice, `@ hide hide`, is reported on the second flag, not on the token
+  after it.
+- Changed (Python): an empty look, `@` with nothing after it, is reported on the `@`, not on the
+  token after it.
 
 ### Added
 

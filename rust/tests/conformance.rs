@@ -246,6 +246,12 @@ fn read_cases(cases: &[serde_json::Value]) {
     }
 }
 
+/// The errors of conformance/message-cases.json: refused where and as Python refuses them.
+#[test]
+fn errors_are_worded_as_python_words_them() {
+    read_as_written("../conformance/message-cases.json");
+}
+
 /// Each error of conformance/code-cases.json with its code, as python/tests/test_conformance.py
 /// reads it.
 #[test]

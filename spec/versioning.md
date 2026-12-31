@@ -16,8 +16,8 @@ The core separates two tiers:
                            │
 ┌──────────────────────────▼─────────────────────────────┐
 │ Tier 2: Toolchain & Reference Packages                 │
-│         Python: base-node 1.4.0                        │
-│         Rust:   base-node 1.4.0                        │
+│         Python: base-node 2.0.0                        │
+│         Rust:   base-node 2.0.0                        │
 └────────────────────────────────────────────────────────┘
 ```
 
@@ -75,7 +75,7 @@ The parser does it, in Python (`base_node.parse`) and in Rust (`base_node::parse
 
 ### Phase 2: Long-Term Support (`1.0.0 LTS`)
 
-- **Current status**: Version `1.4.0`.
+- **Current status**: Version `2.0.0`.
 
 One number, `1.0.0`, for the specification and the Python and Rust packages of the core. A host
 library has a version of its own, says the version of the core it needs, and says what it promises.
@@ -109,8 +109,8 @@ The packages of the core share a synchronized version number:
 
 | Component | Path | Version Scheme |
 |---|---|---|
-| Python reference package | [`python/pyproject.toml`](../python/pyproject.toml) | PEP 440 (`1.4.0`) |
-| Rust WASM crate, the core | [`rust/Cargo.toml`](../rust/Cargo.toml) | SemVer (`1.4.0`) |
+| Python reference package | [`python/pyproject.toml`](../python/pyproject.toml) | PEP 440 (`2.0.0`) |
+| Rust WASM crate, the core | [`rust/Cargo.toml`](../rust/Cargo.toml) | SemVer (`2.0.0`) |
 
 A pre-release is written in SemVer (`1.0.0-rc.1`) everywhere but in the Python package, whose `version` and
 `__version__` take the PEP 440 form of the same version (`1.0.0rc1`): Cargo refuses that form.
@@ -119,7 +119,7 @@ A pre-release is written in SemVer (`1.0.0-rc.1`) everywhere but in the Python p
 
 Running `base-node --version` reports:
 ```text
-base-node 1.4.0 (Language Edition 2026)
+base-node 2.0.0 (Language Edition 2026)
 ```
 
 ---
@@ -138,4 +138,4 @@ base-node 1.4.0 (Language Edition 2026)
 | **Toolchain** | The Python and Rust packages of the core, and the command line |
 | **Stable / experimental** | Under the promise of 1.0.0, or not yet |
 | **Deprecated** | Still there and working, with a warning, for at least one minor version before it is removed |
-| **LTS** | The 1.x line: what is under the promise does not break before 2.0.0 |
+| **LTS** | A major line from 1.0.0 on: what is under the promise does not break before the next `MAJOR` |

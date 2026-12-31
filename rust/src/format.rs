@@ -593,31 +593,6 @@ pub fn format_file(file: &File, syntax: Syntax) -> Result<String, BnError> {
     Ok(text)
 }
 
-/// A param as .bn writes it.
-pub fn format_param(p: &Param) -> String {
-    Printer::new(Syntax::Bn).format_param(p)
-}
-
-/// A statement as .bn writes it, indented by `pad`.
-pub fn format_statement(s: &Stmt, pad: &str) -> Vec<(usize, String)> {
-    Printer::new(Syntax::Bn).format_statement(s, pad)
-}
-
-/// A call's settings as .bn writes them, between its brackets.
-pub fn format_settings(items: &[Setting]) -> String {
-    Printer::new(Syntax::Bn).format_settings(items)
-}
-
-/// Arguments as .bn writes them, between their parentheses.
-pub fn format_args(items: &[Arg]) -> String {
-    Printer::new(Syntax::Bn).format_args(items)
-}
-
-/// An argument as .bn writes it.
-pub fn format_arg(a: &Arg) -> String {
-    Printer::new(Syntax::Bn).format_arg(a)
-}
-
 /// An expression as .bn writes it, `outer` the binding strength around it.
 pub fn format_expr(e: &Expr, outer: usize) -> String {
     Printer::new(Syntax::Bn).format_expr(e, outer)

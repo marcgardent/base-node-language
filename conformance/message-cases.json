@@ -1,0 +1,22 @@
+{
+  "about": "Errors both readers word and place alike: `text`, a .bn, is refused at `error` (line:col) with `message`. The wording is not part of the promise of the versions (spec/versioning.md). Read by python/tests/test_conformance.py and rust/tests/conformance.rs.",
+  "cases": [
+    {"name": "use_after_graph", "text": "kind graph g() -> Float {\n  return 1.0\n}\nuse a\n", "error": "4:1", "message": "use statements must be at the top of the file, before graphs"},
+    {"name": "no_graph", "text": "", "error": "1:1", "message": "empty file: no graph found"},
+    {"name": "empty_use_list", "text": "use a ()\nkind graph g() -> Float {\n  return 1.0\n}\n", "error": "1:1", "message": "empty list: write use a for the whole module"},
+    {"name": "missing_brace", "text": "kind graph g() -> Float {\n  return 1.0\n", "error": "3:1", "message": "'}' expected before end of file"},
+    {"name": "late_description", "text": "kind graph g() -> Float {\n  a = 1.0\n  \"D\"\n  return a\n}\n", "error": "3:3", "message": "graph description must be on the first line of its body"},
+    {"name": "late_panel", "text": "record P(\"B\" { a: Float })\n", "error": "1:10", "message": "panels can only be defined in the header of a named graph"},
+    {"name": "late_label", "text": "record P(\"L\" as a: Float)\n", "error": "1:14", "message": "'as' can only be used in the header of a named graph"},
+    {"name": "empty_range", "text": "kind graph g(a: Float in ..) -> Float {\n  return a\n}\n", "error": "1:28", "message": "empty range: specify at least min or max"},
+    {"name": "not_a_statement", "text": "kind graph g() -> Float {\n  a\n\n}\n", "error": "2:3", "message": "statement expected (name = …, return, or a frame \"title\" { … }), found 'a'"},
+    {"name": "flag_twice", "text": "kind graph g() -> Float {\n  return 1.0 @ hide hide\n}\n", "error": "2:21", "message": "'hide' given twice"},
+    {"name": "empty_look", "text": "kind graph g() -> Float {\n  return 1.0 @\n}\n", "error": "2:14", "message": "after @ on the same line: a \"label\", a #color, hide, mute"},
+    {"name": "continued_color", "text": "kind graph g() -> Float {\n  \"F\" .. #e07030 {\n  }\n  return 1.0\n}\n", "error": "2:10", "message": "continued frame keeps its color: write only \"title\" .. {"},
+    {"name": "pipe_no_call", "text": "kind graph g() -> Float {\n  return 1.0 |> 2.0\n}\n", "error": "2:14", "message": "node call expected after |>"},
+    {"name": "two_comparisons", "text": "kind graph g() -> Float {\n  return 1.0 < 2.0 < 3.0\n}\n", "error": "2:20", "message": "only one comparison at a time; assign to a name for multiple"},
+    {"name": "no_socket", "text": "kind graph g() -> Float {\n  return f().1\n}\n", "error": "2:14", "message": "output socket name expected after '.'"},
+    {"name": "alias_outside_item", "text": "kind graph g() -> Float {\n  return f(S(X as y: 1.0): a)\n}\n", "error": "2:19", "message": "'as' aliases an item in an item node call or an input in a graph header"},
+    {"name": "field_not_named", "text": "kind graph g() -> Float {\n  x = 1.0\n  return x with (1.0)\n}\n", "error": "3:18", "message": "named field expected (name: value)"}
+  ]
+}

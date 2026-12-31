@@ -595,7 +595,7 @@ class Parser:
                 self.fail(f"'{self.tok.text}' given twice")
             flags.append(self.advance().text)
         if label is None and color is None and not flags:
-            self.fail(f"after @ on the same line: a \"label\", a #color, {', '.join(ast.LOOK_FLAGS)}")
+            self.fail(f"after @ on the same line: a \"label\", a #color, {', '.join(ast.LOOK_FLAGS)}", at)
         return ast.Look(flags, at.line, at.col, label and label.text, color and color.text)
 
     def frame(self):

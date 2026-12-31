@@ -139,6 +139,9 @@ def test_annotations_read_as_rust_reads_them(case):
         assert format_source(bny, syntax=Syntax.BNY, to=Syntax.BN) == case["formatted"]
 
 
+MESSAGE_CASES = json.loads((CONFORMANCE_DIR / "message-cases.json").read_text(encoding="utf-8"))["cases"]
+
+
 CODE_CASES = json.loads((CONFORMANCE_DIR / "code-cases.json").read_text(encoding="utf-8"))["cases"]
 
 
@@ -162,3 +165,8 @@ def read_as_written(case):
         assert d.code == case.get("code", "syntax")
     else:
         assert format_source(case["text"]) == case["formatted"]
+
+
+@pytest.mark.parametrize("case", MESSAGE_CASES, ids=lambda c: c["name"])
+def test_errors_are_worded_as_rust_words_them(case):
+    read_as_written(case)
