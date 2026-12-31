@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from base_node import BnError, Written, header
+from base_node import BnError, Syntax, Written, header
 from base_node.header import read_head
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,7 +21,7 @@ def source(case):
 
 @pytest.mark.parametrize("case", CASES, ids=[c["head"].strip() or "none" for c in CASES])
 def test_a_head_reads_as_the_cases_say(case):
-    h, _get, diags = read_head(source(case), "t.bn", syntax=case["syntax"])
+    h, _get, diags = read_head(source(case), "t.bn", syntax=Syntax(case["syntax"]))
     want = case["written"]
     assert h.written == (None if want is None else Written(want["host"], want["version"]))
     assert [f"{d.line}:{d.col} {d.message}" for d in diags] == case["errors"]

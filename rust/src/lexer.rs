@@ -1,24 +1,7 @@
 use crate::ast::{goes_on_name, starts_name};
 use crate::errors::BnError;
-use crate::syntax::Syntax;
-use crate::tokens::{Punct, Token, TokenKind, KEYWORDS, WORD_NUMBERS};
-
-/// The keywords of a .bny text: Python's booleans, its conditional, its empty block.
-pub const BNY_KEYWORDS: &[&str] = &[
-    "graph", "return", "True", "False", "and", "or", "xor", "not", "if", "else", "pass",
-];
-
-/// What a .bny text refuses, and what it writes in its place.
-fn bny_refused(word: &str) -> Option<&'static str> {
-    match word {
-        "true" => Some("write True"),
-        "false" => Some("write False"),
-        "|>" => Some("write >> for the pipe"),
-        "?" => Some("write a if condition else b"),
-        "//" => Some("write # for a comment"),
-        _ => None,
-    }
-}
+use crate::syntax::{ReadOptions, Spelling, Syntax};
+use crate::tokens::{Punct, Token, TokenKind, WORD_NUMBERS};
 
 /// What opens and closes a .bny docstring.
 const DOCSTRING_QUOTES: &str = "\"\"\"";
@@ -26,19 +9,15 @@ const DOCSTRING_QUOTES: &str = "\"\"\"";
 /// What the error of an unknown escape lists.
 const ESCAPES_TOLD: &str = r#"a string's escapes are \", \\, \n, \t, \r and \u{…}, a character's code in 1 to 6 hex digits"#;
 
-pub fn tokenize(source: &str, filename: &str, strict: bool) -> Result<Vec<Token>, BnError> {
-    tokenize_with(source, filename, strict, Syntax::Bn)
-}
-
-/// The tokens of a text in `syntax`: a .bny's are as written, `#` comments, `0x` colors, `>>`, its
-/// keywords, a docstring a string; [`crate::bny::blocks`] makes those of the .bn text out of them.
-pub fn tokenize_with(
+/// The tokens of a text: a .bny's are as written, `#` comments, `0x` colors, `>>`, its keywords, a
+/// docstring a string; [`crate::bny::blocks`] makes those of the .bn text out of them.
+pub fn tokenize(
     source: &str,
     filename: &str,
     strict: bool,
-    syntax: Syntax,
+    options: ReadOptions,
 ) -> Result<Vec<Token>, BnError> {
-    Ok(lex(source, filename, strict, syntax)?
+    Ok(lex(source, filename, strict, options.syntax)?
         .into_iter()
         .filter(|t| !t.is(TokenKind::Newline) && !(strict && t.is(TokenKind::Comment)))
         .map(|t| {
@@ -51,7 +30,7 @@ pub fn tokenize_with(
         .collect())
 }
 
-/// [`tokenize_with`]'s tokens; a .bny text's also hold a [`TokenKind::Newline`] at the end of each
+/// [`tokenize`]'s tokens; a .bny text's also hold a [`TokenKind::Newline`] at the end of each
 /// line, its comments even when strict, and its docstrings as [`TokenKind::Docstring`]: what its
 /// blocks are read from.
 pub(crate) fn lex(
@@ -60,7 +39,7 @@ pub(crate) fn lex(
     strict: bool,
     syntax: Syntax,
 ) -> Result<Vec<Token>, BnError> {
-    Lexer::new(source, filename, strict, syntax == Syntax::Bny).run()
+    Lexer::new(source, filename, strict, syntax.spelling()).run()
 }
 
 /// One pass over a source: `run` reads the token at the cursor until the end
@@ -69,8 +48,7 @@ struct Lexer<'a> {
     chars: Vec<char>,
     filename: &'a str,
     strict: bool,
-    bny: bool,
-    keywords: &'static [&'static str],
+    spelling: &'static Spelling,
     tokens: Vec<Token>,
     i: usize,
     line: usize,
@@ -78,13 +56,12 @@ struct Lexer<'a> {
 }
 
 impl<'a> Lexer<'a> {
-    fn new(source: &str, filename: &'a str, strict: bool, bny: bool) -> Self {
+    fn new(source: &str, filename: &'a str, strict: bool, spelling: &'static Spelling) -> Self {
         Lexer {
             chars: source.chars().collect(),
             filename,
             strict,
-            bny,
-            keywords: if bny { BNY_KEYWORDS } else { KEYWORDS },
+            spelling,
             tokens: Vec::new(),
             i: 0,
             line: 1,
@@ -141,41 +118,31 @@ impl<'a> Lexer<'a> {
         if c == ' ' || c == '\t' || c == '\r' {
             return self.blank(c);
         }
-        if self.bny && c == '#' {
-            self.comment(true);
-            return Ok(());
-        }
-        if self.bny && self.strict {
-            if let Some(word) = ["//", "|>", "?"].into_iter().find(|w| self.at(w)) {
-                let hint = bny_refused(word).unwrap_or("");
-                return Err(self.fail(format!("'{word}' is not .bny: {hint}")));
-            }
-        }
-        if self.bny && self.at(DOCSTRING_QUOTES) {
-            return self.docstring();
-        }
-        if self.bny && (self.at("0x") || self.at("0X")) {
-            return self.hex_color();
-        }
-        if self.bny && self.at(">>") {
-            self.tokens
-                .push(Token::new(Punct::Pipe.into(), ">>", self.line, self.col, 2));
-            self.i += 2;
-            self.col += 2;
-            return Ok(());
-        }
-        if self.at("//") {
-            self.comment(!self.strict);
-            return Ok(());
-        }
         if starts_name(c) {
             return self.word();
+        }
+        self.not_refused(|sign| self.at(sign))?;
+        if self.at(self.spelling.comment) || self.at("//") {
+            self.comment();
+            return Ok(());
+        }
+        if self.spelling.docstrings && self.at(DOCSTRING_QUOTES) {
+            return self.docstring();
+        }
+        if self.spelling.hex_color == "0x" && (self.at("0x") || self.at("0X")) {
+            return self.hex_color();
+        }
+        if self.at(self.spelling.pipe) {
+            let start = self.i;
+            self.i += self.spelling.pipe.len();
+            self.emit(Punct::Pipe.into(), self.spelling.pipe, start);
+            return Ok(());
         }
         if c.is_ascii_digit() {
             self.number();
             return Ok(());
         }
-        if c == '#' && !self.bny {
+        if c == '#' {
             self.frame_color();
             return Ok(());
         }
@@ -185,8 +152,19 @@ impl<'a> Lexer<'a> {
         self.punctuation(c)
     }
 
+    /// Fails when strict and the word or sign at the cursor, which `is` tells, is one the syntax
+    /// refuses.
+    fn not_refused(&self, is: impl Fn(&str) -> bool) -> Result<(), BnError> {
+        match self.spelling.refused.iter().find(|(word, _)| is(word)) {
+            Some((word, hint)) if self.strict => {
+                Err(self.fail(format!("'{word}' is not .bny: {hint}")))
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn newline(&mut self) {
-        if self.bny {
+        if !self.spelling.braces {
             self.tokens
                 .push(Token::new(TokenKind::Newline, "", self.line, self.col, 0));
         }
@@ -196,7 +174,7 @@ impl<'a> Lexer<'a> {
     }
 
     fn blank(&mut self, c: char) -> Result<(), BnError> {
-        if c == '\t' && self.bny && self.strict && self.in_indent() {
+        if c == '\t' && !self.spelling.braces && self.strict && self.in_indent() {
             return Err(self.fail("indent with spaces: a tab is no indentation in .bny"));
         }
         self.i += 1;
@@ -211,11 +189,12 @@ impl<'a> Lexer<'a> {
             .all(|c| c.is_whitespace())
     }
 
-    /// A comment up to the end of its line, a token when it is kept.
-    fn comment(&mut self, keep: bool) {
+    /// A comment up to the end of its line; strict, a token only where the indentation makes the
+    /// blocks, which hold it.
+    fn comment(&mut self) {
         let start = self.i;
         self.skip_while(|c| c != '\n');
-        if keep {
+        if !self.strict || !self.spelling.braces {
             let text = self.read_from(start);
             self.emit(TokenKind::Comment, text, start);
         }
@@ -313,12 +292,8 @@ impl<'a> Lexer<'a> {
         let start = self.i;
         self.skip_while(goes_on_name);
         let text = self.read_from(start);
-        if self.bny && self.strict {
-            if let Some(hint) = bny_refused(&text) {
-                return Err(self.fail(format!("'{text}' is not .bny: {hint}")));
-            }
-        }
-        let kind = if self.keywords.contains(&text.as_str()) {
+        self.not_refused(|word| word == text)?;
+        let kind = if self.spelling.keywords.contains(&text.as_str()) {
             TokenKind::Keyword
         } else if WORD_NUMBERS.contains(&text.as_str()) {
             TokenKind::Number
@@ -423,7 +398,7 @@ fn docstring(text: &str, pad: usize) -> String {
 /// string (`"a \"b\""` is `a "b"`), else none: what a quoted value outside the grammar (a
 /// directive of the head) reads by.
 pub fn string_literal(text: &str) -> Option<String> {
-    let tokens = tokenize(text, "", true).ok()?;
+    let tokens = tokenize(text, "", true, ReadOptions::default()).ok()?;
     match tokens.as_slice() {
         [t, _] if t.kind == TokenKind::String && t.width == text.chars().count() => {
             Some(t.text.clone())

@@ -3,7 +3,7 @@
 //! cases (python/tests/test_ternary.py).
 
 use base_node::ast::{AssignValue, Expr, Stmt};
-use base_node::{format_source, parse};
+use base_node::{format_source, parse, ReadOptions, Syntax};
 
 const SIG: &str =
     "geometry graph g(geometry: Geometry, a: Float, b: Float, i: Int, v: Vector, on: Bool) -> Geometry";
@@ -13,7 +13,12 @@ fn graph(body: &str) -> String {
 }
 
 fn value(text: &str) -> Expr {
-    let file = parse(&graph(&format!("  x = {text}")), "t.bn").unwrap();
+    let file = parse(
+        &graph(&format!("  x = {text}")),
+        "t.bn",
+        ReadOptions::default(),
+    )
+    .unwrap();
     match &file.graphs[0].body[0] {
         Stmt::Assign(a) => match &a.value {
             AssignValue::Expr(e) => e.clone(),
@@ -58,7 +63,12 @@ fn wants_both_branches() {
         ),
         ("on ? : b", "found ':'"),
     ] {
-        let err = parse(&graph(&format!("  x = {text}")), "t.bn").unwrap_err();
+        let err = parse(
+            &graph(&format!("  x = {text}")),
+            "t.bn",
+            ReadOptions::default(),
+        )
+        .unwrap_err();
         assert!(err.to_string().contains(message), "{text}: {err}");
     }
 }
@@ -78,14 +88,29 @@ fn prints_back_with_the_parentheses_it_needs() {
         "  x = Switch(switch: on ? a : b, true_: on ? (1.0, 0.0, 0.0) : v)",
         "  x = SeparateXYZ(vector: on ? v : (0.0, 0.0, 1.0)).z",
     ] {
-        assert_eq!(format_source(&graph(body), "t.bn").unwrap(), graph(body));
+        assert_eq!(
+            format_source(&graph(body), "t.bn", ReadOptions::default(), Syntax::Bn).unwrap(),
+            graph(body)
+        );
     }
     assert_eq!(
-        format_source(&graph("  x = (on) ? (a) : (a > b ? b : 0.0)"), "t.bn").unwrap(),
+        format_source(
+            &graph("  x = (on) ? (a) : (a > b ? b : 0.0)"),
+            "t.bn",
+            ReadOptions::default(),
+            Syntax::Bn
+        )
+        .unwrap(),
         graph("  x = on ? a : a > b ? b : 0.0")
     );
     assert_eq!(
-        format_source(&graph("  x = on?a:b  // this one"), "t.bn").unwrap(),
+        format_source(
+            &graph("  x = on?a:b  // this one"),
+            "t.bn",
+            ReadOptions::default(),
+            Syntax::Bn
+        )
+        .unwrap(),
         graph("  x = on ? a : b  // this one")
     );
 }
@@ -95,20 +120,17 @@ fn a_long_one_breaks_before_each_branch() {
     let long = "  x = a_condition_with_a_long_name_of_its_own > another_long_name_for_the_other_side ? \
                 the_first_branch_and_its_long_name * 2.0 : the_second_branch_and_its_long_name + 1.0";
     assert_eq!(
-        format_source(&graph(long), "t.bn").unwrap(),
+        format_source(&graph(long), "t.bn", ReadOptions::default(), Syntax::Bn).unwrap(),
         graph(
             "  x = a_condition_with_a_long_name_of_its_own > another_long_name_for_the_other_side\n    \
              ? the_first_branch_and_its_long_name * 2.0\n    \
              : the_second_branch_and_its_long_name + 1.0"
         )
     );
-    let nested = format_source(
-        &graph(
+    let nested = format_source(&graph(
             "  x = on ? a : a_condition_with_a_long_name_of_its_own > another_long_name_for_the_other_side ? \
              the_first_branch_and_its_long_name * 2.0 + another_term_to_make_it_long : the_second_branch + 1.0",
-        ),
-        "t.bn",
-    )
+        ), "t.bn", ReadOptions::default(), Syntax::Bn)
     .unwrap();
     assert_eq!(
         nested,
@@ -119,5 +141,8 @@ fn a_long_one_breaks_before_each_branch() {
              : the_second_branch + 1.0"
         )
     );
-    assert_eq!(format_source(&nested, "t.bn").unwrap(), nested);
+    assert_eq!(
+        format_source(&nested, "t.bn", ReadOptions::default(), Syntax::Bn).unwrap(),
+        nested
+    );
 }

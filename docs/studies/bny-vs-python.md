@@ -17,8 +17,8 @@ asked on the Blender forum: why a language of its own, rather than Python?
 ## Method
 
 - Every `.bny` block is printed by the formatter of this repository from a `.bn` source,
-  `format_source(source, to="bny")`, and is a fixed point of it: `format_source(text, syntax="bny")`
-  gives it back unchanged.
+  `format_source(source, to=Syntax.BNY)`, and is a fixed point of it:
+  `format_source(text, syntax=Syntax.BNY)` gives it back unchanged.
 - Every `python` block passes `ast.parse(text, feature_version=(3, 12))`. The Python is never run:
   it is a spelling, read back into the same syntax tree.
 - Each case ends with a mark: ✅ natural Python, ⚠️ valid but forced (a convention to learn, quotes,

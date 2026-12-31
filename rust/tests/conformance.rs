@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::Path;
 
-use base_node::{format_source, format_source_with, parse, Syntax};
+use base_node::{format_source, parse, ReadOptions, Syntax};
 
 /// Every `.bn` of `conformance/` is in `manifest.json`, which says what it holds: its types, its
 /// graphs with their inputs and outputs, and whether it is already in canonical form
@@ -37,7 +37,7 @@ fn the_manifest_says_what_each_text_holds() {
     for entry in entries {
         let filename = entry["file"].as_str().unwrap();
         let src = fs::read_to_string(dir.join(filename)).unwrap();
-        let file = parse(&src, filename)
+        let file = parse(&src, filename, ReadOptions::default())
             .unwrap_or_else(|e| panic!("Parse error on conformance {filename}: {e}"));
 
         let types: Vec<&str> = file.types.iter().map(|t| t.name()).collect();
@@ -103,7 +103,7 @@ fn the_manifest_says_what_each_text_holds() {
             );
         }
 
-        let formatted = format_source(&src, filename)
+        let formatted = format_source(&src, filename, ReadOptions::default(), Syntax::Bn)
             .unwrap_or_else(|e| panic!("Formatting error on conformance {filename}: {e}"));
         assert_eq!(
             formatted == src,
@@ -111,7 +111,7 @@ fn the_manifest_says_what_each_text_holds() {
             "{filename}: canonically_formatted"
         );
         assert_eq!(
-            format_source(&formatted, filename).unwrap(),
+            format_source(&formatted, filename, ReadOptions::default(), Syntax::Bn).unwrap(),
             formatted,
             "{filename}: canonical formatting is not idempotent"
         );
@@ -152,10 +152,18 @@ fn records_enums_with_match_read_as_python_reads_them() {
             continue;
         };
         let name = case["name"].as_str().unwrap();
-        let bny = format_source_with(formatted, "case.bn", Syntax::Bn, Syntax::Bny)
+        let bny = format_source(formatted, "case.bn", ReadOptions::default(), Syntax::Bny)
             .unwrap_or_else(|e| panic!("{name}: {e}"));
-        let back = format_source_with(&bny, "case.bny", Syntax::Bny, Syntax::Bn)
-            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let back = format_source(
+            &bny,
+            "case.bny",
+            ReadOptions {
+                syntax: Syntax::Bny,
+                ..Default::default()
+            },
+            Syntax::Bn,
+        )
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(back, formatted, "{name}");
     }
 }
@@ -172,8 +180,16 @@ fn annotations_read_as_python_reads_them() {
         let name = case["name"].as_str().unwrap();
         let text = case["text"].as_str().unwrap();
         if case["syntax"].as_str() == Some("bny") {
-            let bn = format_source_with(text, "case.bny", Syntax::Bny, Syntax::Bn)
-                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let bn = format_source(
+                text,
+                "case.bny",
+                ReadOptions {
+                    syntax: Syntax::Bny,
+                    ..Default::default()
+                },
+                Syntax::Bn,
+            )
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
             assert_eq!(bn, case["formatted"].as_str().unwrap(), "{name}");
             continue;
         }
@@ -184,10 +200,18 @@ fn annotations_read_as_python_reads_them() {
         if case["bny"].as_bool() == Some(false) {
             continue;
         }
-        let bny = format_source_with(formatted, "case.bn", Syntax::Bn, Syntax::Bny)
+        let bny = format_source(formatted, "case.bn", ReadOptions::default(), Syntax::Bny)
             .unwrap_or_else(|e| panic!("{name}: {e}"));
-        let back = format_source_with(&bny, "case.bny", Syntax::Bny, Syntax::Bn)
-            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let back = format_source(
+            &bny,
+            "case.bny",
+            ReadOptions {
+                syntax: Syntax::Bny,
+                ..Default::default()
+            },
+            Syntax::Bn,
+        )
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(back, formatted, "{name}");
     }
     read_cases(&bn_cases);
@@ -207,15 +231,15 @@ fn read_cases(cases: &[serde_json::Value]) {
         let name = case["name"].as_str().unwrap();
         let text = case["text"].as_str().unwrap();
         if let Some(error) = case["error"].as_str() {
-            let e = parse(text, "case.bn").expect_err(name);
+            let e = parse(text, "case.bn", ReadOptions::default()).expect_err(name);
             let d = &e.diagnostics[0];
             assert_eq!(format!("{}:{}", d.line, d.col), error, "{name}");
             if let Some(message) = case["message"].as_str() {
                 assert_eq!(d.message, message, "{name}");
             }
         } else {
-            let formatted =
-                format_source(text, "case.bn").unwrap_or_else(|e| panic!("{name}: {e}"));
+            let formatted = format_source(text, "case.bn", ReadOptions::default(), Syntax::Bn)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
             assert_eq!(formatted, case["formatted"].as_str().unwrap(), "{name}");
         }
     }
@@ -231,7 +255,12 @@ fn test_versioning() {
 #[test]
 fn a_missing_tree_kind_names_no_kind() {
     // The kinds of tree are a host's: the core says only that one is expected
-    let e = parse("12 graph g() -> Float {\n  return 1.0\n}\n", "g.bn").unwrap_err();
+    let e = parse(
+        "12 graph g() -> Float {\n  return 1.0\n}\n",
+        "g.bn",
+        ReadOptions::default(),
+    )
+    .unwrap_err();
     assert_eq!(e.diagnostics[0].message, "expected tree kind, found '12'");
 }
 
@@ -241,7 +270,7 @@ fn a_graph_marked_deprecated_is_read_and_written_back() {
     // of a text warns of it (a host library's checker)
     let src = "kind(deprecated: \"use twice\") graph double(x: Float) -> Float {\n  return x * 2.0\n}\n\n\
                kind(deprecated: true) graph half(x: Float) -> Float {\n  return x / 2.0\n}\n";
-    let file = parse(src, "old.bn").unwrap();
+    let file = parse(src, "old.bn", ReadOptions::default()).unwrap();
     let said: Vec<_> = file
         .graphs
         .iter()
@@ -255,5 +284,8 @@ fn a_graph_marked_deprecated_is_read_and_written_back() {
         said[1],
         (Some("deprecated"), base_node::ast::Expr::Bool(b)) if b.value
     ));
-    assert_eq!(format_source(src, "old.bn").unwrap(), src);
+    assert_eq!(
+        format_source(src, "old.bn", ReadOptions::default(), Syntax::Bn).unwrap(),
+        src
+    );
 }

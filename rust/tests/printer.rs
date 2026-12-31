@@ -4,7 +4,7 @@
 
 use std::fs;
 
-use base_node::format_source;
+use base_node::{format_source, ReadOptions, Syntax};
 
 #[test]
 fn the_printer_lays_texts_out_as_python_does() {
@@ -17,10 +17,11 @@ fn the_printer_lays_texts_out_as_python_does() {
         let name = case["name"].as_str().unwrap();
         let text = case["text"].as_str().unwrap();
         let formatted = case["formatted"].as_str().unwrap();
-        let printed = format_source(text, "case.bn").unwrap_or_else(|e| panic!("{name}: {e}"));
+        let printed = format_source(text, "case.bn", ReadOptions::default(), Syntax::Bn)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(printed, formatted, "{name}");
         assert_eq!(
-            format_source(&printed, "case.bn").unwrap(),
+            format_source(&printed, "case.bn", ReadOptions::default(), Syntax::Bn).unwrap(),
             formatted,
             "{name}: not a fixed point"
         );

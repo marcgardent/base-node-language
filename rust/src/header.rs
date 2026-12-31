@@ -24,7 +24,7 @@ use serde::Serialize;
 use crate::ast::is_bare;
 use crate::errors::{BnError, Diagnostic};
 use crate::lexer::string_literal;
-use crate::syntax::Syntax;
+use crate::syntax::{ReadOptions, Refuse};
 
 const TEXT: [&str; 5] = ["title", "author", "license", "version", "edition"];
 const KNOWN: [&str; 8] = [
@@ -68,14 +68,9 @@ pub struct Directive {
     pub col: usize,
 }
 
-/// The directives of the head of `source`, as written.
-pub fn directives(source: &str) -> Vec<Directive> {
-    directives_in(source, Syntax::Bn)
-}
-
-/// The directives of the head of a source in `syntax`: `# @module m` in a .bny.
-pub fn directives_in(source: &str, syntax: Syntax) -> Vec<Directive> {
-    let marker = syntax.comment();
+/// The directives of the head of `source`, as written: `// @module m`, or `# @module m` in a .bny.
+pub fn directives(source: &str, options: ReadOptions) -> Vec<Directive> {
+    let marker = options.syntax.comment();
     let mut out = Vec::new();
     for (number, raw) in source.lines().enumerate() {
         let text = raw.trim();
@@ -160,14 +155,9 @@ fn unknown_edition(value: &str) -> String {
 }
 
 /// The diagnostic of the `@edition` of a source when this reader does not know that edition.
-pub fn edition_error(source: &str, filename: &str) -> Option<Diagnostic> {
-    edition_error_in(source, filename, Syntax::Bn)
-}
-
-/// The same, of a source in `syntax`.
-pub fn edition_error_in(source: &str, filename: &str, syntax: Syntax) -> Option<Diagnostic> {
+pub fn edition_error(source: &str, filename: &str, options: ReadOptions) -> Option<Diagnostic> {
     // The first one written is the file's: a second is an error of the head
-    let d = directives_in(source, syntax)
+    let d = directives(source, options)
         .into_iter()
         .find(|d| d.name == "edition")?;
     let value = unquoted(&d.value);
@@ -196,58 +186,21 @@ impl Head {
     }
 }
 
-/// The head of a .bn source, read: nothing fails.
-///
-/// `targets` are the names the caller accepts after `@target`: with none, any name is read.
-/// `extra` are the directives of the caller: [`Head::get`] gives each as written, and the caller
-/// adds to the diagnostics what it finds.
-pub fn read_head(source: &str, filename: &str, targets: &[&str], extra: &[&str]) -> Head {
-    read_head_in(source, filename, targets, extra, Syntax::Bn)
-}
-
-/// The same, of a source in `syntax`.
-pub fn read_head_in(
-    source: &str,
-    filename: &str,
-    targets: &[&str],
-    extra: &[&str],
-    syntax: Syntax,
-) -> Head {
-    let refuse = |word: &str| {
+/// The head of a source, read: nothing fails. The caller adds to the diagnostics what it finds.
+pub fn read_head(source: &str, filename: &str, options: ReadOptions) -> Head {
+    let ReadOptions { targets, extra, .. } = options;
+    let one_of = |word: &str| {
         (!targets.is_empty() && !targets.contains(&word))
             .then(|| format!("one of {}", targets.join(", ")))
     };
-    read_head_by_in(source, filename, &refuse, extra, syntax)
-}
-
-/// The same, for a caller whose targets are more than a list of names: `refuse` says of a name as
-/// written why it is refused (what follows `@target '<name>': `), or none. A name is written
-/// `name`, `name@version` or either with words after it, spaces apart: what the version and the
-/// words mean is the caller's.
-pub fn read_head_by(
-    source: &str,
-    filename: &str,
-    refuse: &dyn Fn(&str) -> Option<String>,
-    extra: &[&str],
-) -> Head {
-    read_head_by_in(source, filename, refuse, extra, Syntax::Bn)
-}
-
-/// The same, of a source in `syntax`.
-pub fn read_head_by_in(
-    source: &str,
-    filename: &str,
-    refuse: &dyn Fn(&str) -> Option<String>,
-    extra: &[&str],
-    syntax: Syntax,
-) -> Head {
+    let refuse = options.refuse.unwrap_or(&one_of);
     let mut h = Header::default();
     let mut errors = Errors {
         filename,
         diagnostics: Vec::new(),
     };
     let written = written_once(
-        directives_in(source, syntax),
+        directives(source, options),
         extra,
         &mut h.lines,
         &mut errors,
@@ -331,11 +284,7 @@ fn written_once(
 }
 
 /// The names of `@target a, b`, each once, those `refuse` refuses left out with an error.
-fn target_names(
-    d: &Directive,
-    refuse: &dyn Fn(&str) -> Option<String>,
-    errors: &mut Errors,
-) -> Vec<String> {
+fn target_names(d: &Directive, refuse: Refuse, errors: &mut Errors) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut at = d.col;
     for part in d.value.split(',') {
@@ -392,20 +341,9 @@ fn writer(d: &Directive, errors: &mut Errors) -> Option<Written> {
     None
 }
 
-/// The checked header of a .bn source. Fails on a malformed directive. `targets` are the names
-/// accepted after `@target`: with none, any name is read.
-pub fn header(source: &str, filename: &str, targets: &[&str]) -> Result<Header, BnError> {
-    header_in(source, filename, targets, Syntax::Bn)
-}
-
-/// The checked header of a source in `syntax`, a .bny's `# @module m` lines.
-pub fn header_in(
-    source: &str,
-    filename: &str,
-    targets: &[&str],
-    syntax: Syntax,
-) -> Result<Header, BnError> {
-    let head = read_head_in(source, filename, targets, &[], syntax);
+/// The checked header of a source. Fails on a malformed directive.
+pub fn header(source: &str, filename: &str, options: ReadOptions) -> Result<Header, BnError> {
+    let head = read_head(source, filename, options);
     if head.diagnostics.is_empty() {
         Ok(head.header)
     } else {

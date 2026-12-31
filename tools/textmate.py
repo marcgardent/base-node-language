@@ -19,9 +19,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "python"))
 
-from base_node.lexer import ESCAPES, KEYWORDS, WORD_NUMBERS  # noqa: E402
+from base_node.lexer import ESCAPES, WORD_NUMBERS  # noqa: E402
 from base_node.names import RESERVED  # noqa: E402
 from base_node.parser import TYPE_WORDS, ZONE_NAMES  # noqa: E402
+from base_node.syntax import Syntax  # noqa: E402
 
 OUT = ROOT / "editors" / "textmate" / "base-node.tmLanguage.json"
 SCOPE = "source.bn"
@@ -38,7 +39,7 @@ TYPE = r"[A-Z](?:[_\p{L}\p{Nd}]*[a-z][_\p{L}\p{Nd}]*)?(?![_\p{L}\p{Nd}])"
 TYPE_ARGS = rf"<\s*{TYPE}(?:\s*,\s*{TYPE})*\s*>"
 NUMBER = r"(?<![_\p{L}\p{Nd}])\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?![_\p{L}\p{Nd}])"
 
-OPERATOR_WORDS = sorted((KEYWORDS | RESERVED) - {"graph", "return", "true", "false"} - WORD_NUMBERS)
+OPERATOR_WORDS = sorted((Syntax.BN.spelling.keywords | RESERVED) - {"graph", "return", "true", "false"} - WORD_NUMBERS)
 BOOLEANS = ["true", "false"]
 BODY_NAMES = sorted({name for names in ZONE_NAMES.values() for name in names})
 ESCAPE_CHARS = "".join("\\\\" if c == "\\" else c for c in sorted(ESCAPES))

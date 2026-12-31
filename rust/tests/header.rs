@@ -3,26 +3,29 @@
 //! `python/base_node/header.py`; what a host makes of the head is tested with its library.
 
 use base_node::header::directives;
-use base_node::{header, read_head};
+use base_node::{header, read_head, ReadOptions, Syntax};
 
 const GRAPH: &str = "kind graph g() -> Float {\n  return 1.0\n}\n";
 
 fn errors(source: &str, targets: &[&str]) -> Vec<(usize, usize, String)> {
-    header(source, "f.bn", targets)
-        .unwrap_err()
-        .diagnostics
-        .into_iter()
-        .map(|d| (d.line, d.col, d.message))
-        .collect()
+    header(
+        source,
+        "f.bn",
+        ReadOptions {
+            targets,
+            ..Default::default()
+        },
+    )
+    .unwrap_err()
+    .diagnostics
+    .into_iter()
+    .map(|d| (d.line, d.col, d.message))
+    .collect()
 }
 
 #[test]
 fn text_directives_and_quotes() {
-    let h = header(
-        &format!("// @module waves\n// @title \"Waves\"\n// @author Marc G.\n// @license MIT OR Apache-2.0\n// @version 1.2.0\n// @edition 2026\n\n{GRAPH}"),
-        "f.bn",
-        &[],
-    )
+    let h = header(&format!("// @module waves\n// @title \"Waves\"\n// @author Marc G.\n// @license MIT OR Apache-2.0\n// @version 1.2.0\n// @edition 2026\n\n{GRAPH}"), "f.bn", ReadOptions::default())
     .unwrap();
     assert_eq!(h.module.as_deref(), Some("waves"));
     assert_eq!(h.title.as_deref(), Some("Waves"));
@@ -37,22 +40,34 @@ fn text_directives_and_quotes() {
 #[test]
 fn only_the_head_holds_directives() {
     let src = format!("// a note\n\n// @title A\n{GRAPH}// @title B\n");
-    let found = directives(&src);
+    let found = directives(&src, ReadOptions::default());
     assert_eq!(found.len(), 1);
     assert_eq!(
         (found[0].name.as_str(), found[0].line, found[0].col),
         ("title", 3, 11)
     );
     // No space before the value: a comment
-    assert!(directives("// @title\"A\"\n").is_empty());
+    assert!(directives("// @title\"A\"\n", ReadOptions::default()).is_empty());
 }
 
 #[test]
 fn any_name_is_a_target_unless_the_caller_names_them() {
     let src = format!("// @target \"here\", there, here\n\n{GRAPH}");
-    assert_eq!(header(&src, "f.bn", &[]).unwrap().target, ["here", "there"]);
     assert_eq!(
-        header(&src, "f.bn", &["here", "there"]).unwrap().target,
+        header(&src, "f.bn", ReadOptions::default()).unwrap().target,
+        ["here", "there"]
+    );
+    assert_eq!(
+        header(
+            &src,
+            "f.bn",
+            ReadOptions {
+                targets: &["here", "there"],
+                ..Default::default()
+            }
+        )
+        .unwrap()
+        .target,
         ["here", "there"]
     );
     assert_eq!(
@@ -94,8 +109,8 @@ fn an_edition_this_reader_does_not_know() {
     let src = format!("// A text of later\n// @edition 2028\n{GRAPH}");
     assert_eq!(errors(&src, &[]), [(2, 13, unknown.clone())]);
     for e in [
-        base_node::parse(&src, "f.bn").unwrap_err(),
-        base_node::format_source(&src, "f.bn").unwrap_err(),
+        base_node::parse(&src, "f.bn", ReadOptions::default()).unwrap_err(),
+        base_node::format_source(&src, "f.bn", ReadOptions::default(), Syntax::Bn).unwrap_err(),
     ] {
         let d = &e.diagnostics[0];
         assert_eq!(e.diagnostics.len(), 1);
@@ -111,24 +126,39 @@ fn an_edition_this_reader_does_not_know() {
     // The one it knows, quoted or not, and none at all: the latest
     for head in ["// @edition 2026\n", "// @edition \"2026\"\n", ""] {
         let src = format!("{head}{GRAPH}");
-        assert!(base_node::parse(&src, "f.bn").is_ok());
-        assert!(base_node::format_source(&src, "f.bn").is_ok());
+        assert!(base_node::parse(&src, "f.bn", ReadOptions::default()).is_ok());
+        assert!(base_node::format_source(&src, "f.bn", ReadOptions::default(), Syntax::Bn).is_ok());
     }
-    assert_eq!(header(GRAPH, "f.bn", &[]).unwrap().edition, None);
+    assert_eq!(
+        header(GRAPH, "f.bn", ReadOptions::default())
+            .unwrap()
+            .edition,
+        None
+    );
     // Only the head names the edition: a comment under the first graph is a comment
-    assert!(base_node::parse(&format!("{GRAPH}// @edition 2028\n"), "f.bn").is_ok());
+    assert!(base_node::parse(
+        &format!("{GRAPH}// @edition 2028\n"),
+        "f.bn",
+        ReadOptions::default()
+    )
+    .is_ok());
     // Written twice, the first is the file's; with no value, the head says so
     assert_eq!(
         errors(&format!("// @edition 2026\n// @edition 2028\n{GRAPH}"), &[]),
         [(2, 13, "@edition is already set on line 1".to_owned())]
     );
-    assert!(base_node::parse(&format!("// @edition\n{GRAPH}"), "f.bn").is_ok());
+    assert!(base_node::parse(
+        &format!("// @edition\n{GRAPH}"),
+        "f.bn",
+        ReadOptions::default()
+    )
+    .is_ok());
 }
 
 #[test]
 fn the_text_is_not_parsed() {
     // The head is read from the comments alone: a syntax error below is the parser's to tell
-    let h = header("// @title x\nkind graph (", "f.bn", &[]).unwrap();
+    let h = header("// @title x\nkind graph (", "f.bn", ReadOptions::default()).unwrap();
     assert_eq!(h.title.as_deref(), Some("x"));
 }
 
@@ -138,8 +168,15 @@ fn a_host_s_directives_are_given_back_as_written() {
         "// @title A\n// @mine  \"one\", two\n// @other\n// @mine again\n// @unknown x\n{GRAPH}"
     );
     // Without the host naming them, they are comments
-    assert!(header(&src, "f.bn", &[]).is_ok());
-    let head = read_head(&src, "f.bn", &[], &["mine", "other", "absent"]);
+    assert!(header(&src, "f.bn", ReadOptions::default()).is_ok());
+    let head = read_head(
+        &src,
+        "f.bn",
+        ReadOptions {
+            extra: &["mine", "other", "absent"],
+            ..Default::default()
+        },
+    );
     let mine = head.get("mine").unwrap();
     assert_eq!(
         (mine.value.as_str(), mine.line, mine.col),
@@ -174,7 +211,7 @@ fn text_directives_read_escapes() {
         r#"// @target "blender@5.3", "oth\u{65}r""#,
         r#"// @module "waves""#,
     );
-    let h = header(&src, "f.bn", &[]).unwrap();
+    let h = header(&src, "f.bn", ReadOptions::default()).unwrap();
     assert_eq!(h.title.as_deref(), Some("Say \"hi\" \u{1F600}"));
     assert_eq!(h.author.as_deref(), Some("A\\B"));
     assert_eq!(h.target, ["blender@5.3", "other"]);
@@ -183,11 +220,16 @@ fn text_directives_read_escapes() {
     let h = header(
         &format!("// @title \"Waves\" and \"Ripples\"\n{GRAPH}"),
         "f.bn",
-        &[],
+        ReadOptions::default(),
     )
     .unwrap();
     assert_eq!(h.title.as_deref(), Some("\"Waves\" and \"Ripples\""));
-    let h = header(&format!("// @title \"Waves\n{GRAPH}"), "f.bn", &[]).unwrap();
+    let h = header(
+        &format!("// @title \"Waves\n{GRAPH}"),
+        "f.bn",
+        ReadOptions::default(),
+    )
+    .unwrap();
     assert_eq!(h.title.as_deref(), Some("\"Waves"));
 }
 
@@ -195,8 +237,6 @@ fn text_directives_read_escapes() {
 /// errors, each `line:col message`.
 #[test]
 fn the_tool_that_wrote_a_text_reads_as_the_cases_say() {
-    use base_node::header::read_head_in;
-    use base_node::Syntax;
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../conformance/written-cases.json"
@@ -209,7 +249,14 @@ fn the_tool_that_wrote_a_text_reads_as_the_cases_say() {
             "bny" => (Syntax::Bny, ""),
             _ => (Syntax::Bn, GRAPH),
         };
-        let read = read_head_in(&format!("{head}\n{body}"), "t.bn", &[], &[], syntax);
+        let read = read_head(
+            &format!("{head}\n{body}"),
+            "t.bn",
+            ReadOptions {
+                syntax,
+                ..Default::default()
+            },
+        );
         let written = read
             .header
             .written

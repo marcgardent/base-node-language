@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from base_node import BnError, format_source, parse
+from base_node import BnError, Syntax, format_source, parse
 from base_node_cli.cli import main as cli_main
 
 MANIFEST_PATH = Path(__file__).resolve().parents[2] / "conformance" / "manifest.json"
@@ -119,8 +119,8 @@ def test_records_enums_with_match_read_as_rust_reads_them(case):
     their .bny goes there and back."""
     read_as_written(case)
     if "formatted" in case:
-        bny = format_source(case["formatted"], to="bny")
-        assert format_source(bny, syntax="bny", to="bn") == case["formatted"]
+        bny = format_source(case["formatted"], to=Syntax.BNY)
+        assert format_source(bny, syntax=Syntax.BNY, to=Syntax.BN) == case["formatted"]
 
 
 ANNOTATION_CASES = json.loads((CONFORMANCE_DIR / "annotation-cases.json").read_text(encoding="utf-8"))["cases"]
@@ -131,12 +131,12 @@ def test_annotations_read_as_rust_reads_them(case):
     """`@look`, `@frame` and a host's annotations: read and printed as rust/tests/conformance.rs
     does, and their .bny goes there and back."""
     if case.get("syntax") == "bny":
-        assert format_source(case["text"], syntax="bny", to="bn") == case["formatted"]
+        assert format_source(case["text"], syntax=Syntax.BNY, to=Syntax.BN) == case["formatted"]
         return
     read_as_written(case)
     if "formatted" in case and case.get("bny", True):
-        bny = format_source(case["formatted"], to="bny")
-        assert format_source(bny, syntax="bny", to="bn") == case["formatted"]
+        bny = format_source(case["formatted"], to=Syntax.BNY)
+        assert format_source(bny, syntax=Syntax.BNY, to=Syntax.BN) == case["formatted"]
 
 
 def read_as_written(case):

@@ -10,7 +10,8 @@ import math
 from . import ast, colors
 from .errors import BnError, Diagnostic
 from .header import edition_error
-from .lexer import WORD_NUMBERS, lex, tokenize
+from .lexer import WORD_NUMBERS, lex
+from .syntax import Syntax
 
 # How the comparisons are spelled, and the products of two vectors: AZERTY has neither sign of
 # these, `dot` and `cross` are written in their place (the editor swaps them as you type), `·` too
@@ -45,8 +46,8 @@ def too_deep(filename, line=1, col=1, limit=MAX_NESTING):
     return BnError([Diagnostic(filename, line, col, f"nested too deeply: at most {limit} levels")])
 
 
-def parse(source, filename="<text>", syntax="bn"):
-    """The syntax tree of a text: a .bn, or a .bny with `syntax="bny"`, which reads to the same tree."""
+def parse(source, filename="<text>", syntax=Syntax.BN):
+    """The syntax tree of a text: a .bn, or a .bny with `Syntax.BNY`, which reads to the same tree."""
     return read(source, filename, syntax)[0]
 
 
@@ -59,11 +60,11 @@ def read(source, filename, syntax):
     if edition is not None:
         raise BnError([edition])
     try:
-        if syntax == "bny":
+        tokens = lex(source, filename, syntax=syntax)
+        if syntax is Syntax.BNY:
             from .bny import blocks
-            parser = Parser(blocks(lex(source, filename, syntax="bny"), filename), filename, bny=True)
-        else:
-            parser = Parser(tokenize(source, filename), filename)
+            tokens = blocks(tokens, filename)
+        parser = Parser(tokens, filename, syntax)
         return parser.file(), parser
     except RecursionError:
         # The limits keep the parser far from it; a caller already deep in its own stack may not be
@@ -71,11 +72,11 @@ def read(source, filename, syntax):
 
 
 class Parser:
-    def __init__(self, tokens, filename, bny=False, turned=False):
+    def __init__(self, tokens, filename, syntax=Syntax.BN, turned=False):
         self.tokens = tokens
-        self.bny = bny  # tokens of a .bny text
+        self.docstrings = syntax.spelling.docstrings  # a graph's description is one
         # Its ternary is `a if c else b`, that of a .bn `c ? a : b`; `turned`, that of the other (turn.py)
-        self.value_first = bny != turned
+        self.value_first = syntax.spelling.value_first != turned
         # Index of the first token of a ternary -> those of its two operators and of the token after it
         self.ternaries = {}
         self.filename = filename
@@ -304,9 +305,9 @@ class Parser:
         return self.peek(i).kind == ">" and self.peek(i + 1).kind in ("(", "[")
 
     def at_docstring(self):
-        """In a .bny, the docstring: a string alone on its line, where a frame's title has its
+        """The docstring of a .bny: a string alone on its line, where a frame's title has its
         color or its block after it on the same line."""
-        return self.bny and self.at("STRING") and self.peek().line > self.tok.line
+        return self.docstrings and self.at("STRING") and self.peek().line > self.tok.line
 
     def before_framed_block(self):
         """A string, then `{ … } @frame` ahead."""

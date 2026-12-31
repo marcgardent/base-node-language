@@ -84,8 +84,8 @@ ast = bn.parse(source)                  # raises bn.BnError, its .diagnostics at
 formatted = bn.format_source(source)    # the canonical layout, comments kept
 head = bn.header(source)                # @module, @version, @edition, @target, @title, @author, @license
 
-tree = bn.parse(source, "f.bny", "bny") # the same tree from a .bny
-bny = bn.format_source(source, to="bny")  # a .bn printed as its .bny, comments kept
+bny = bn.format_source(source, to=bn.Syntax.BNY)   # a .bn printed as its .bny, comments kept
+tree = bn.parse(bny, "f.bny", bn.Syntax.BNY)       # the same tree from a .bny
 ```
 
 ```bash
@@ -109,13 +109,14 @@ base-node = { git = "https://github.com/marcgardent/base-node-language.git", bra
 ```
 
 ```rust
-use base_node::{format_source, format_source_with, parse, parse_with, Syntax};
+use base_node::{format_source, parse, ReadOptions, Syntax};
 
-let file = parse(src, "example.bn")?;
-let formatted = format_source(src, "example.bn")?;
+let file = parse(src, "example.bn", ReadOptions::default())?;
+let formatted = format_source(src, "example.bn", ReadOptions::default(), Syntax::Bn)?;
 // .bny: Syntax::of(name) by the extension
-let bny = format_source_with(src, "example.bn", Syntax::Bn, Syntax::Bny)?;
-let tree = parse_with(&bny, "example.bny", Syntax::Bny)?;
+let bny = format_source(src, "example.bn", ReadOptions::default(), Syntax::Bny)?;
+let options = ReadOptions { syntax: Syntax::Bny, ..Default::default() };
+let tree = parse(&bny, "example.bny", options)?;
 ```
 
 ## A host

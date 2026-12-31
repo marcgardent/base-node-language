@@ -3,12 +3,12 @@
 //! read by conformance.rs; these look at the tree.
 
 use base_node::ast::{AssignValue, Call, Expr, Stmt};
-use base_node::{parse, tokenize, Punct, TokenKind};
+use base_node::{parse, tokenize, Punct, ReadOptions, Syntax, TokenKind};
 
 const HEAD: &str = "kind graph g(a: Float, s: String) -> Float {\n";
 
 fn assigned(src: &str, n: usize) -> AssignValue {
-    let file = parse(src, "s.bn").unwrap_or_else(|e| panic!("{e}"));
+    let file = parse(src, "s.bn", ReadOptions::default()).unwrap_or_else(|e| panic!("{e}"));
     match &file.graphs[0].body[n] {
         Stmt::Assign(a) => a.value.clone(),
         other => panic!("{other:?}"),
@@ -24,14 +24,19 @@ fn call_of(line: &str) -> Call {
 }
 
 fn refused(line: &str) -> (usize, usize, String) {
-    let e = parse(&format!("{HEAD}  {line}\n  return a\n}}\n"), "s.bn").unwrap_err();
+    let e = parse(
+        &format!("{HEAD}  {line}\n  return a\n}}\n"),
+        "s.bn",
+        ReadOptions::default(),
+    )
+    .unwrap_err();
     let d = &e.diagnostics[0];
     (d.line, d.col, d.message.clone())
 }
 
 #[test]
 fn brackets_are_tokens() {
-    let kinds: Vec<TokenKind> = tokenize("M[X]()", "s.bn", true)
+    let kinds: Vec<TokenKind> = tokenize("M[X]()", "s.bn", true, ReadOptions::default())
         .unwrap()
         .into_iter()
         .take(5)
@@ -154,7 +159,10 @@ fn printed_back() {
     let src = format!(
         "{HEAD}  x = Math[ADD, use_clamp: true](Value: a, Value_001: 2.0)\n  return x\n}}\n"
     );
-    assert_eq!(base_node::format_source(&src, "s.bn").unwrap(), src);
+    assert_eq!(
+        base_node::format_source(&src, "s.bn", ReadOptions::default(), Syntax::Bn).unwrap(),
+        src
+    );
 }
 
 #[test]

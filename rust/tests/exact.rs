@@ -4,14 +4,14 @@
 
 use base_node::ast::{call_name, key, quote, snake, AssignValue, Expr, Stmt};
 use base_node::format::format_expr;
-use base_node::{format_source, parse, tokenize, TokenKind};
+use base_node::{format_source, parse, tokenize, ReadOptions, Syntax, TokenKind};
 
 const HEAD: &str = "geometry graph g(a: Float) -> Float {\n";
 
 /// The value of `x = …`, the first statement of a graph.
 fn value(source: &str) -> Expr {
     let text = format!("{HEAD}  x = {source}\n  return a\n}}\n");
-    let file = parse(&text, "x.bn").unwrap_or_else(|e| panic!("{e}"));
+    let file = parse(&text, "x.bn", ReadOptions::default()).unwrap_or_else(|e| panic!("{e}"));
     match &file.graphs[0].body[0] {
         Stmt::Assign(a) => match &a.value {
             AssignValue::Expr(e) => e.clone(),
@@ -47,7 +47,7 @@ fn any_string_reads_back_as_it_was() {
         strings.push((0..len).map(|_| alphabet[next(alphabet.len())]).collect());
     }
     for s in strings {
-        let tokens = tokenize(&quote(&s), "q.bn", true).unwrap();
+        let tokens = tokenize(&quote(&s), "q.bn", true, ReadOptions::default()).unwrap();
         assert_eq!(tokens.len(), 2, "{s:?}");
         assert_eq!((&tokens[0].kind, &tokens[0].text), (&TokenKind::String, &s));
         assert_eq!(tokens[0].width, quote(&s).chars().count());
@@ -69,7 +69,13 @@ fn the_canonical_escapes() {
 
 #[test]
 fn a_string_token_measures_its_source() {
-    let tokens = tokenize(r#"x = "a\"b\u{1F600}" + y"#, "t.bn", true).unwrap();
+    let tokens = tokenize(
+        r#"x = "a\"b\u{1F600}" + y"#,
+        "t.bn",
+        true,
+        ReadOptions::default(),
+    )
+    .unwrap();
     assert_eq!(tokens[2].text, "a\"b😀");
     assert_eq!((tokens[2].col, tokens[2].width), (5, 15));
     assert_eq!(tokens[3].col, 21);
@@ -83,7 +89,7 @@ fn the_editor_reads_any_string() {
         (r#""a\u{110000}"#, r"a\u{110000}", 12),
         ("\"ab\\", "ab\\", 4),
     ] {
-        let t = &tokenize(line, "e.bn", false).unwrap()[0];
+        let t = &tokenize(line, "e.bn", false, ReadOptions::default()).unwrap()[0];
         assert_eq!((t.text.as_str(), t.width), (text, width), "{line}");
     }
 }
@@ -91,7 +97,10 @@ fn the_editor_reads_any_string() {
 #[test]
 fn a_comment_after_an_escaped_string_stays_after_it() {
     let source = format!("{HEAD}  x = \"say \\\"hi\\\"\"  // a note\n  return a\n}}\n");
-    assert_eq!(format_source(&source, "c.bn").unwrap(), source);
+    assert_eq!(
+        format_source(&source, "c.bn", ReadOptions::default(), Syntax::Bn).unwrap(),
+        source
+    );
 }
 
 #[test]
@@ -105,7 +114,13 @@ fn an_unknown_escape_is_refused_at_its_backslash() {
         r"\u{dfff}",
         r"\u{1234567}",
     ] {
-        let e = tokenize(&format!("x = \"ok{escape}\""), "t.bn", true).unwrap_err();
+        let e = tokenize(
+            &format!("x = \"ok{escape}\""),
+            "t.bn",
+            true,
+            ReadOptions::default(),
+        )
+        .unwrap_err();
         let d = &e.diagnostics[0];
         assert_eq!((d.line, d.col), (1, 8), "{escape}");
         assert!(d.message.starts_with("unknown escape '\\"), "{}", d.message);
@@ -134,11 +149,16 @@ fn inf_and_nan_are_floats() {
     let mut minus_nan = numbers[2].clone();
     minus_nan.value = -f64::NAN;
     assert_eq!(format_expr(&Expr::Number(minus_nan), 0), "nan");
-    let kinds: Vec<_> = tokenize("inf nan inf_x Inf nan2", "k.bn", true)
-        .unwrap()
-        .into_iter()
-        .map(|t| t.kind)
-        .collect();
+    let kinds: Vec<_> = tokenize(
+        "inf nan inf_x Inf nan2",
+        "k.bn",
+        true,
+        ReadOptions::default(),
+    )
+    .unwrap()
+    .into_iter()
+    .map(|t| t.kind)
+    .collect();
     assert_eq!(
         kinds[..5],
         [
@@ -165,7 +185,7 @@ fn inf_and_nan_are_reserved() {
     assert_eq!(key("nan"), "nan_");
     assert_eq!(key("Inf"), "Inf");
     let text = format!("{HEAD}  r = repeat(2, nan: a) -> {{\n    return a\n  }}\n  return a\n}}\n");
-    let e = parse(&text, "r.bn").unwrap_err();
+    let e = parse(&text, "r.bn", ReadOptions::default()).unwrap_err();
     assert_eq!(
         e.diagnostics[0].message,
         "'nan' is a reserved word: choose another name"
@@ -232,7 +252,10 @@ fn a_one_item_tuple_spread_over_lines_keeps_its_comma() {
     let source = format!(
         "{HEAD}  x = HandleTypeSelection[\n    mode: (\n      {long},)]()\n  return a\n}}\n"
     );
-    assert_eq!(format_source(&source, "l.bn").unwrap(), source);
+    assert_eq!(
+        format_source(&source, "l.bn", ReadOptions::default(), Syntax::Bn).unwrap(),
+        source
+    );
 }
 
 #[test]

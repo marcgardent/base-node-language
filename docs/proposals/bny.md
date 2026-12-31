@@ -389,9 +389,9 @@ Python: the printer writes the parentheses there anyway ([decision 6](#decisions
 - The extension is `.bny`. It is taken only by Binary II, an Apple II archive format long gone: no
   clash in practice. `.bnpy` is free but reads too close to the abandoned `.pybn`; `.bnp`, `.bns` and
   `.pbn` are taken by live formats.
-- The Python and Rust packages read and print both spellings (`parse(text, name, "bny")`,
-  `to_source(tree, "bny")`, `format_source(text, name, syntax=…, to=…)`; in Rust `parse_with`,
-  `format_source_with`), the command line choosing by the file's extension, and `base-node convert`
+- The Python and Rust packages read and print both spellings (`parse(text, name, Syntax.BNY)`,
+  `to_source(tree, Syntax.BNY)`, `format_source(text, name, syntax=…, to=…)`; in Rust the `syntax` of
+  `ReadOptions` and the `to` of `format_source`), the command line choosing by the file's extension, and `base-node convert`
   writing each `.bn` as its `.bny` beside it and back.
 - The conformance corpus gets a `.bny` twin of each text, read to the same tree, printed back
   unchanged.

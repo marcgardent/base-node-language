@@ -3,7 +3,7 @@
 
 use std::fs;
 
-use base_node::{format_source_with, Syntax};
+use base_node::{format_source, ReadOptions, Syntax};
 
 struct Case {
     name: String,
@@ -53,7 +53,16 @@ fn cases() -> Vec<Case> {
 
 /// `text`, in `syntax`, as the formatter writes it in `to`.
 fn written(name: &str, text: &str, syntax: Syntax, to: Syntax) -> String {
-    format_source_with(text, "case", syntax, to).unwrap_or_else(|e| panic!("{name}: {e}"))
+    format_source(
+        text,
+        "case",
+        ReadOptions {
+            syntax,
+            ..Default::default()
+        },
+        to,
+    )
+    .unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
 #[test]
