@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from .errors import BnError, Diagnostic
 from .lexer import string_literal
 from .names import is_bare
+from .syntax import Syntax
 
 TEXT = ("title", "author", "license", "version", "edition")
 KNOWN = {"module", "target", "written", *TEXT}
@@ -30,8 +31,6 @@ KNOWN = {"module", "target", "written", *TEXT}
 EDITIONS = ("2026",)
 
 DIRECTIVE = re.compile(r"(?://|#)\s*@(?P<name>[A-Za-z_][A-Za-z0-9_-]*)(?P<space>\s*)(?P<value>.*)$")
-# What starts a comment, and so a directive: `// @module m` in a .bn, `# @module m` in a .bny
-COMMENT = {"bn": "//", "bny": "#"}
 
 
 @dataclass(frozen=True)
@@ -56,14 +55,16 @@ class Header:
     lines: dict = field(default_factory=dict)
 
 
-def directives(source, syntax="bn"):
-    """[(name, value, line, col of the value)] of the head of the source, as written."""
+def directives(source, syntax=Syntax.BN):
+    """[(name, value, line, col of the value)] of the head of the source, as written: `// @module m`, or
+    `# @module m` in a .bny."""
+    marker = syntax.spelling.comment
     out = []
     for number, raw in enumerate(source.splitlines(), 1):
         text = raw.strip()
         if not text:
             continue
-        if not text.startswith(COMMENT[syntax]):
+        if not text.startswith(marker):
             break
         m = DIRECTIVE.match(text)
         if m is None or (m.group("value") and not m.group("space")):
@@ -91,7 +92,7 @@ def unknown_edition(value):
     return f"@edition '{value}': not an edition this reader knows ({', '.join(EDITIONS)})"
 
 
-def edition_error(source, filename="<text>", syntax="bn"):
+def edition_error(source, filename="<text>", syntax=Syntax.BN):
     """The Diagnostic of the `@edition` of a source when this reader does not know that edition, else None."""
     for name, value, line, col in directives(source, syntax):
         if name == "edition":
@@ -101,7 +102,7 @@ def edition_error(source, filename="<text>", syntax="bn"):
     return None
 
 
-def read_head(source, filename="<text>", targets=(), extra=(), syntax="bn"):
+def read_head(source, filename="<text>", targets=(), extra=(), syntax=Syntax.BN):
     """(Header, get, diagnostics) of the head of a .bn source: nothing is raised.
 
     `targets` are the names the caller accepts after `@target`: with none, any name is read. A
@@ -201,8 +202,8 @@ def writer(value, line, col, error):
     return None
 
 
-def header(source, filename="<text>", targets=(), syntax="bn"):
-    """The checked Header of a .bn source, or of a .bny with `syntax="bny"`. Raises BnError on a
+def header(source, filename="<text>", targets=(), syntax=Syntax.BN):
+    """The checked Header of a .bn source, or of a .bny with `Syntax.BNY`. Raises BnError on a
     malformed directive."""
     h, _get, diags = read_head(source, filename, targets, syntax=syntax)
     if diags:

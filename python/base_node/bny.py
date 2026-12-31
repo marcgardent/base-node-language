@@ -22,7 +22,7 @@ DOCSTRING_PLACE = 'a docstring """…""" is the first line of a graph\'s body, a
 
 
 def blocks(tokens, filename="<text>"):
-    """The .bn tokens of a .bny text, from its `lexer.lex(…, syntax="bny")` tokens."""
+    """The .bn tokens of a .bny text, from its `lexer.lex(…, syntax=Syntax.BNY)` tokens."""
     return Blocks(tokens, filename).run()
 
 

@@ -29,12 +29,12 @@ pub(crate) struct Source<'a> {
 }
 
 /// `source` turned, each of its rows that of the source it comes from; `tokens` are those the parser
-/// read, `bny` whether they are of a .bny.
+/// read, `words` the operators of a ternary in the other syntax.
 pub(crate) fn turned<'a>(
     source: Source<'a>,
     tokens: &[Token],
     ternaries: &Ternaries,
-    bny: bool,
+    words: [(TokenKind, &'static str); 2],
 ) -> Source<'a> {
     let mut before = vec![Vec::new(); tokens.len()];
     let mut comments = source.comments.iter().peekable();
@@ -52,7 +52,7 @@ pub(crate) fn turned<'a>(
         before,
         rows,
         alone: &source.alone,
-        bny,
+        words,
         out: Source {
             rows: Vec::new(),
             tokens: Vec::with_capacity(tokens.len()),
@@ -74,7 +74,7 @@ struct Turner<'t, 'a> {
     before: Vec<Vec<&'t Token>>,
     rows: Vec<&'a str>,
     alone: &'t HashSet<usize>,
-    bny: bool,
+    words: [(TokenKind, &'static str); 2],
     out: Source<'a>,
     /// The line of the source of the last token written: the next one is as far from it.
     at: usize,
@@ -120,21 +120,11 @@ impl Turner<'_, '_> {
         }
         self.lay(other, false);
         self.lay(other + 1, false);
-        let turned = if self.bny {
-            (Punct::Question.into(), "?")
-        } else {
-            (TokenKind::Keyword, "if")
-        };
-        self.operator(op, turned, first);
+        self.operator(op, self.words[0], first);
         self.write(start, op);
         self.lay(op, false);
         self.lay(op + 1, false);
-        let turned = if self.bny {
-            (Punct::Colon.into(), ":")
-        } else {
-            (TokenKind::Keyword, "else")
-        };
-        self.operator(other, turned, third);
+        self.operator(other, self.words[1], third);
         self.write(other + 1, end);
     }
 

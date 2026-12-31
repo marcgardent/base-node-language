@@ -2,16 +2,20 @@
 //! uses goes with the use under it, the blank lines stay where they were. The Python formatter has
 //! the same cases (python/tests/test_format.py, USE_CASES).
 
-use base_node::format_source;
+use base_node::{format_source, ReadOptions, Syntax};
 
 const GRAPH: &str = "geometry graph g() -> Float {\n  return 1.0\n}\n";
 
 fn check(case: &str, source: &str, expected: &str) {
     let source = format!("{source}{GRAPH}");
     let expected = format!("{expected}{GRAPH}");
-    assert_eq!(format_source(&source, "m.bn").unwrap(), expected, "{case}");
     assert_eq!(
-        format_source(&expected, "m.bn").unwrap(),
+        format_source(&source, "m.bn", ReadOptions::default(), Syntax::Bn).unwrap(),
+        expected,
+        "{case}"
+    );
+    assert_eq!(
+        format_source(&expected, "m.bn", ReadOptions::default(), Syntax::Bn).unwrap(),
         expected,
         "{case}: not stable"
     );

@@ -6,25 +6,38 @@
 use std::fs;
 use std::path::Path;
 
-use base_node::{
-    format_file, format_file_in, format_source, format_source_with, header_in, parse, parse_with,
-    Syntax,
-};
+use base_node::{format_file, format_source, header, parse, ReadOptions, Syntax};
 
 const CONFORMANCE: &str = "../conformance";
 
 fn bny(text: &str, name: &str) -> String {
-    format_source_with(text, name, Syntax::Bny, Syntax::Bny)
-        .unwrap_or_else(|e| panic!("{name}: {e}"))
+    format_source(
+        text,
+        name,
+        ReadOptions {
+            syntax: Syntax::Bny,
+            ..Default::default()
+        },
+        Syntax::Bny,
+    )
+    .unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
 fn bny_to_bn(text: &str, name: &str) -> String {
-    format_source_with(text, name, Syntax::Bny, Syntax::Bn)
-        .unwrap_or_else(|e| panic!("{name}: {e}"))
+    format_source(
+        text,
+        name,
+        ReadOptions {
+            syntax: Syntax::Bny,
+            ..Default::default()
+        },
+        Syntax::Bn,
+    )
+    .unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
 fn bn_to_bny(text: &str, name: &str) -> String {
-    format_source_with(text, name, Syntax::Bn, Syntax::Bny)
+    format_source(text, name, ReadOptions::default(), Syntax::Bny)
         .unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
@@ -38,9 +51,16 @@ fn test_cases() {
         let name = case["name"].as_str().unwrap();
         let text = case["text"].as_str().unwrap();
         if let Some(at) = case["error"].as_str() {
-            let e = parse_with(text, "case.bny", Syntax::Bny)
-                .err()
-                .unwrap_or_else(|| panic!("{name}: should not parse"));
+            let e = parse(
+                text,
+                "case.bny",
+                ReadOptions {
+                    syntax: Syntax::Bny,
+                    ..Default::default()
+                },
+            )
+            .err()
+            .unwrap_or_else(|| panic!("{name}: should not parse"));
             let d = &e.diagnostics[0];
             assert_eq!(format!("{}:{}", d.line, d.col), at, "{name}");
             assert_eq!(d.message, case["message"].as_str().unwrap(), "{name}");
@@ -51,7 +71,11 @@ fn test_cases() {
         assert_eq!(bny(text, "case.bny"), formatted, "{name}");
         assert_eq!(bny_to_bn(text, "case.bny"), bn, "{name}");
         assert_eq!(bn_to_bny(bn, "case.bn"), formatted, "{name}");
-        assert_eq!(format_source(bn, "case.bn").unwrap(), bn, "{name}");
+        assert_eq!(
+            format_source(bn, "case.bn", ReadOptions::default(), Syntax::Bn).unwrap(),
+            bn,
+            "{name}"
+        );
     }
 }
 
@@ -71,7 +95,7 @@ fn test_conformance_twins() {
         assert_eq!(bn_to_bny(&bn, name), twin, "{name} is the .bny of its .bn");
         assert_eq!(
             bny_to_bn(&twin, name),
-            format_source(&bn, name).unwrap(),
+            format_source(&bn, name, ReadOptions::default(), Syntax::Bn).unwrap(),
             "{name} gives back its .bn"
         );
     }
@@ -80,18 +104,23 @@ fn test_conformance_twins() {
 
 #[test]
 fn test_the_head_of_a_bny() {
-    let h = header_in(
+    let h = header(
         "# @module waves\n# @edition 2026\n\ngeometry graph g() -> Float:\n    return 1.0\n",
         "h.bny",
-        &[],
-        Syntax::Bny,
+        ReadOptions {
+            syntax: Syntax::Bny,
+            ..Default::default()
+        },
     )
     .unwrap();
     assert_eq!(h.module.as_deref(), Some("waves"));
-    let e = parse_with(
+    let e = parse(
         "# @edition 2099\ngeometry graph g() -> Float:\n    return 1.0\n",
         "g.bny",
-        Syntax::Bny,
+        ReadOptions {
+            syntax: Syntax::Bny,
+            ..Default::default()
+        },
     )
     .unwrap_err();
     assert!(e.to_string().contains("not an edition"), "{e}");
@@ -108,11 +137,27 @@ fn test_empty_blocks_printed_from_a_tree() {
         if !name.starts_with("empty_") {
             continue;
         }
-        let tree = parse(case["bn"].as_str().unwrap(), "case.bn").unwrap();
-        let text = format_file_in(&tree, Syntax::Bny).unwrap();
-        let back = parse_with(&text, "case.bny", Syntax::Bny)
-            .unwrap_or_else(|e| panic!("{name}: {e}\n{text}"));
-        assert_eq!(format_file(&back), format_file(&tree), "{name}");
+        let tree = parse(
+            case["bn"].as_str().unwrap(),
+            "case.bn",
+            ReadOptions::default(),
+        )
+        .unwrap();
+        let text = format_file(&tree, Syntax::Bny).unwrap();
+        let back = parse(
+            &text,
+            "case.bny",
+            ReadOptions {
+                syntax: Syntax::Bny,
+                ..Default::default()
+            },
+        )
+        .unwrap_or_else(|e| panic!("{name}: {e}\n{text}"));
+        assert_eq!(
+            format_file(&back, Syntax::Bn).unwrap(),
+            format_file(&tree, Syntax::Bn).unwrap(),
+            "{name}"
+        );
         seen += 1;
     }
     assert_eq!(seen, 2);
@@ -121,8 +166,8 @@ fn test_empty_blocks_printed_from_a_tree() {
 #[test]
 fn test_a_name_bny_keeps_as_a_word_has_no_spelling_there() {
     let text = "geometry graph g(x: Float) -> Float {\n  pass = x\n  return pass\n}\n";
-    parse(text, "g.bn").unwrap();
-    let e = format_source_with(text, "g.bn", Syntax::Bn, Syntax::Bny).unwrap_err();
+    parse(text, "g.bn", ReadOptions::default()).unwrap();
+    let e = format_source(text, "g.bn", ReadOptions::default(), Syntax::Bny).unwrap_err();
     assert!(
         e.to_string().contains("'pass' is a reserved word in .bny"),
         "{e}"

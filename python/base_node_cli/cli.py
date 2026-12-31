@@ -21,7 +21,7 @@ from dataclasses import asdict, is_dataclass
 from pathlib import Path
 from typing import Any
 
-from base_node import EDITION, BnError, __version__, format_source, parse, syntax_of
+from base_node import EDITION, BnError, Syntax, __version__, format_source, parse, syntax_of
 
 # The entry points of the host libraries installed: each names a module with
 # extend(subparsers, commands), `commands` the parsers of the commands above by name
@@ -55,7 +55,7 @@ def cmd_fmt(args: argparse.Namespace) -> int:
             continue
         try:
             content = p.read_text(encoding="utf-8")
-            if args.rewrite is not None and syntax_of(p.name) == "bn":
+            if args.rewrite is not None and syntax_of(p.name) is Syntax.BN:
                 formatted = args.rewrite(content, p)
             else:
                 formatted = format_source(content, p.name, syntax=syntax_of(p.name))
@@ -134,14 +134,14 @@ def cmd_convert(args: argparse.Namespace) -> int:
             exit_code = 1
             continue
         syntax = syntax_of(p.name)
-        to = "bn" if syntax == "bny" else "bny"
+        to = Syntax.BN if syntax is Syntax.BNY else Syntax.BNY
         try:
             text = format_source(p.read_text(encoding="utf-8"), p.name, syntax=syntax, to=to)
         except (BnError, ValueError) as err:
             print(f"Cannot convert '{path_str}':\n{err}", file=sys.stderr)
             exit_code = 1
             continue
-        out = p.with_suffix("." + to)
+        out = p.with_suffix("." + to.value)
         out.write_text(text, encoding="utf-8")
         print(f"Wrote: {out}")
     return exit_code

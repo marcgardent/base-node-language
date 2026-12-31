@@ -2,7 +2,7 @@
 //! (python/tests/test_templates.py, test_parse_and_print).
 
 use base_node::ast::{AssignValue, Call, Expr, ReturnValue, Stmt};
-use base_node::{format_source, parse};
+use base_node::{format_source, parse, ReadOptions, Syntax};
 
 const SRC: &str =
     "geometry graph blend<T: Float | Vector, U: Float | Color>(a: T, b: U) -> (value: T) {
@@ -13,7 +13,7 @@ const SRC: &str =
 
 #[test]
 fn type_parameters_and_types_of_a_call() {
-    let file = parse(SRC, "t.bn").unwrap();
+    let file = parse(SRC, "t.bn", ReadOptions::default()).unwrap();
     let g = &file.graphs[0];
     let params: Vec<(&str, Vec<&str>)> = g
         .type_params
@@ -45,13 +45,19 @@ fn type_parameters_and_types_of_a_call() {
 
 #[test]
 fn printed_as_written() {
-    assert_eq!(format_source(SRC, "t.bn").unwrap(), SRC);
+    assert_eq!(
+        format_source(SRC, "t.bn", ReadOptions::default(), Syntax::Bn).unwrap(),
+        SRC
+    );
 }
 
 #[test]
 fn a_comparison_is_no_call_types() {
     let src = "geometry graph g(a: Float, b: Float) -> Bool {\n  return a < b\n}\n";
-    assert_eq!(format_source(src, "t.bn").unwrap(), src);
+    assert_eq!(
+        format_source(src, "t.bn", ReadOptions::default(), Syntax::Bn).unwrap(),
+        src
+    );
 }
 
 #[test]
@@ -59,6 +65,7 @@ fn a_type_parameter_lists_its_types() {
     let err = parse(
         "geometry graph f<T>(x: T) -> (y: T) {\n  return (y: x)\n}\n",
         "t.bn",
+        ReadOptions::default(),
     )
     .unwrap_err();
     assert!(
@@ -93,7 +100,7 @@ fn find<'a>(stmts: &'a [Stmt], name: &str) -> Option<&'a Call> {
 
 /// What the arguments of the text's `max(…)` are: comparisons, or a call with types.
 fn math_args(src: &str) -> Vec<&'static str> {
-    let file = parse(src, "t.bn").unwrap();
+    let file = parse(src, "t.bn", ReadOptions::default()).unwrap();
     let call = find(&file.graphs.last().unwrap().body, "max").unwrap();
     call.args
         .iter()
@@ -144,6 +151,7 @@ fn a_name_that_holds_a_value_is_no_template() {
     let err = parse(
         &format!("{HEAD}  x = a < b > (c)\n  return x\n}}\n"),
         "t.bn",
+        ReadOptions::default(),
     )
     .unwrap_err();
     assert_eq!((err.diagnostics[0].line, err.diagnostics[0].col), (2, 13));
@@ -152,8 +160,11 @@ fn a_name_that_holds_a_value_is_no_template() {
   return (value: index_mix<T>(value, i).value)
 }
 ";
-    let file = parse(src, "t.bn").unwrap();
+    let file = parse(src, "t.bn", ReadOptions::default()).unwrap();
     let call = find(&file.graphs[0].body, "index_mix").unwrap();
     assert_eq!(call.type_args, Some(vec!["T".to_string()]));
-    assert_eq!(format_source(src, "t.bn").unwrap(), src);
+    assert_eq!(
+        format_source(src, "t.bn", ReadOptions::default(), Syntax::Bn).unwrap(),
+        src
+    );
 }

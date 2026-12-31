@@ -3,13 +3,18 @@
 //! conformance/game-cases.json, read by both.
 
 use base_node::ast::{AssignValue, Declaration, Expr, Stmt, TypeDecl};
-use base_node::parse;
+use base_node::{parse, ReadOptions};
 
 const GRAPH: &str = "logic graph g(p: Player, m: Mode, c: Command) -> Float {\n";
 
 /// The value of the first statement of a graph's body.
 fn value(text: &str) -> Expr {
-    let file = parse(&format!("{GRAPH}{text}\n}}\n"), "g.bn").unwrap();
+    let file = parse(
+        &format!("{GRAPH}{text}\n}}\n"),
+        "g.bn",
+        ReadOptions::default(),
+    )
+    .unwrap();
     match &file.graphs[0].body[0] {
         Stmt::Assign(a) => match &a.value {
             AssignValue::Expr(e) => e.clone(),
@@ -29,6 +34,7 @@ fn types_are_kept_apart_from_graphs_in_source_order() {
         "enum Mode(Idle, Walk)\nlogic graph g() -> Float {\n  return 1.0\n}\n\
          record Player(lives: Int = 3, mode: Mode = Mode.Idle)\n",
         "g.bn",
+        ReadOptions::default(),
     )
     .unwrap();
     let kinds: Vec<&str> = f
@@ -55,7 +61,12 @@ fn types_are_kept_apart_from_graphs_in_source_order() {
 
 #[test]
 fn an_enum_case_has_fields_or_none() {
-    let f = parse("enum Command(Spawn(at: Vector), Quit)\n", "g.bn").unwrap();
+    let f = parse(
+        "enum Command(Spawn(at: Vector), Quit)\n",
+        "g.bn",
+        ReadOptions::default(),
+    )
+    .unwrap();
     let TypeDecl::Enum(e) = &f.types[0] else {
         panic!("an enum")
     };

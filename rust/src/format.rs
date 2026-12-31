@@ -4,10 +4,10 @@ use std::collections::{HashMap, HashSet};
 use crate::ast::*;
 use crate::colors::{is_css_name, is_hex};
 use crate::errors::BnError;
-use crate::lexer::tokenize_with;
+use crate::lexer::tokenize;
 use crate::parser::{parse_turned, read};
 use crate::places::{List, Places};
-use crate::syntax::Syntax;
+use crate::syntax::{ReadOptions, Spelling, Syntax};
 use crate::tokens::{Token, TokenKind};
 use crate::turn::{turned, Source};
 
@@ -17,8 +17,8 @@ const WIDTH: usize = 100;
 /// item per line. No other text of one line has a line break: a string writes its own `\n`.
 const BREAK: char = '\n';
 
-/// The words a .bny text keeps beside .bn's: its booleans, its conditional, its empty block.
-const BNY_RESERVED: [&str; 5] = ["True", "False", "if", "else", "pass"];
+/// How far in from the header its parameters go, one per line: Python's hanging indent.
+const PARAM_STEP: &str = "    ";
 
 fn char_len(s: &str) -> usize {
     s.chars().count()
@@ -54,14 +54,7 @@ fn precedence(op: &str) -> usize {
 ///
 /// Each line is printed with its origin, the source line its first word comes from.
 pub(crate) struct Printer {
-    bny: bool,
-    indent: &'static str,
-    pipe: &'static str,
-    /// A block opens with ` {` and ends with `}` on a line of its own; in .bny, with `:` and its
-    /// indentation alone.
-    opens: &'static str,
-    /// How far in from the header its parameters go, one per line: Python's hanging indent.
-    param_step: &'static str,
+    spelling: &'static Spelling,
     /// Why the text has no spelling in the syntax, the first reason met: a .bn key that .bny
     /// keeps as a word, an annotation after a block.
     unwritable: RefCell<Option<String>>,
@@ -82,25 +75,21 @@ fn lone_pass(row: &str) -> bool {
         .is_some_and(|rest| rest.trim_start().starts_with('#'))
 }
 
-/// The canonical .bn text of `source`, its comments and blank lines kept.
-pub fn format_source(source: &str, filename: &str) -> Result<String, BnError> {
-    format_source_with(source, filename, Syntax::Bn, Syntax::Bn)
-}
-
-/// The canonical text of a source in `syntax`, printed in `to`: a .bn becomes its .bny and back,
-/// comments and blank lines kept. Fails when the source does not parse, or when it holds a name
-/// with no spelling in `to` (a .bn name `if` in a .bny).
-pub fn format_source_with(
+/// The canonical text of `source`, printed in the syntax `to`, its comments and blank lines kept: a
+/// .bn becomes its .bny and back. Fails when the source does not parse, or when it holds a name with
+/// no spelling in `to` (a .bn name `if` in a .bny).
+pub fn format_source(
     source: &str,
     filename: &str,
-    syntax: Syntax,
+    options: ReadOptions,
     to: Syntax,
 ) -> Result<String, BnError> {
-    let (mut file, tokens, ternaries) = read(source, filename, syntax)?;
-    let mut text = read_source(source, filename, syntax)?;
+    let syntax = options.syntax;
+    let (mut file, tokens, ternaries) = read(source, filename, options)?;
+    let mut text = read_source(source, filename, options)?;
     if syntax != to && !text.comments.is_empty() && !ternaries.is_empty() {
         // The parts of a ternary are printed in another order there: the comments follow them
-        text = turned(text, &tokens, &ternaries, syntax == Syntax::Bny);
+        text = turned(text, &tokens, &ternaries, to.spelling().ternary);
         file = parse_turned(&text.tokens, filename, syntax)?;
     }
     text.comments = text
@@ -112,12 +101,15 @@ pub fn format_source_with(
 }
 
 /// The rows, the tokens and the comments of a source.
-fn read_source<'a>(source: &'a str, filename: &str, syntax: Syntax) -> Result<Source<'a>, BnError> {
+fn read_source<'a>(
+    source: &'a str,
+    filename: &str,
+    options: ReadOptions,
+) -> Result<Source<'a>, BnError> {
     let rows: Vec<&str> = source.split('\n').collect();
-    let (comments, tokens): (Vec<Token>, Vec<Token>) =
-        tokenize_with(source, filename, false, syntax)?
-            .into_iter()
-            .partition(|t| t.kind == TokenKind::Comment);
+    let (comments, tokens): (Vec<Token>, Vec<Token>) = tokenize(source, filename, false, options)?
+        .into_iter()
+        .partition(|t| t.kind == TokenKind::Comment);
     let alone = comments
         .iter()
         .filter(|c| {
@@ -213,8 +205,8 @@ impl<'a> Layout<'a> {
 
     /// The end of a block; `parts`, the annotations after its `}`.
     fn close(&mut self, origin: usize, pad: &str, empty: bool, parts: &[Part]) {
-        let step = self.printer.indent;
-        if !self.printer.bny {
+        let step = self.printer.spelling.indent;
+        if self.printer.spelling.braces {
             let lines = self
                 .printer
                 .annotate(vec![(origin, format!("{pad}}}"))], pad, parts);
@@ -234,7 +226,7 @@ impl<'a> Layout<'a> {
     /// `described`, the statements of a graph with a description: a first frame is written with
     /// its `@frame`, as `"Description"` then `{` would read as a frame of that title.
     fn statements(&mut self, statements: &[Stmt], pad: &str, described: bool) {
-        let inner_pad = format!("{pad}{}", self.printer.indent);
+        let inner_pad = format!("{pad}{}", self.printer.spelling.indent);
         for (i, s) in statements.iter().enumerate() {
             let first = described && i == 0;
             match s {
@@ -245,7 +237,7 @@ impl<'a> Layout<'a> {
                         Stmt::Return(r) => r.line,
                         Stmt::Frame(g) => g.line,
                     };
-                    if self.printer.bny && f.line != first {
+                    if !self.printer.spelling.braces && f.line != first {
                         self.closed.insert(f.end); // written as a block in the source
                     }
                 }
@@ -277,7 +269,7 @@ impl<'a> Layout<'a> {
                 let head = self.printer.body_head(&a.name, &a.value, pad, a.line);
                 self.add(head);
                 let (body, end) = a.value.body().expect("a body");
-                let inner_pad = format!("{pad}{}", self.printer.indent);
+                let inner_pad = format!("{pad}{}", self.printer.spelling.indent);
                 self.statements(body, &inner_pad, false);
                 self.close(end, pad, body.is_empty(), &parts);
             }
@@ -306,7 +298,7 @@ impl<'a> Layout<'a> {
         // its own there is under a block of a .bny, not in it
         self.comments.iter().any(|c| {
             (f.line <= c.line && c.line < f.end
-                || c.line == f.end && !self.alone.contains(&c.line) && !self.printer.bny)
+                || c.line == f.end && !self.alone.contains(&c.line) && self.printer.spelling.braces)
                 && !after.iter().any(|(line, _)| *line == c.line)
         })
     }
@@ -333,7 +325,7 @@ impl<'a> Layout<'a> {
             self.gap.insert(self.printed.len(), gap);
             self.printed
                 .extend(group.iter().map(|(l, t)| (*l, Some(t.clone()), true)));
-            let (step, mut before) = (self.printer.indent, u.line);
+            let (step, mut before) = (self.printer.spelling.indent, u.line);
             for (k, (origin, text)) in self.printer.format_use(u).into_iter().enumerate() {
                 let between = self.alone_between(before, origin);
                 self.printed.extend(
@@ -394,7 +386,7 @@ impl<'a> Layout<'a> {
         let description = self.printer.description(g);
         self.printed
             .extend(description.into_iter().map(|(o, t)| (o, Some(t), true)));
-        let step = self.printer.indent;
+        let step = self.printer.spelling.indent;
         self.statements(&g.body, step, g.description.is_some());
         self.close(g.end, "", g.body.is_empty() && g.description.is_none(), &[]);
     }
@@ -412,7 +404,7 @@ impl<'a> Layout<'a> {
             if closes(text) {
                 let end = match items.get(pad) {
                     Some(step) if text[pad.len()..].starts_with(')') => step.to_string(),
-                    _ => format!("{pad}{}", self.printer.param_step),
+                    _ => format!("{pad}{PARAM_STEP}"),
                 };
                 self.ends.insert(first + k, end);
             }
@@ -505,7 +497,7 @@ impl<'a> Layout<'a> {
             gap,
             ..
         } = self;
-        let opener = if printer.bny { ':' } else { '{' };
+        let opener = printer.spelling.opens.trim_start();
         let mut out: Vec<String> = Vec::new();
         let mut line = |origin: usize, text: String, starts: bool, after_blank: Option<bool>| {
             let after_code = out
@@ -522,7 +514,7 @@ impl<'a> Layout<'a> {
             while let Some((at, under, comment)) = own.next_if(|(at, _, _)| *at < origin) {
                 let pad = match (ends.get(&k), &text) {
                     (Some(pad), _) => pad.clone(),
-                    (None, Some(t)) => indent(t, printer.indent),
+                    (None, Some(t)) => indent(t, printer.spelling.indent),
                     (None, None) => unreachable!("the end of a .bny block has its indent"),
                 };
                 // Under the `}` of its line, with no line between
@@ -592,14 +584,9 @@ fn annotation(name: &str, entries: &[EntryText]) -> String {
     }
 }
 
-/// The .bn text of a tree.
-pub fn format_file(file: &File) -> String {
-    Printer::new(Syntax::Bn).format_file(file)
-}
-
 /// The text of a tree in `syntax`; fails when it holds a name with no spelling there (a .bn name
 /// `if` in a .bny).
-pub fn format_file_in(file: &File, syntax: Syntax) -> Result<String, BnError> {
+pub fn format_file(file: &File, syntax: Syntax) -> Result<String, BnError> {
     let p = Printer::new(syntax);
     let text = p.format_file(file);
     p.written("<tree>")?;
@@ -714,14 +701,8 @@ struct Spread<'a, T> {
 
 impl Printer {
     fn new(syntax: Syntax) -> Self {
-        let bny = syntax == Syntax::Bny;
         Self {
-            bny,
-            indent: if bny { "    " } else { "  " },
-            pipe: if bny { ">>" } else { "|>" },
-            opens: if bny { ":" } else { " {" },
-            // Parameters one per line: two levels of .bn, one of .bny
-            param_step: "    ",
+            spelling: syntax.spelling(),
             unwritable: RefCell::new(None),
             places: Places::default(),
         }
@@ -753,7 +734,12 @@ impl Printer {
                     lines.extend(self.description(g));
                     for (i, s) in g.body.iter().enumerate() {
                         let described = i == 0 && g.description.is_some();
-                        lines.extend(self.statement_lines(s, self.indent, described, None));
+                        lines.extend(self.statement_lines(
+                            s,
+                            self.spelling.indent,
+                            described,
+                            None,
+                        ));
                     }
                     let empty = g.body.is_empty() && g.description.is_none();
                     lines.extend(self.end(g.end, "", empty));
@@ -817,7 +803,7 @@ impl Printer {
             return vec![(r.line, line)];
         }
         let mut lines = vec![(r.line, format!("record {}(", r.name))];
-        lines.extend(self.params_per_line(&r.fields, self.param_step));
+        lines.extend(self.params_per_line(&r.fields, PARAM_STEP));
         lines.push((r.end, ")".to_string()));
         lines
     }
@@ -832,7 +818,7 @@ impl Printer {
         if fits(&line) {
             return vec![(e.line, line)];
         }
-        let step = self.param_step;
+        let step = PARAM_STEP;
         let mut lines = vec![(e.line, format!("enum {}(", e.name))];
         for c in &e.cases {
             let line = format!("{step}{},", self.case(c));
@@ -893,7 +879,7 @@ impl Printer {
 
     /// A name written as it is: an identifier, and no word of the text's syntax.
     fn is_bare(&self, n: &str) -> bool {
-        is_bare(n) && !(self.bny && BNY_RESERVED.contains(&n))
+        is_bare(n) && !self.spelling.reserved.contains(&n)
     }
 
     /// A declared name: bare when the lexer reads it back as that name, else quoted.
@@ -913,7 +899,7 @@ impl Printer {
     /// A name only its key writes, bound or referred to: a .bn key that .bny keeps as a word, `if`
     /// or `pass`, has no spelling there (`written` fails).
     fn key(&self, n: &str) -> String {
-        if self.bny && BNY_RESERVED.contains(&n) {
+        if self.spelling.reserved.contains(&n) {
             self.unwritable.borrow_mut().get_or_insert_with(|| {
                 format!("'{n}' is a reserved word in .bny: rename it to write the text as .bny")
             });
@@ -933,28 +919,25 @@ impl Printer {
 
     /// A frame's or a look's color: `#teal`, `#e73` in .bn; `teal`, `0xe73` in .bny.
     fn color(&self, color: &str) -> String {
-        if !self.bny {
-            return color.to_string();
-        }
         let word = color.strip_prefix('#').unwrap_or(color);
         let hex =
             (word.len() == 3 || word.len() == 6) && word.chars().all(|c| c.is_ascii_hexdigit());
         // No CSS name is made of hex digits alone: `teal` stays a name, `e73` is digits
-        if hex {
-            format!("0x{word}")
+        let mark = if hex {
+            self.spelling.hex_color
         } else {
-            word.to_string()
-        }
+            self.spelling.named_color
+        };
+        format!("{mark}{word}")
     }
 
-    /// The line that closes a block: `}`, or none in .bny, whose indentation closes it.
     /// The line that closes a block: `}`, or none in .bny, whose indentation closes it: a block
     /// with nothing in it (`empty`) holds a `pass` there.
     fn end(&self, origin: usize, pad: &str, empty: bool) -> Vec<(usize, String)> {
-        if !self.bny {
+        if self.spelling.braces {
             vec![(origin, format!("{pad}}}"))]
         } else if empty {
-            vec![(origin, format!("{pad}{}pass", self.indent))]
+            vec![(origin, format!("{pad}{}pass", self.spelling.indent))]
         } else {
             Vec::new()
         }
@@ -966,19 +949,19 @@ impl Printer {
         let Some(desc) = g.description.as_ref() else {
             return Vec::new();
         };
-        if !self.bny {
+        if !self.spelling.docstrings {
             return vec![(
                 g.description_line,
-                format!("{}{}", self.indent, quote(desc)),
+                format!("{}{}", self.spelling.indent, quote(desc)),
             )];
         }
         let text = docstring_quote(desc);
         let mut lines: Vec<String> = Vec::new();
         for (i, r) in text.split('\n').enumerate() {
             lines.push(match (i, r.is_empty()) {
-                (0, _) => format!("{}\"\"\"{}", self.indent, r),
+                (0, _) => format!("{}\"\"\"{}", self.spelling.indent, r),
                 (_, true) => String::new(),
-                _ => format!("{}{}", self.indent, r),
+                _ => format!("{}{}", self.spelling.indent, r),
             });
         }
         if let Some(last) = lines.last_mut() {
@@ -987,13 +970,11 @@ impl Printer {
         lines.into_iter().map(|l| (g.description_line, l)).collect()
     }
 
-    /// The binding strength around the value a pipe passes on. Python binds `>>` tighter than a
-    /// comparison, `not`, `and` and `or`: .bny writes their parentheses, `(a < b) >> f()`, so that
-    /// none reads it the other way.
+    /// The binding strength around the value a pipe passes on (`Spelling::pipe_as`).
     fn pipe_head(&self, e: &Expr) -> usize {
-        let plus = precedence("+");
-        if self.bny && matches!(e, Expr::BinOp(_) | Expr::Not(_)) && self.parenthesized(e, plus) {
-            plus
+        let read_as = precedence(self.spelling.pipe_as);
+        if matches!(e, Expr::BinOp(_) | Expr::Not(_)) && self.parenthesized(e, read_as) {
+            read_as
         } else {
             precedence("|>")
         }
@@ -1027,7 +1008,7 @@ impl Printer {
             .unwrap_or_else(|| (vec![u.line; names.len()], u.line));
         let mut lines = vec![(u.line, format!("use {}{} (", u.name, alias_str))];
         for (origin, n) in origins.into_iter().zip(names) {
-            lines.push((origin, format!("{}{},", self.indent, n)));
+            lines.push((origin, format!("{}{},", self.spelling.indent, n)));
         }
         lines.push((end, format!("){}", tail)));
         lines
@@ -1045,7 +1026,7 @@ impl Printer {
         let outs_list = self.places.outputs(list);
         let outputs = self.signature_outputs(&g.outputs, g.single_output, outs_list);
         let params = self.params(&g.params, list);
-        let head = format!("{lead}{params} -> {outputs}{}", self.opens);
+        let head = format!("{lead}{params} -> {outputs}{}", self.spelling.opens);
         // Panels always take one line per item, their contents one step further in
         let paneled = (g.param_tree.is_some(), g.output_tree.is_some());
         if fits(&head) && !paneled.0 && !paneled.1 {
@@ -1057,10 +1038,13 @@ impl Printer {
             let ins = g.tree("INPUT");
             let ins_last = self.last_line(&ins, list);
             lines.push((g.line, format!("{lead}(")));
-            lines.extend(self.one_per_line(&ins, self.param_step));
-            lines.push((ins_last, format!(") -> {}{}", outputs, self.opens)));
+            lines.extend(self.one_per_line(&ins, PARAM_STEP));
+            lines.push((ins_last, format!(") -> {}{}", outputs, self.spelling.opens)));
         } else {
-            lines.push((g.line, format!("{lead}() -> {}{}", outputs, self.opens)));
+            lines.push((
+                g.line,
+                format!("{lead}() -> {}{}", outputs, self.spelling.opens),
+            ));
         }
 
         if (fits(&lines.last().unwrap().1) && !paneled.1) || g.single_output {
@@ -1076,8 +1060,8 @@ impl Printer {
         let outs_last = self.last_line(&outs, outs_list);
         let last_idx = lines.len() - 1;
         lines[last_idx].1 = close;
-        lines.extend(self.one_per_line(&outs, self.param_step));
-        lines.push((outs_last, format!("){}", self.opens)));
+        lines.extend(self.one_per_line(&outs, PARAM_STEP));
+        lines.push((outs_last, format!("){}", self.spelling.opens)));
         lines
     }
 
@@ -1107,7 +1091,7 @@ impl Printer {
                         lines.push((p.line, head));
                     }
                     if apart {
-                        let inner_pad = format!("{}{}", pad, self.param_step);
+                        let inner_pad = format!("{}{}", pad, PARAM_STEP);
                         lines.extend(self.one_per_line(&p.items, &inner_pad));
                         lines.push((p.end, format!("{}}},", pad)));
                     }
@@ -1213,7 +1197,7 @@ impl Printer {
             Stmt::Frame(f) => {
                 let (head, parts) = self.frame_ends(f, described);
                 if f.body.is_empty() {
-                    let empty = if self.bny { " pass" } else { "}" };
+                    let empty = if self.spelling.braces { "}" } else { " pass" };
                     let lines = vec![(f.line, format!("{pad}{head}{empty}"))];
                     return self.annotate(lines, pad, &parts);
                 }
@@ -1273,7 +1257,7 @@ impl Printer {
         end: usize,
         pad: &str,
     ) -> Vec<(usize, String)> {
-        let inner_pad = format!("{}{}", pad, self.indent);
+        let inner_pad = format!("{}{}", pad, self.spelling.indent);
         for inner in body {
             lines.extend(self.format_statement(inner, &inner_pad));
         }
@@ -1290,7 +1274,7 @@ impl Printer {
         }
         match &f.body[0] {
             Stmt::Frame(_) => false,
-            Stmt::Assign(a) => !(self.bny && a.value.body().is_some()),
+            Stmt::Assign(a) => self.spelling.braces || a.value.body().is_none(),
             Stmt::Return(_) => true,
         }
     }
@@ -1300,7 +1284,7 @@ impl Printer {
     /// `"Title" teal:` in .bny, which has no `}`.
     fn frame_ends(&self, f: &Frame, described: bool) -> (String, Vec<Part>) {
         let mut parts = self.host_parts(&f.annotations);
-        if self.bny {
+        if !self.spelling.braces {
             if let Some(first) = parts.first() {
                 self.refuse(&format!(
                     "an annotation after a frame has no .bny spelling: @{}",
@@ -1320,7 +1304,7 @@ impl Printer {
     /// The annotations after a call with a body, which a .bny, with no `}`, cannot write.
     fn body_call_parts(&self, s: &Stmt, frame: Option<&Frame>) -> Vec<Part> {
         let parts = self.annotation_parts(s, frame);
-        if let (Some(first), true) = (parts.first(), self.bny) {
+        if let (Some(first), false) = (parts.first(), self.spelling.braces) {
             self.refuse(&format!(
                 "an annotation after a call with a body has no .bny spelling: @{}",
                 first.0
@@ -1502,11 +1486,11 @@ impl Printer {
             AssignValue::BodyCall(c) => {
                 let callee_name = self.call_name(&c.name);
                 let named = self.with_settings(&callee_name, &c.settings);
-                let arrow = if self.bny { "):" } else { ") -> {" };
+                let close = format!("){}", self.spelling.body_opens);
                 let name = self.key(name);
                 let list = self.places.arguments(c);
                 let args = self.listed(format!("({}", self.format_args(&c.args)), list);
-                let line = format!("{pad}{name} = {named}{args}{arrow}");
+                let line = format!("{pad}{name} = {named}{args}{close}");
                 if fits(&line) {
                     return vec![(assign_line, line)];
                 }
@@ -1517,7 +1501,7 @@ impl Printer {
                     args: &c.args,
                     list,
                 };
-                self.call_lines(&lead, &call, assign_line, pad, arrow)
+                self.call_lines(&lead, &call, assign_line, pad, &close)
             }
             AssignValue::Expr(_) => unreachable!(),
         }
@@ -1537,11 +1521,11 @@ impl Printer {
         let outs = self.signature_outputs(&c.outputs, c.single_output, outs_list);
         let lead = format!("{pad}{} = graph", self.key(name));
         let params = self.params(&c.params, list);
-        let line = format!("{lead}{params} -> {outs}{}", self.opens);
+        let line = format!("{lead}{params} -> {outs}{}", self.spelling.opens);
         if fits(&line) || !line.contains(BREAK) && c.params.is_empty() {
             return vec![(assign_line, line)];
         }
-        let inner = format!("{}{}", pad, self.indent);
+        let inner = format!("{}{}", pad, self.spelling.indent);
         let mut lines = Vec::new();
         let (at, last) = if c.params.is_empty() && !self.places.commented(list) {
             (assign_line, format!("{lead}()"))
@@ -1551,13 +1535,13 @@ impl Printer {
             (self.params_end(&c.params, list, c.line), format!("{pad})"))
         };
         if !outs.contains(BREAK) {
-            lines.push((at, format!("{last} -> {outs}{}", self.opens)));
+            lines.push((at, format!("{last} -> {outs}{}", self.spelling.opens)));
             return lines;
         }
         lines.push((at, format!("{last} -> (")));
         lines.extend(self.params_per_line(&c.outputs, &inner));
         let end = self.params_end(&c.outputs, outs_list, c.line);
-        lines.push((end, format!("{pad}){}", self.opens)));
+        lines.push((end, format!("{pad}){}", self.spelling.opens)));
         lines
     }
 
@@ -1570,30 +1554,16 @@ impl Printer {
         }
     }
 
-    /// `"Title" #color {`, each part only when there is one; `"Title" .. {` for more of a frame.
-    /// In .bny, `"Title" teal:`, and `"":` for a frame with no title.
+    /// `"Title" teal:`, what opens a frame in .bny: `"Title" ..:` for more of a frame, `"":` for one
+    /// with no title.
     fn frame_head(&self, f: &Frame) -> String {
-        let mut parts = Vec::new();
-        if let Some(ref label) = f.label {
-            parts.push(quote(label));
-        } else if self.bny {
-            parts.push("\"\"".to_string());
-        }
+        let mut head = quote(f.label.as_deref().unwrap_or_default());
         if f.continued {
-            parts.push("..".to_string());
+            head.push_str(" ..");
         } else if let Some(ref color) = f.color {
-            parts.push(self.color(color));
+            head.push_str(&format!(" {}", self.color(color)));
         }
-        if self.bny {
-            return format!("{}:", parts.join(" "));
-        }
-        let mut s = String::new();
-        for p in parts {
-            s.push_str(&p);
-            s.push(' ');
-        }
-        s.push('{');
-        s
+        head + self.spelling.opens
     }
 
     /// A statement's value after `lead`, `tail` (its look) at the end. A pipe always puts each
@@ -1771,16 +1741,13 @@ impl Printer {
         tail: &str,
         origin: usize,
     ) -> Vec<(usize, String)> {
-        let inner = format!("{}{}", pad, self.indent);
-        let (first, second, second_word, last_word) = if self.bny {
-            (&c.then, &c.cond, "if ", "else ")
-        } else {
-            (&c.cond, &c.then, "? ", ": ")
-        };
+        let inner = format!("{}{}", pad, self.spelling.indent);
+        let (first, second) = self.ternary_parts(c);
+        let [(_, second_word), (_, last_word)] = self.spelling.ternary;
         let mut lines = self.layout(first, lead, &inner, "", 1, origin);
-        let second_lead = format!("{inner}{second_word}");
+        let second_lead = format!("{inner}{second_word} ");
         lines.extend(self.layout(second, &second_lead, &inner, "", 1, c.line));
-        let last_lead = format!("{inner}{last_word}");
+        let last_lead = format!("{inner}{last_word} ");
         lines.extend(self.layout(
             &c.orelse,
             &last_lead,
@@ -1790,6 +1757,15 @@ impl Printer {
             c.orelse.first_line(),
         ));
         lines
+    }
+
+    /// The first two parts of a ternary, in the order they are written in.
+    fn ternary_parts<'c>(&self, c: &'c Cond) -> (&'c Expr, &'c Expr) {
+        if self.spelling.value_first {
+            (&c.then, &c.cond)
+        } else {
+            (&c.cond, &c.then)
+        }
     }
 
     /// Whether `format_expr(e, outer)` puts `e` in parentheses.
@@ -1823,11 +1799,11 @@ impl Printer {
             cur = p.left.as_ref();
         }
         let p = precedence("|>");
-        let step_pad = format!("{}{}", pad, self.indent);
+        let step_pad = format!("{}{}", pad, self.spelling.indent);
         let mut lines = self.layout(cur, lead, &step_pad, "", self.pipe_head(cur), origin);
         for (i, step) in pipes.iter().rev().enumerate() {
             let close = if i + 1 == pipes.len() { tail } else { "" };
-            let step_lead = format!("{}{} ", step_pad, self.pipe);
+            let step_lead = format!("{}{} ", step_pad, self.spelling.pipe);
             lines.extend(self.layout(&step.call, &step_lead, &step_pad, close, p + 1, step.line));
         }
         lines
@@ -1874,7 +1850,7 @@ impl Printer {
                 _ => break,
             }
         }
-        let op_pad = format!("{}{}", pad, self.indent);
+        let op_pad = format!("{}{}", pad, self.spelling.indent);
         let mut lines = self.layout(&cur.left, lead, &op_pad, "", self.left_outer(cur), origin);
         for (i, op) in rest.iter().rev().enumerate() {
             let close = if i + 1 == rest.len() { tail } else { "" };
@@ -1914,7 +1890,7 @@ impl Printer {
         pad: &str,
         item: &Item<'_, T>,
     ) -> Vec<(usize, String)> {
-        let inner = format!("{}{}", pad, self.indent);
+        let inner = format!("{}{}", pad, self.spelling.indent);
         let ended = |tail: &str| match list.items.split_last() {
             Some((last, others)) => {
                 let mut lines = vec![(origin, head.to_string())];
@@ -2053,7 +2029,7 @@ impl Printer {
             let list = self.places.list_of(&a.options);
             let mut lines = self.spread(&open, &a.options, a.line, pad, &close, list);
             let (origin, last) = lines.pop().unwrap();
-            let value_pad = format!("{}{}", pad, self.indent);
+            let value_pad = format!("{}{}", pad, self.spelling.indent);
             lines.extend(self.layout(&a.value, &last, &value_pad, tail, 0, origin));
             return lines;
         }
@@ -2111,13 +2087,7 @@ impl Printer {
             Expr::Number(num) if num.is_int => format!("{}", num.value as i64),
             Expr::Number(num) => float_repr(num.value),
             Expr::String(s) => quote(&s.value),
-            Expr::Bool(b) => match (b.value, self.bny) {
-                (true, true) => "True",
-                (false, true) => "False",
-                (true, false) => "true",
-                (false, false) => "false",
-            }
-            .to_string(),
+            Expr::Bool(b) => self.spelling.booleans[usize::from(b.value)].to_string(),
             Expr::Tuple(t) => {
                 // One item takes a comma, else it reads as the item alone: `(LEFT,)`
                 let items: Vec<String> = t.items.iter().map(|i| self.format_expr(i, 0)).collect();
@@ -2154,13 +2124,14 @@ impl Printer {
             ),
             Expr::Cond(c) => {
                 // A ternary as condition or as the first branch takes parentheses; as the last one it chains
-                let (cond, then) = (self.format_expr(&c.cond, 1), self.format_expr(&c.then, 1));
-                let orelse = self.format_expr(&c.orelse, 0);
-                if self.bny {
-                    format!("{then} if {cond} else {orelse}")
-                } else {
-                    format!("{cond} ? {then} : {orelse}")
-                }
+                let (first, second) = self.ternary_parts(c);
+                let [(_, second_word), (_, last_word)] = self.spelling.ternary;
+                format!(
+                    "{} {second_word} {} {last_word} {}",
+                    self.format_expr(first, 1),
+                    self.format_expr(second, 1),
+                    self.format_expr(&c.orelse, 0)
+                )
             }
             Expr::With(w) => format!(
                 "{} with {}",
@@ -2186,7 +2157,7 @@ impl Printer {
             Expr::Pipe(p) => format!(
                 "{} {} {}",
                 self.format_expr(&p.left, self.pipe_head(&p.left)),
-                self.pipe,
+                self.spelling.pipe,
                 self.format_expr(&p.call, precedence("|>") + 1)
             ),
         }

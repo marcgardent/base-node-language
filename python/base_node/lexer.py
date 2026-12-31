@@ -2,14 +2,8 @@ from dataclasses import dataclass
 
 from .errors import BnError, Diagnostic
 from .names import ASCII_CONTINUE, goes_on_name, starts_name
+from .syntax import Syntax
 
-KEYWORDS = {"graph", "return", "true", "false", "and", "or", "xor", "not"}
-# The keywords of a .bny text: Python's booleans, its conditional, its empty block
-BNY_KEYWORDS = {"graph", "return", "True", "False", "and", "or", "xor", "not", "if", "else", "pass"}
-# What a .bny text refuses, and what it writes in its place
-BNY_REFUSED = {"true": "write True", "false": "write False", "|>": "write >> for the pipe",
-               "?": "write a if condition else b", "//": "write # for a comment"}
-BNY_ONLY_REFUSED = ("//", "|>", "?")  # the signs of BNY_REFUSED, in the order they are tried
 # The numbers written as words: floats no digits write
 WORD_NUMBERS = {"inf", "nan"}
 # What follows a `\` in a string, and the character it stands for; `\u{…}` is any other
@@ -31,33 +25,35 @@ class Token:
     width: int = 0  # the characters of the source it takes: a string's quotes and escapes too
 
 
-def tokenize(source, filename="<text>", strict=True, syntax="bn"):
+def tokenize(source, filename="<text>", strict=True, syntax=Syntax.BN):
     """Tokens of the source. Not strict, for the editor: half-typed text never
     fails, comments are kept as tokens, an unclosed string runs to the line's end and an
     unknown escape stays in its value as written.
 
-    `syntax="bny"` reads a .bny text: `#` comments, `0x` colors, `\"\"\"` docstrings (a STRING), `>>`
+    `Syntax.BNY` reads a .bny text: `#` comments, `0x` colors, `\"\"\"` docstrings (a STRING), `>>`
     and its keywords. Its tokens are as written: `bny.blocks` makes those of the .bn text out of
     them."""
     return [Token("STRING", t.text, t.line, t.col, t.width) if t.kind == "DOCSTRING" else t
             for t in lex(source, filename, strict, syntax) if t.kind != "NEWLINE" and not (strict and t.kind == "COMMENT")]
 
 
-def lex(source, filename="<text>", strict=True, syntax="bn"):
+def lex(source, filename="<text>", strict=True, syntax=Syntax.BN):
     """`tokenize`'s tokens; a .bny text's also hold a NEWLINE at the end of each line, its comments
     even when strict, and its docstrings as DOCSTRING: what its blocks are read from."""
-    return Lexer(source, filename, strict, syntax == "bny").run()
+    return Lexer(source, filename, strict, syntax.spelling).run()
 
 
 class Lexer:
     """One pass over a source: `run` reads the token at the cursor until the end."""
 
-    def __init__(self, source, filename, strict, bny):
+    def __init__(self, source, filename, strict, spelling):
         self.source = source
         self.filename = filename
         self.strict = strict
-        self.bny = bny
-        self.keywords = BNY_KEYWORDS if bny else KEYWORDS
+        self.spelling = spelling
+        self.refused = spelling.refused if strict else {}
+        self.refused_texts = tuple(self.refused)
+        self.comments = (spelling.comment, "//")
         self.tokens = []
         self.i, self.line, self.col = 0, 1, 1
         self.n = len(source)
@@ -85,46 +81,50 @@ class Lexer:
             self.newline()
         elif c in " \t\r":
             self.blank(c)
-        elif self.bny and c == "#":
-            self.comment()
-        elif self.bny and self.at(BNY_ONLY_REFUSED) and self.strict:
-            word = next(w for w in BNY_ONLY_REFUSED if self.at(w))
-            self.fail(f"'{word}' is not .bny: {BNY_REFUSED[word]}")
-        elif self.bny and self.at('"""'):
-            self.docstring()
-        elif self.bny and self.at(("0x", "0X")):
-            self.hex_color()
-        elif self.bny and self.at(">>"):
-            self.tokens.append(Token("|>", ">>", self.line, self.col, 2))
-            self.i, self.col = self.i + 2, self.col + 2
-        elif self.at("//"):
-            self.comment(keep=not self.strict)
         elif starts_name(c):
             self.word()
+        elif self.at(self.refused_texts):
+            self.refuse(next(sign for sign in self.refused if self.at(sign)))
+        elif self.at(self.comments):
+            self.comment()
+        elif self.spelling.docstrings and self.at('"""'):
+            self.docstring()
+        elif self.spelling.hex_color == "0x" and self.at(("0x", "0X")):
+            self.hex_color()
+        elif self.at(self.spelling.pipe):
+            start = self.i
+            self.i += len(self.spelling.pipe)
+            self.emit("|>", self.spelling.pipe, start)
         elif c in DIGITS:
             self.number()
-        elif c == "#" and not self.bny:
+        elif c == "#":
             self.frame_color()
         elif c == '"':
             self.string()
         else:
             self.punctuation(c)
 
+    def refuse(self, text):
+        """Fails on a word or a sign of the other syntax."""
+        self.fail(f"'{text}' is not .bny: {self.refused[text]}")
+
     def newline(self):
-        if self.bny:
+        if not self.spelling.braces:
             self.tokens.append(Token("NEWLINE", "", self.line, self.col))
         self.i, self.line, self.col = self.i + 1, self.line + 1, 1
 
     def blank(self, c):
-        if c == "\t" and self.bny and self.strict and not self.source[self.i - self.col + 1:self.i].strip():
+        if c == "\t" and not self.spelling.braces and self.strict and not self.source[self.i - self.col + 1:self.i].strip():
             self.fail("indent with spaces: a tab is no indentation in .bny")
         self.i, self.col = self.i + 1, self.col + 1
 
-    def comment(self, keep=True):
+    def comment(self):
+        """A comment up to the end of its line; strict, a token only where the indentation makes the
+        blocks, which hold it."""
         start = self.i
         while self.i < self.n and self.source[self.i] != "\n":
             self.i += 1
-        if keep:
+        if not self.strict or not self.spelling.braces:
             self.emit("COMMENT", self.source[start:self.i], start)
 
     def docstring(self):
@@ -178,9 +178,9 @@ class Lexer:
                                    or self.source[self.i] >= "\x80" and goes_on_name(self.source[self.i])):
             self.i += 1
         text = self.source[start:self.i]
-        kind = "KEYWORD" if text in self.keywords else "NUMBER" if text in WORD_NUMBERS else "IDENT"
-        if self.bny and self.strict and text in BNY_REFUSED:
-            self.fail(f"'{text}' is not .bny: {BNY_REFUSED[text]}")
+        if text in self.refused:
+            self.refuse(text)
+        kind = "KEYWORD" if text in self.spelling.keywords else "NUMBER" if text in WORD_NUMBERS else "IDENT"
         self.emit(kind, text, start)
 
     def number(self):

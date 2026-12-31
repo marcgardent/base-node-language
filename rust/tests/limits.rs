@@ -6,7 +6,9 @@
 use std::fs;
 use std::path::Path;
 
-use base_node::{format_source, parse, tokenize, MAX_HEIGHT, MAX_NESTING, MAX_SOURCE_BYTES};
+use base_node::{
+    format_source, parse, tokenize, ReadOptions, Syntax, MAX_HEIGHT, MAX_NESTING, MAX_SOURCE_BYTES,
+};
 
 const HEAD: &str = "geometry graph g(a: Float, v: Vector) -> Float {\n  return ";
 const TAIL: &str = "\n}\n";
@@ -73,7 +75,7 @@ fn chain(name: &str, n: usize) -> String {
 const CHAINS: [&str; 7] = ["plus", "times", "and", "or", "pipe", "member", "with"];
 
 fn message(source: &str) -> String {
-    match parse(source, "<test>") {
+    match parse(source, "<test>", ReadOptions::default()) {
         Ok(_) => "parsed".to_string(),
         Err(e) => e.diagnostics[0].message.clone(),
     }
@@ -84,7 +86,8 @@ fn nesting_up_to_the_limit() {
     for name in SHAPES {
         let source = shape(name, MAX_NESTING);
         assert_eq!(message(&source), "parsed", "{name}");
-        format_source(&source, "<test>").unwrap_or_else(|e| panic!("{name}: {e}"));
+        format_source(&source, "<test>", ReadOptions::default(), Syntax::Bn)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
     }
 }
 
@@ -103,7 +106,8 @@ fn chain_up_to_the_limit() {
     for name in CHAINS {
         let source = chain(name, MAX_HEIGHT - 1);
         assert_eq!(message(&source), "parsed", "{name}");
-        format_source(&source, "<test>").unwrap_or_else(|e| panic!("{name}: {e}"));
+        format_source(&source, "<test>", ReadOptions::default(), Syntax::Bn)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
     }
 }
 
@@ -154,7 +158,7 @@ fn source_too_large() {
         padding.repeat(MAX_SOURCE_BYTES / 1024 + 1)
     );
     assert!(message(&source).contains("source too large"));
-    assert!(format_source(&source, "<test>").is_err());
+    assert!(format_source(&source, "<test>", ReadOptions::default(), Syntax::Bn).is_err());
     // Bytes of UTF-8 are counted, not characters
     let accents = format!("// {}\n{HEAD}a{TAIL}", "é".repeat(MAX_SOURCE_BYTES / 2));
     assert!(message(&accents).contains("source too large"));
@@ -175,9 +179,9 @@ fn corpus() -> Vec<String> {
 }
 
 fn read(source: &str) {
-    let _ = tokenize(source, "<test>", false);
-    let _ = parse(source, "<test>");
-    let _ = format_source(source, "<test>");
+    let _ = tokenize(source, "<test>", false, ReadOptions::default());
+    let _ = parse(source, "<test>", ReadOptions::default());
+    let _ = format_source(source, "<test>", ReadOptions::default(), Syntax::Bn);
 }
 
 #[test]

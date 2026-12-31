@@ -39,8 +39,8 @@ import base_node as bn  # the core: the text, knowing no destination
 
 ast = bn.parse(source)
 formatted = bn.format_source(source)
-tree = bn.parse(source, "f.bny", "bny")       # .bny: the same tree
-bny = bn.format_source(source, to="bny")      # and back with syntax="bny", to="bn"
+bny = bn.format_source(source, to=bn.Syntax.BNY)   # the .bny; back with syntax=BNY, to=BN
+tree = bn.parse(bny, "f.bny", bn.Syntax.BNY)       # the same tree
 ```
 
 The language is described in the repository: <https://github.com/marcgardent/base-node-language>.

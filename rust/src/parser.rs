@@ -3,8 +3,8 @@ use std::collections::HashSet;
 use crate::ast::*;
 use crate::colors::is_css_name;
 use crate::errors::BnError;
-use crate::lexer::{lex, tokenize};
-use crate::syntax::Syntax;
+use crate::lexer::lex;
+use crate::syntax::{ReadOptions, Syntax};
 use crate::tokens::{Punct, Token, TokenKind, WORD_NUMBERS};
 use crate::turn::Ternaries;
 
@@ -63,20 +63,16 @@ type Annotated = (Option<Look>, Option<FrameLook>, Vec<Annotation>);
 /// goes on with a value named match (`match dot n`, `match in 0.0..1.0`).
 const NOT_A_SUBJECT: [&str; 5] = ["dot", "cross", "in", "as", "with"];
 
-pub fn parse(source: &str, filename: &str) -> Result<File, BnError> {
-    parse_with(source, filename, Syntax::Bn)
-}
-
-/// The syntax tree of a text: a .bn, or a .bny (`Syntax::Bny`), which reads to the same tree.
-pub fn parse_with(source: &str, filename: &str, syntax: Syntax) -> Result<File, BnError> {
-    Ok(read(source, filename, syntax)?.0)
+/// The syntax tree of a text: a .bn and a .bny read to the same tree.
+pub fn parse(source: &str, filename: &str, options: ReadOptions) -> Result<File, BnError> {
+    Ok(read(source, filename, options)?.0)
 }
 
 /// The syntax tree of a text, the tokens the parser read and the ternaries among them.
 pub(crate) fn read(
     source: &str,
     filename: &str,
-    syntax: Syntax,
+    options: ReadOptions,
 ) -> Result<(File, Vec<Token>, Ternaries), BnError> {
     if source.len() > MAX_SOURCE_BYTES {
         return Err(BnError::new(
@@ -91,18 +87,17 @@ pub(crate) fn read(
     }
     // The edition says which language the text is written in: one this reader does not know is
     // not read
-    if let Some(d) = crate::header::edition_error_in(source, filename, syntax) {
+    if let Some(d) = crate::header::edition_error(source, filename, options) {
         return Err(BnError::from_diagnostics(vec![d]));
     }
-    let bny = syntax == Syntax::Bny;
-    let tokens = if bny {
-        crate::bny::blocks(&lex(source, filename, true, syntax)?, filename)?
-    } else {
-        tokenize(source, filename, true)?
-    };
+    let mut tokens = lex(source, filename, true, options.syntax)?;
+    if options.syntax == Syntax::Bny {
+        tokens = crate::bny::blocks(&tokens, filename)?;
+    }
+    let spelling = options.syntax.spelling();
     let mut parser = Parser::new(&tokens, filename);
-    parser.bny = bny;
-    parser.value_first = bny;
+    parser.docstrings = spelling.docstrings;
+    parser.value_first = spelling.value_first;
     let file = parser.parse_file()?;
     let ternaries = parser.ternaries;
     Ok((file, tokens, ternaries))
@@ -115,9 +110,10 @@ pub(crate) fn parse_turned(
     filename: &str,
     syntax: Syntax,
 ) -> Result<File, BnError> {
+    let spelling = syntax.spelling();
     let mut parser = Parser::new(tokens, filename);
-    parser.bny = syntax == Syntax::Bny;
-    parser.value_first = !parser.bny;
+    parser.docstrings = spelling.docstrings;
+    parser.value_first = !spelling.value_first;
     parser.parse_file()
 }
 
@@ -132,8 +128,8 @@ pub struct Parser<'a> {
     /// The names that hold a value where the parser is: the graph's inputs, what the statements
     /// before bound, the items of the bodies around. Such a name is never a template: `a < b`
     values: HashSet<String>,
-    /// Tokens of a .bny text
-    bny: bool,
+    /// A graph's description is a docstring
+    docstrings: bool,
     /// Its ternary is `a if c else b`, as in a .bny, not `c ? a : b`
     value_first: bool,
     /// Those read so far
@@ -149,7 +145,7 @@ impl<'a> Parser<'a> {
             nest: 0,
             height: 0,
             values: HashSet::new(),
-            bny: false,
+            docstrings: false,
             value_first: false,
             ternaries: Ternaries::new(),
         }
@@ -589,10 +585,10 @@ impl<'a> Parser<'a> {
             && (self.peek(i + 1).is(Punct::LParen) || self.peek(i + 1).is(Punct::LBracket))
     }
 
-    /// In a .bny, the docstring: a string alone on its line, where a frame's title has its color
+    /// The docstring of a .bny: a string alone on its line, where a frame's title has its color
     /// or its block after it on the same line.
     fn at_docstring(&self) -> bool {
-        self.bny && self.at(TokenKind::String) && self.peek(1).line > self.tok().line
+        self.docstrings && self.at(TokenKind::String) && self.peek(1).line > self.tok().line
     }
 
     /// A string, then `{ … } @frame` ahead.

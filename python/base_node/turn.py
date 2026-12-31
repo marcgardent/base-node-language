@@ -20,14 +20,15 @@ class Turned:
     a line of their own, and its `rows`, each that of the source it comes from.
 
     `source` are the tokens the parser read, `ternaries` those it met: the index of the first token of
-    each -> those of its two operators and of the token after it. `bny`, whether the source is one."""
+    each -> those of its two operators and of the token after it. `words`, the (kind, text) of the two
+    operators in the other syntax."""
 
-    def __init__(self, source, ternaries, comments, alone, rows, bny):
+    def __init__(self, source, ternaries, comments, alone, rows, words):
         self.source = source
         self.ternaries = ternaries
         self.source_alone = alone
         self.source_rows = [*rows, ""]  # a .bny block that ends the text ends under its last line
-        self.words = (("?", "?"), (":", ":")) if bny else (("KEYWORD", "if"), ("KEYWORD", "else"))
+        self.words = words
         self.before = [[] for _ in source]  # index of a token -> the comments between the one before and it
         k = 0
         for i, t in enumerate(source):

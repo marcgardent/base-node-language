@@ -1,9 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-pub const KEYWORDS: &[&str] = &[
-    "graph", "return", "true", "false", "and", "or", "xor", "not",
-];
-
 /// The numbers written as words: floats no digits write.
 pub const WORD_NUMBERS: &[&str] = &["inf", "nan"];
 

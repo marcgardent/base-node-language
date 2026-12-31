@@ -9,9 +9,10 @@ Versions below 1.0.0 are pre-releases: the text format can change between them.
 
 ### Changed: breaking
 
-The Rust interface of the core changes in a way that breaks code written for 1.x, so the release
-that holds this is 2.0.0 ([versioning](spec/versioning.md)). The language, what a text reads to, the
-output and the error messages are the same.
+The Rust and Python interfaces of the core change in a way that breaks code written for 1.x, so the
+release that holds this is 2.0.0 ([versioning](spec/versioning.md)). The language, what a text reads
+to, the output and the error messages are the same. The old names are gone, with no deprecated
+version left.
 
 - Changed (Rust): a token is told apart by its type. `TokenKind::Punct` holds a `Punct`, an enum of
   the marks, in place of a `String`.
@@ -22,6 +23,46 @@ output and the error messages are the same.
   string: `t.is("IDENT")` becomes `t.is(TokenKind::Ident)`, `t.is("(")` becomes
   `t.is(Punct::LParen)`.
 - Removed (Rust): `tokens::PUNCT`; `Punct::ALL` lists the marks and `Punct::as_str` gives their text.
+- Changed (Rust): each function that reads a text takes a `ReadOptions`, which has a `Default`:
+  `syntax`, and for the head of a file `targets`, `refuse` and `extra`. The variants named `_with`,
+  `_in` and `_by` are removed:
+
+  | 1.x | 2.0.0 |
+  |---|---|
+  | `parse(s, f)` | `parse(s, f, ReadOptions::default())` |
+  | `parse_with(s, f, syntax)` | `parse(s, f, ReadOptions { syntax, ..Default::default() })` |
+  | `tokenize(s, f, strict)` | `tokenize(s, f, strict, ReadOptions::default())` |
+  | `tokenize_with(s, f, strict, syntax)` | `tokenize(s, f, strict, ReadOptions { syntax, ..Default::default() })` |
+  | `format_source(s, f)` | `format_source(s, f, ReadOptions::default(), Syntax::Bn)` |
+  | `format_source_with(s, f, syntax, to)` | `format_source(s, f, ReadOptions { syntax, ..Default::default() }, to)` |
+  | `format_file(file)` | `format_file(file, Syntax::Bn)` |
+  | `format_file_in(file, syntax)` | `format_file(file, syntax)` |
+  | `header(s, f, targets)` | `header(s, f, ReadOptions { targets, ..Default::default() })` |
+  | `header_in(s, f, targets, syntax)` | `header(s, f, ReadOptions { syntax, targets, ..Default::default() })` |
+  | `read_head(s, f, targets, extra)` | `read_head(s, f, ReadOptions { targets, extra, ..Default::default() })` |
+  | `read_head_in(s, f, targets, extra, syntax)` | `read_head(s, f, ReadOptions { syntax, targets, extra, ..Default::default() })` |
+  | `read_head_by(s, f, refuse, extra)` | `read_head(s, f, ReadOptions { refuse: Some(refuse), extra, ..Default::default() })` |
+  | `read_head_by_in(s, f, refuse, extra, syntax)` | `read_head(s, f, ReadOptions { syntax, refuse: Some(refuse), extra, ..Default::default() })` |
+  | `directives(s)` | `directives(s, ReadOptions::default())` |
+  | `directives_in(s, syntax)` | `directives(s, ReadOptions { syntax, ..Default::default() })` |
+  | `edition_error(s, f)` | `edition_error(s, f, ReadOptions::default())` |
+  | `edition_error_in(s, f, syntax)` | `edition_error(s, f, ReadOptions { syntax, ..Default::default() })` |
+
+- Removed (Rust): `tokens::KEYWORDS` and `lexer::BNY_KEYWORDS`. Nothing replaces them.
+- Changed (Python): the syntax of a text is a `Syntax`, an enum, no longer a string: `"bn"` becomes
+  `Syntax.BN` and `"bny"` becomes `Syntax.BNY`, or `Syntax("bny")` from a string, in `parse`,
+  `tokenize`, `format_source` (`syntax` and `to`), `to_source`, `header`, `read_head`, `directives`,
+  `edition_error` and `Printer`. `syntax_of(filename)` returns one. A string fails with an
+  `AttributeError`; a misspelled one was read as `.bn`.
+- Removed (Python): the tables of each syntax. They are fields of `Syntax.BN.spelling` and
+  `Syntax.BNY.spelling`: `lexer.KEYWORDS` and `lexer.BNY_KEYWORDS` are `keywords`,
+  `lexer.BNY_REFUSED` and `lexer.BNY_ONLY_REFUSED` are `refused`, `printer.BNY_RESERVED` is
+  `reserved`, `header.COMMENT[syntax]` is `comment`.
+- Removed (Python): `printer.PRINTERS` and `printer.BNY`; write `Printer(Syntax.BN)` and
+  `Printer(Syntax.BNY)`.
+- Changed (Python): the attributes `pipe`, `opens` and `reserved` of a `Printer` are those of its
+  `spelling`, `bny` is `not spelling.braces`, `param_step` is `printer.PARAM_STEP`. `indent` stays.
+  The attribute `bny` of a `Parser` is `docstrings`.
 
 ### Changed
 

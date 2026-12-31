@@ -7,12 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from base_node import ast
+from base_node import Syntax, ast
 from base_node.format import format_source
 
 PATH = Path(__file__).resolve().parents[2] / "conformance" / "comment-cases.json"
 CORPUS = json.loads(PATH.read_text(encoding="utf-8"))
 CASES = CORPUS["cases"]
+for c in [*CASES, *CORPUS["conversions"]]:
+    c["syntax"] = Syntax(c["syntax"])
 # A comment at every place of the layout: `// 3 above`, `// 3 after`
 EVERYWHERE = [c for c in CASES if re.search(r"(//|#) 1 above\n", c["text"])]
 
@@ -25,7 +27,7 @@ def test_comments_go_where_the_case_says(case):
 
 def each_alone(case):
     """The text of a case with one of its comments and no other, for each of them."""
-    mark = "//" if case["syntax"] == "bn" else "#"
+    mark = "//" if case["syntax"] is Syntax.BN else "#"
     comment = re.compile(rf" *{mark} (\d+ (above|after)|end)$")
     lines = case["text"].split("\n")
     for keep, line in enumerate(lines):
@@ -104,15 +106,16 @@ def test_a_comment_in_a_short_list_stays_in_it(source):
             assert depth[0] == depth[1], printed
 
 
-OTHER = {"bn": "bny", "bny": "bn"}
+OTHER = {Syntax.BN: Syntax.BNY, Syntax.BNY: Syntax.BN}
 
 
 @pytest.mark.parametrize("twin", CORPUS["twins"], ids=[c["name"] for c in CORPUS["twins"]])
 @pytest.mark.parametrize("syntax", OTHER)
 def test_each_of_two_twins_is_written_from_the_other(twin, syntax):
     other = OTHER[syntax]
-    assert format_source(twin[syntax], syntax=syntax) == twin[syntax]
-    assert format_source(twin[syntax], syntax=syntax, to=other) == twin[other]
+    text = twin[syntax.value]
+    assert format_source(text, syntax=syntax) == text
+    assert format_source(text, syntax=syntax, to=other) == twin[other.value]
 
 
 @pytest.mark.parametrize("case", CORPUS["conversions"], ids=[c["name"] for c in CORPUS["conversions"]])
@@ -131,7 +134,7 @@ ROUND = [c for c in EVERYWHERE if c["name"] != "frames"]
 def test_a_text_comes_back_from_the_other_syntax(case):
     """With a comment at every place of its layout, and with each one alone."""
     syntax, other = case["syntax"], OTHER[case["syntax"]]
-    text = re.sub(r"(?m)^( *\}.*?)  // \d+ after$", r"\1", case["text"]) if syntax == "bn" else case["text"]
+    text = re.sub(r"(?m)^( *\}.*?)  // \d+ after$", r"\1", case["text"]) if syntax is Syntax.BN else case["text"]
     for t in [text, *each_alone({**case, "text": text})]:
         written = format_source(t, syntax=syntax, to=other)
         assert format_source(written, syntax=other) == written
@@ -139,16 +142,16 @@ def test_a_text_comes_back_from_the_other_syntax(case):
 
 
 TERNARY = {
-    "bn": "geometry graph g(c: Bool) -> Float {\n  return c ? F(\n    // kept\n    1.0\n  ) : G(2.0)\n}\n",
-    "bny": "geometry graph g(c: Bool) -> Float:\n    return F(\n        # kept\n        1.0\n    ) if c else G(2.0)\n",
+    Syntax.BN: "geometry graph g(c: Bool) -> Float {\n  return c ? F(\n    // kept\n    1.0\n  ) : G(2.0)\n}\n",
+    Syntax.BNY: "geometry graph g(c: Bool) -> Float:\n    return F(\n        # kept\n        1.0\n    ) if c else G(2.0)\n",
 }
 
 
-@pytest.mark.parametrize("syntax, other", [("bn", "bny"), ("bny", "bn")])
+@pytest.mark.parametrize("syntax, other", OTHER.items())
 def test_a_text_with_comments_changes_syntax_into_a_formatted_text(syntax, other):
     """A ternary writes its parts in another order in the other syntax."""
     # The case "frames" has a note after a frame, which has no .bny spelling
-    texts = [c["text"] for c in CASES if c["syntax"] == syntax and c["name"] != "frames"]
+    texts = [c["text"] for c in CASES if c["syntax"] is syntax and c["name"] != "frames"]
     for text in [TERNARY[syntax], *texts]:
         written = format_source(text, syntax=syntax, to=other)
         assert format_source(written, syntax=other) == written

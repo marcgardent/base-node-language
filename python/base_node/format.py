@@ -4,11 +4,11 @@ import re
 from bisect import bisect_left, bisect_right
 
 from . import ast
-from .header import COMMENT
 from .lexer import tokenize
 from .parser import Parser, read, too_deep
 from .places import Places
-from .printer import Printer, sorted_uses
+from .printer import PARAM_STEP, Printer, sorted_uses
+from .syntax import Syntax
 from .turn import Turned
 
 
@@ -16,14 +16,14 @@ from .turn import Turned
 LONE_PASS = re.compile(r"\s*pass\s*#")
 
 
-def format_source(source, filename="<text>", edit=None, syntax="bn", to=None):
+def format_source(source, filename="<text>", edit=None, syntax=Syntax.BN, to=None):
     """The canonical text of `source`. Raises BnError when it does not parse.
 
     `edit(file)`, when given, changes the parsed ast.File in place before it is printed: a tool that
     knows more than the syntax (the names of a node's inputs) writes through the formatter, which
     keeps the comments and the blank lines.
 
-    `syntax` is the source's, `"bn"` or `"bny"`; `to`, the printed text's, by default the source's:
+    `syntax` is the source's; `to`, the printed text's, by default the source's:
     a .bn becomes its .bny and back, comments and blank lines kept."""
     try:
         return _format(source, filename, edit, syntax, to or syntax)
@@ -38,11 +38,11 @@ def _format(source, filename, edit, syntax, to):
     comments = [t for t in tokens if t.kind == "COMMENT"]
     alone = {c.line for c in comments if not rows[c.line - 1][:c.col - 1].strip()}
     tokens = [t for t in tokens if t.kind != "COMMENT"]
-    if syntax != to and comments and parser.ternaries:
+    if syntax is not to and comments and parser.ternaries:
         # The parts of a ternary are printed in another order there: the comments follow them
-        turned = Turned(parser.tokens, parser.ternaries, comments, alone, rows, parser.bny)
+        turned = Turned(parser.tokens, parser.ternaries, comments, alone, rows, to.spelling.ternary)
         rows, tokens, comments, alone = turned.rows, turned.tokens, turned.comments, turned.alone
-        file = Parser(tokens, filename, parser.bny, turned=True).file()
+        file = Parser(tokens, filename, syntax, turned=True).file()
     if edit is not None:
         edit(file)
     return Layout(rows, tokens, [respell(c, syntax, to) for c in comments], alone, to).text(file)
@@ -82,7 +82,7 @@ class Layout:
     def close(self, origin, pad, empty=False, parts=()):
         """The end of a block; `parts`, the annotations after its `}`."""
         printer = self.printer
-        if not printer.bny:
+        if printer.spelling.braces:
             lines = printer.annotate([(origin, pad + "}")], pad, list(parts))
             self.printed += [(o, t, False) for o, t in lines]
         elif empty:
@@ -100,7 +100,7 @@ class Layout:
             first = described and i == 0
             if isinstance(s, ast.Frame) and printer.braceless(s) and not self.commented(s):
                 self.statement(s.body[0], pad, s)
-                if printer.bny and s.line != s.body[0].line:
+                if not printer.spelling.braces and s.line != s.body[0].line:
                     self.closed.add(s.end)  # written as a block in the source
             elif isinstance(s, ast.Frame) and (s.body or any(s.line < n < s.end for n in self.alone)):
                 # An empty frame holding comments keeps its braces apart, around them
@@ -118,7 +118,7 @@ class Layout:
         printer = self.printer
         if isinstance(s, ast.Assign) and isinstance(s.value, ast.BODIES):
             parts = printer.annotation_parts(s, frame)
-            if parts and printer.bny:
+            if parts and not printer.spelling.braces:
                 raise ValueError(f"an annotation after a call with a body has no .bny spelling: @{parts[0][0]}")
             self.add(printer.body_head(s, pad))
             self.statements(s.value.body, pad + printer.indent)
@@ -137,7 +137,7 @@ class Layout:
         # The line of the `}`: its comment, which a .bny writes under the block. One with a line of
         # its own there is under a block of a .bny, not in it
         return any((f.line <= c.line < f.end or c.line == f.end and c.line not in self.alone
-                    and not self.printer.bny) and c.line not in after for c in self.comments)
+                    and self.printer.spelling.braces) and c.line not in after for c in self.comments)
 
     def uses(self, file):
         """Sorted, each use keeps its own line, and so its trailing comment; one printed over several
@@ -200,7 +200,7 @@ class Layout:
         for k, (_origin, text) in enumerate(lines, len(self.printed)):
             pad = pad_of(text)
             if closes(text):
-                step = pad + self.printer.param_step
+                step = pad + PARAM_STEP
                 self.ends[k] = items.get(pad, step) if text[len(pad)] == ")" else step
             if above is not None and len(pad) > len(above):
                 items[above] = pad
@@ -246,7 +246,7 @@ class Layout:
     def emit(self, own, trailing):
         """The text: each comment on its own line before the first line whose code came after it."""
         out = []
-        opener = ":" if self.printer.bny else "{"
+        opener = self.printer.spelling.opens.lstrip()
 
         def line(origin, text, starts, after_blank=None):
             if after_blank is None:
@@ -286,9 +286,9 @@ def indent(text, step):
 
 def respell(comment, syntax, to):
     """A comment token of a text in `syntax` as the text in `to` writes it: `// x` is `# x`."""
-    if syntax == to:
+    if syntax is to:
         return comment
-    text = COMMENT[to] + comment.text[len(COMMENT[syntax]):]
+    text = to.spelling.comment + comment.text[len(syntax.spelling.comment):]
     return type(comment)(comment.kind, text, comment.line, comment.col, comment.width)
 
 

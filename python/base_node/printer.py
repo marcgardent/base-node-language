@@ -5,16 +5,16 @@ not in the AST: `format.py` puts them back.
 """
 
 from . import ast, colors
-from .names import RESERVED, is_identifier
+from .names import is_bare
 from .places import Places
-
-# The words a .bny text keeps beside .bn's: its booleans, its conditional, its empty block
-BNY_RESERVED = {"True", "False", "if", "else", "pass"}
+from .syntax import Syntax
 
 WIDTH = 100
 # In a flat text, after a list that holds a comment: no line holds it, so the list is laid out one
 # item per line. No other text of one line has a line break: a string writes its own `\n`
 BREAK = "\n"
+# How far in from the header its parameters go, one per line: Python's hanging indent
+PARAM_STEP = "    "
 
 # Binding strength, for parentheses: unary minus is 4, `.socket` is 9. `cond ? a : b` binds loosest:
 # it takes parentheses wherever the strength around it is 1 or more. `with` is as strong as `|>`
@@ -69,23 +69,16 @@ def quote(s):
 
 
 class Printer:
-    """Writes a tree as a .bn text, or as a .bny with `syntax="bny"`: the same layout, its blocks by
+    """Writes a tree as a .bn text, or as a .bny with `Syntax.BNY`: the same layout, its blocks by
     indentation, its pipe `>>`, its ternary `a if c else b`, its booleans and colors as Python's.
 
     Each line is printed with its origin, the source line its first word comes from. `places`, those
     of the source the tree was read from, gives the origins the tree does not hold."""
 
-    def __init__(self, syntax="bn", places=None):
+    def __init__(self, syntax=Syntax.BN, places=None):
         self.places = places or Places()
-        self.bny = syntax == "bny"
-        self.indent = "    " if self.bny else "  "
-        self.pipe = ">>" if self.bny else "|>"
-        # A block opens with ` {` and ends with `}` on a line of its own; in .bny, with `:` and its
-        # indentation alone
-        self.opens = ":" if self.bny else " {"
-        # How far in from the header its parameters go, one per line: Python's hanging indent
-        self.param_step = self.indent if self.bny else self.indent * 2
-        self.reserved = RESERVED | BNY_RESERVED if self.bny else RESERVED
+        self.spelling = syntax.spelling
+        self.indent = self.spelling.indent
 
     def to_source(self, file):
         head = render(line for u in sorted_uses(file.uses) for line in self.use(u))
@@ -122,12 +115,12 @@ class Printer:
             return [(e.line, line)]
         lines = [(e.line, f"enum {e.name}(")]
         for c in e.cases:
-            line = f"{self.param_step}{self.case(c)},"
+            line = f"{PARAM_STEP}{self.case(c)},"
             if fits(line) or not c.fields:
                 lines.append((c.line, line))
             else:
-                lines += [(c.line, f"{self.param_step}{c.name}(")] + \
-                    self.one_per_line(c.fields, self.param_step * 2) + [(self.last_line(c.fields), f"{self.param_step}),")]
+                lines += [(c.line, f"{PARAM_STEP}{c.name}(")] + \
+                    self.one_per_line(c.fields, PARAM_STEP * 2) + [(self.last_line(c.fields), f"{PARAM_STEP}),")]
         lines[-1] = (lines[-1][0], lines[-1][1][:-1])
         return lines + [(e.end, ")")]
 
@@ -159,7 +152,7 @@ class Printer:
 
     def is_bare(self, n):
         """A name written as it is: an identifier, and no word of the text's syntax."""
-        return n not in self.reserved and is_identifier(n)
+        return n not in self.spelling.reserved and is_bare(n)
 
     def name(self, n):
         """A declared, argument or socket name: bare when the lexer reads it back as that name, else
@@ -169,7 +162,7 @@ class Printer:
     def key(self, n):
         """A name only its key writes, bound or referred to: a .bn key that .bny keeps as a word,
         `if` or `pass`, has no spelling there."""
-        if self.bny and n in BNY_RESERVED:
+        if n in self.spelling.reserved:
             raise ValueError(f"'{n}' is a reserved word in .bny: rename it to write the text as .bny")
         return n
 
@@ -190,7 +183,7 @@ class Printer:
     def end(self, origin, pad, empty=False):
         """The line that closes a block: `}`, or none in .bny, whose indentation closes it: a block
         with nothing in it (`empty`) holds a `pass` there."""
-        if not self.bny:
+        if self.spelling.braces:
             return [(origin, pad + "}")]
         return [(origin, pad + self.indent + "pass")] if empty else []
 
@@ -199,7 +192,7 @@ class Printer:
         opening = self.places.parameters(g)
         out_opening = self.places.outputs(opening)
         outputs = self.signature_outputs(g.outputs, g.single_output, out_opening)
-        head = f"{lead}{self.params(g.params, opening)} -> {outputs}{self.opens}"
+        head = f"{lead}{self.params(g.params, opening)} -> {outputs}{self.spelling.opens}"
         # Panels always take one line per item, their contents one step further in
         paneled = g.param_tree is not None, g.output_tree is not None
         if fits(head) and not any(paneled):
@@ -207,16 +200,16 @@ class Printer:
         if g.params or paneled[0] or self.places.commented(opening):
             ins = g.tree("INPUT")
             lines = [(g.line, f"{lead}(")] + self.one_per_line(ins) + \
-                [(self.last_line(ins, opening), f") -> {outputs}{self.opens}")]
+                [(self.last_line(ins, opening), f") -> {outputs}{self.spelling.opens}")]
         else:
-            lines = [(g.line, f"{lead}() -> {outputs}{self.opens}")]
+            lines = [(g.line, f"{lead}() -> {outputs}{self.spelling.opens}")]
         if (fits(lines[-1][1]) and not paneled[1]) or g.single_output:
             return lines
         # Outputs that do not fit on the closing line: one per line as well
         close = ") -> (" if len(lines) > 1 else f"{lead}() -> ("
         outs = g.tree("OUTPUT")
         return lines[:-1] + [(lines[-1][0], close)] + self.one_per_line(outs) + \
-            [(self.last_line(outs, out_opening), ")" + self.opens)]
+            [(self.last_line(outs, out_opening), ")" + self.spelling.opens)]
 
     def type_params(self, g):
         """`<T: Float | Vector, U: Int | Float>` of a template, nothing for a graph."""
@@ -270,7 +263,7 @@ class Printer:
     def one_per_line(self, items, pad=None):
         """Params and panels one per line, separated by commas. An empty panel holding comments keeps
         its braces apart, around them."""
-        pad = self.param_step if pad is None else pad
+        pad = PARAM_STEP if pad is None else pad
         lines = []
         for i in items:
             if isinstance(i, ast.Panel):
@@ -283,7 +276,7 @@ class Printer:
                 else:
                     lines.append((i.line, head))
                 if apart:
-                    lines += self.one_per_line(i.items, pad + self.param_step) + [(i.end, pad + "},")]
+                    lines += self.one_per_line(i.items, pad + PARAM_STEP) + [(i.end, pad + "},")]
             else:
                 lines += self.param_lines(i, pad, ",")
         if lines:
@@ -301,7 +294,7 @@ class Printer:
     def description(self, g):
         if g.description is None:
             return []
-        if not self.bny:
+        if not self.spelling.docstrings:
             return [(g.description_line, self.indent + quote(g.description))]
         # A docstring: its lines after the first at the body's indent, which reading takes off
         first, *rest = docstring_quote(g.description).split("\n")
@@ -351,11 +344,11 @@ class Printer:
                 return self.statement(s.body[0], pad, frame=s)
             head, parts = self.frame_ends(s, described)
             if not s.body:
-                return self.annotate([(s.line, f"{pad}{head}{' pass' if self.bny else '}'}")], pad, parts)
+                return self.annotate([(s.line, f"{pad}{head}{'}' if self.spelling.braces else ' pass'}")], pad, parts)
             return self.annotate(self.block([(s.line, pad + head)], s.body, s.end, pad), pad, parts)
         parts = self.annotation_parts(s, frame)
         if isinstance(s, ast.Assign) and isinstance(s.value, ast.BODIES):
-            if parts and self.bny:
+            if parts and not self.spelling.braces:
                 raise ValueError(f"an annotation after a call with a body has no .bny spelling: @{parts[0][0]}")
             return self.annotate(self.block(self.body_head(s, pad), s.value.body, s.value.end, pad), pad, parts)
         return self.annotated(lambda tail: self.statement_lines(s, pad, tail), pad, parts)
@@ -384,14 +377,14 @@ class Printer:
         `}` to write it after a call with a body."""
         if len(f.body) != 1 or isinstance(f.body[0], ast.Frame) or f.annotations:
             return False
-        return not (self.bny and isinstance(f.body[0], ast.Assign) and isinstance(f.body[0].value, ast.BODIES))
+        return self.spelling.braces or not (isinstance(f.body[0], ast.Assign) and isinstance(f.body[0].value, ast.BODIES))
 
     def frame_ends(self, f, described=False):
         """What opens a frame's block, and the annotations after its end: `{` and `@frame …` in
         .bn, where a frame with nothing to say and no description before it takes none;
         `"Title" teal:` in .bny, which has no `}`."""
         parts = self.host_parts(f.annotations)
-        if self.bny:
+        if not self.spelling.braces:
             if parts:
                 raise ValueError(f"an annotation after a frame has no .bny spelling: @{parts[0][0]}")
             return self.frame_head(f), []
@@ -471,26 +464,22 @@ class Printer:
         return f"@{name}" + (" " + ", ".join(e for _origin, e in entries) if entries else "")
 
     def color(self, color):
-        """A frame's or a look's color: `#teal`, `#e73` in .bn; `teal`, `0xe73` in .bny. None for none."""
-        if color is None:
-            return None
+        """A frame's or a look's color: `#teal`, `#e73` in .bn; `teal`, `0xe73` in .bny."""
         text = color if isinstance(color, str) else "#" + colors.spell(color)
-        if not self.bny:
-            return text
-        word = text[1:]
+        word = text.removeprefix("#")
         # No CSS name is made of hex digits alone: `teal` stays a name, `e73` is digits
-        return "0x" + word if colors.HEX.fullmatch(word) else word
+        return (self.spelling.hex_color if colors.HEX.fullmatch(word) else self.spelling.named_color) + word
 
     def body_head(self, s, pad):
         """`name = call(argument, item: value, …) -> {`, one argument per line when it does not fit."""
         z = s.value
         if isinstance(z, ast.NamelessGraph):
             return self.nameless_head(s, pad)
-        arrow = ")" + (":" if self.bny else " -> {")
-        line = self.listed(f"{pad}{self.key(s.name)} = {self.callee(z)}({self.args(z.args)}", self.places.arguments(z)) + arrow
+        close = ")" + self.spelling.body_opens
+        line = self.listed(f"{pad}{self.key(s.name)} = {self.callee(z)}({self.args(z.args)}", self.places.arguments(z)) + close
         if fits(line):
             return [(s.line, line)]
-        return self.call_lines(f"{pad}{self.key(s.name)} = ", z, s.line, pad, arrow)
+        return self.call_lines(f"{pad}{self.key(s.name)} = ", z, s.line, pad, close)
 
     def nameless_head(self, s, pad):
         """`name = graph(x: Float, …) -> Float {`, one input per line when it does not fit; its outputs
@@ -500,7 +489,7 @@ class Printer:
         out_opening = self.places.outputs(opening)
         outs = self.signature_outputs(c.outputs, c.single_output, out_opening)
         lead, inner = f"{pad}{self.key(s.name)} = graph", pad + self.indent
-        line = f"{lead}{self.params(c.params, opening)} -> {outs}{self.opens}"
+        line = f"{lead}{self.params(c.params, opening)} -> {outs}{self.spelling.opens}"
         if fits(line) or BREAK not in line and not c.params:
             return [(s.line, line)]
         if c.params or self.places.commented(opening):
@@ -509,22 +498,19 @@ class Printer:
             lines = [(s.line, f"{lead}()")]
         at, last = lines.pop()
         if BREAK not in outs:
-            return lines + [(at, f"{last} -> {outs}{self.opens}")]
+            return lines + [(at, f"{last} -> {outs}{self.spelling.opens}")]
         return lines + [(at, f"{last} -> (")] + self.one_per_line(c.outputs, inner) + \
-            [(self.last_line(c.outputs, out_opening), f"{pad}){self.opens}")]
+            [(self.last_line(c.outputs, out_opening), f"{pad}){self.spelling.opens}")]
 
     def signature_outputs(self, outputs, single, opening):
         """`Float`, or `(x: Float, y: Int)`, `opening` the place of that list."""
         return outputs[0].type if single else self.params(outputs, opening)
 
     def frame_head(self, f):
-        """`"Title" #color {`, each part only when there is one; `"Title" .. {` for more of a frame.
-        In .bny, `"Title" teal:`, and `"":` for a frame with no title."""
-        color = ".." if f.continued else self.color(f.color)
-        label = quote(f.label) if f.label is not None else '""' if self.bny else None
-        if self.bny:
-            return " ".join(part for part in (label, color) if part) + ":"
-        return "".join(part + " " for part in (label, color) if part) + "{"
+        """`"Title" teal:`, what opens a frame in .bny: `"Title" ..:` for more of a frame, `"":` for one
+        with no title."""
+        color = " .." if f.continued else f" {self.color(f.color)}" if f.color is not None else ""
+        return quote(f.label or "") + color + self.spelling.opens
 
     def value(self, lead, e, origin, pad, tail=""):
         """A statement's value after `lead`, `tail` (its look) at the end. A pipe always puts each
@@ -594,10 +580,15 @@ class Printer:
         others on a line of its own, one indent further in, like operators. In .bn the condition
         comes first (`c`, `? a`, `: b`); in .bny the value (`a`, `if c`, `else b`)."""
         inner = pad + self.indent
-        first, second, words = (e.then, e.cond, ("if ", "else ")) if self.bny else (e.cond, e.then, ("? ", ": "))
+        first, second = self.ternary_parts(e)
+        (_, second_word), (_, last_word) = self.spelling.ternary
         lines = self.layout(first, lead, inner, "", 1, origin)
-        lines += self.layout(second, inner + words[0], inner, "", 1, e.line)
-        return lines + self.layout(e.orelse, inner + words[1], inner, tail, 0, ast.first_line(e.orelse))
+        lines += self.layout(second, f"{inner}{second_word} ", inner, "", 1, e.line)
+        return lines + self.layout(e.orelse, f"{inner}{last_word} ", inner, tail, 0, ast.first_line(e.orelse))
+
+    def ternary_parts(self, e):
+        """The first two parts of a ternary, in the order they are written in."""
+        return (e.then, e.cond) if self.spelling.value_first else (e.cond, e.then)
 
     def parenthesized(self, e, outer):
         """Whether `expr(e, outer)` puts `e` in parentheses."""
@@ -628,16 +619,15 @@ class Printer:
         lines = self.layout(e, lead, pad + self.indent, "", self.pipe_head(e), origin)
         for i, step in enumerate(reversed(pipes)):
             last = i == len(pipes) - 1
-            lines += self.layout(step.call, f"{pad}{self.indent}{self.pipe} ", pad + self.indent, tail if last else "",
+            lines += self.layout(step.call, f"{pad}{self.indent}{self.spelling.pipe} ", pad + self.indent, tail if last else "",
                                  p + 1, step.line)
         return lines
 
     def pipe_head(self, e):
-        """The binding strength around the value a pipe passes on. Python binds `>>` tighter than a
-        comparison, `not`, `and` and `or`: .bny writes their parentheses, `(a < b) >> f()`, so that
-        none reads it the other way."""
-        if self.bny and isinstance(e, (ast.BinOp, ast.Not)) and self.parenthesized(e, PRECEDENCE["+"]):
-            return PRECEDENCE["+"]
+        """The binding strength around the value a pipe passes on (Spelling.pipe_as)."""
+        read_as = PRECEDENCE[self.spelling.pipe_as]
+        if isinstance(e, (ast.BinOp, ast.Not)) and self.parenthesized(e, read_as):
+            return read_as
         return PRECEDENCE["|>"]
 
     def left_outer(self, e):
@@ -734,7 +724,7 @@ class Printer:
         if isinstance(e, ast.String):
             return quote(e.value)
         if isinstance(e, ast.Bool):
-            return ("True" if e.value else "False") if self.bny else ("true" if e.value else "false")
+            return self.spelling.booleans[bool(e.value)]
         if isinstance(e, ast.Tuple):
             # One item takes a comma, else it reads as the item alone: `(LEFT,)`
             items = ", ".join(self.expr(i) for i in e.items) + ("," if len(e.items) == 1 else "")
@@ -755,9 +745,9 @@ class Printer:
             return "not " + self.expr(e.value, PRECEDENCE["not"])
         if isinstance(e, ast.Cond):
             # A ternary as condition or as the first branch takes parentheses; as the last one it chains
-            if self.bny:
-                return f"{self.expr(e.then, 1)} if {self.expr(e.cond, 1)} else {self.expr(e.orelse)}"
-            return f"{self.expr(e.cond, 1)} ? {self.expr(e.then, 1)} : {self.expr(e.orelse)}"
+            first, second = self.ternary_parts(e)
+            (_, second_word), (_, last_word) = self.spelling.ternary
+            return f"{self.expr(first, 1)} {second_word} {self.expr(second, 1)} {last_word} {self.expr(e.orelse)}"
         if isinstance(e, ast.With):
             fields = self.listed(f"({self.args(e.fields)})", self.places.list_after(e))
             return f"{self.expr(e.target, PRECEDENCE['with'])} with {fields}"
@@ -767,22 +757,18 @@ class Printer:
         if isinstance(e, ast.BinOp):
             return f"{self.expr(e.left, self.left_outer(e))} {e.op} {self.expr(e.right, PRECEDENCE[e.op] + 1)}"
         if isinstance(e, ast.Pipe):
-            return f"{self.expr(e.left, self.pipe_head(e.left))} {self.pipe} {self.expr(e.call, PRECEDENCE['|>'] + 1)}"
+            return f"{self.expr(e.left, self.pipe_head(e.left))} {self.spelling.pipe} {self.expr(e.call, PRECEDENCE['|>'] + 1)}"
         raise TypeError(e)
 
 
-BN = Printer()
-BNY = Printer("bny")
-PRINTERS = {"bn": BN, "bny": BNY}
-
-
-def to_source(file, syntax="bn"):
-    """The text of a tree: a .bn, or a .bny with `syntax="bny"`."""
-    return PRINTERS[syntax].to_source(file)
+def to_source(file, syntax=Syntax.BN):
+    """The text of a tree: a .bn, or a .bny with `Syntax.BNY`."""
+    return Printer(syntax).to_source(file)
 
 
 # The .bn spellings, for those who write a piece of a .bn text: a host's error messages and
 # its own layout of comments
+BN = Printer()
 INDENT = BN.indent
 expr = BN.expr
 call_name = BN.call_name
